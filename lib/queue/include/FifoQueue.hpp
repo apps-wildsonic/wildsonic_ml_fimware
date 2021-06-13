@@ -10,7 +10,7 @@
  * @tparam D data type
  * @tparam size max number of queue elements
  */
-template <typename D, int size>
+template <typename D, unsigned long size>
 class FifoQueue
 {
   public:
@@ -48,7 +48,7 @@ class FifoQueue
  * @tparam D data type
  * @tparam size max number of queue elements
  */
-template <typename D, int size>
+template <typename D, unsigned long size>
 inline void FifoQueue<D, size>::initialize()
 {
     head = tail = 0;
@@ -63,7 +63,7 @@ inline void FifoQueue<D, size>::initialize()
  * @param ptr pointer value
  * @return uint32_t next pointer value accounting for wrap-around conditions
  */
-template <typename D, int size>
+template <typename D, unsigned long size>
 inline uint32_t FifoQueue<D, size>::incrementPointer(uint32_t ptr) const
 {
     if (++ptr >= size + 1)
@@ -83,7 +83,7 @@ inline uint32_t FifoQueue<D, size>::incrementPointer(uint32_t ptr) const
  * @return true if fifo contains no entries
  * @return false otherwise
  */
-template <typename D, int size>
+template <typename D, unsigned long size>
 inline bool FifoQueue<D, size>::isEmpty() const
 {
     return (head == tail);
@@ -98,7 +98,7 @@ inline bool FifoQueue<D, size>::isEmpty() const
  * @return true if fifo is too full to enqueue any more entries
  * @return false otherwise
  */
-template <typename D, int size>
+template <typename D, unsigned long size>
 inline bool FifoQueue<D, size>::isFull() const
 {
     uint32_t nextHead = incrementPointer(head);
@@ -116,7 +116,7 @@ inline bool FifoQueue<D, size>::isFull() const
  * @return true if successful
  * @return false if fifo is too full to enqueue any more entries
  */
-template <typename D, int size>
+template <typename D, unsigned long size>
 inline bool FifoQueue<D, size>::push(D &value)
 {
     if (isFull())
@@ -140,7 +140,7 @@ inline bool FifoQueue<D, size>::push(D &value)
  * @return true if successful
  * @return false if fifo contains no entries
  */
-template <typename D, int size>
+template <typename D, unsigned long size>
 inline bool FifoQueue<D, size>::pop(D &value)
 {
     if (isEmpty())
