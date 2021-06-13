@@ -10,9 +10,10 @@
  * E.g. handling interrupts, waking respective threads,
  * stack overflow checking, etc.
  */
-class AdminTask : public Task
+class AdminTask :
+    public Task
 {
-public:
+  public:
     AdminTask() = default;
 
     TaskErrorCode run() override;

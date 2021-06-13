@@ -10,14 +10,12 @@
  * @tparam D data type
  * @tparam size max number of queue elements
  */
-template<typename D, int size>
+template <typename D, int size>
 class FifoQueue
 {
-public:
+  public:
     // Construct a new Fifo Queue object
-    FifoQueue() : head(0), tail(0)
-    {
-    };
+    FifoQueue() : head(0), tail(0){};
 
     // Initialize fifo pointers
     void initialize();
@@ -29,19 +27,18 @@ public:
     bool isFull() const;
 
     // Enqueue an entry into the fifo
-    bool push(D& value);
+    bool push(D &value);
 
     // Dequeue an entry from the fifo
-    bool pop(D& value);
+    bool pop(D &value);
 
-private:
-
+  private:
     // Increment fifo pointer value
     uint32_t incrementPointer(uint32_t ptr) const;
 
-    uint32_t head;      // consumer pointer
-    uint32_t tail;      // producer pointer
-    D memory[size + 1]; // circular buffer memory
+    uint32_t head;             // consumer pointer
+    uint32_t tail;             // producer pointer
+    D        memory[size + 1]; // circular buffer memory
 };
 
 /**
@@ -51,8 +48,8 @@ private:
  * @tparam D data type
  * @tparam size max number of queue elements
  */
-template<typename D, int size>
-inline void FifoQueue<D,size>::initialize()
+template <typename D, int size>
+inline void FifoQueue<D, size>::initialize()
 {
     head = tail = 0;
 }
@@ -66,8 +63,8 @@ inline void FifoQueue<D,size>::initialize()
  * @param ptr pointer value
  * @return uint32_t next pointer value accounting for wrap-around conditions
  */
-template<typename D, int size>
-inline uint32_t FifoQueue<D,size>::incrementPointer(uint32_t ptr) const
+template <typename D, int size>
+inline uint32_t FifoQueue<D, size>::incrementPointer(uint32_t ptr) const
 {
     if (++ptr >= size + 1)
     {
@@ -86,8 +83,8 @@ inline uint32_t FifoQueue<D,size>::incrementPointer(uint32_t ptr) const
  * @return true if fifo contains no entries
  * @return false otherwise
  */
-template<typename D, int size>
-inline bool FifoQueue<D,size>::isEmpty() const
+template <typename D, int size>
+inline bool FifoQueue<D, size>::isEmpty() const
 {
     return (head == tail);
 }
@@ -101,8 +98,8 @@ inline bool FifoQueue<D,size>::isEmpty() const
  * @return true if fifo is too full to enqueue any more entries
  * @return false otherwise
  */
-template<typename D, int size>
-inline bool FifoQueue<D,size>::isFull() const
+template <typename D, int size>
+inline bool FifoQueue<D, size>::isFull() const
 {
     uint32_t nextHead = incrementPointer(head);
 
@@ -119,8 +116,8 @@ inline bool FifoQueue<D,size>::isFull() const
  * @return true if successful
  * @return false if fifo is too full to enqueue any more entries
  */
-template<typename D, int size>
-inline bool FifoQueue<D,size>::push(D& value)
+template <typename D, int size>
+inline bool FifoQueue<D, size>::push(D &value)
 {
     if (isFull())
     {
@@ -128,7 +125,7 @@ inline bool FifoQueue<D,size>::push(D& value)
     }
 
     memory[tail] = value;
-    tail = incrementPointer(tail);
+    tail         = incrementPointer(tail);
 
     return true;
 }
@@ -143,8 +140,8 @@ inline bool FifoQueue<D,size>::push(D& value)
  * @return true if successful
  * @return false if fifo contains no entries
  */
-template<typename D, int size>
-inline bool FifoQueue<D,size>::pop(D& value)
+template <typename D, int size>
+inline bool FifoQueue<D, size>::pop(D &value)
 {
     if (isEmpty())
     {
@@ -152,7 +149,7 @@ inline bool FifoQueue<D,size>::pop(D& value)
     }
 
     value = memory[head];
-    head = incrementPointer(head);
+    head  = incrementPointer(head);
 
     return true;
 }

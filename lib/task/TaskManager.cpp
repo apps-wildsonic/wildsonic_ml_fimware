@@ -7,7 +7,7 @@
  */
 void TaskManager::initialize()
 {
-    num_tasks = 0;
+    num_tasks              = 0;
     registration_completed = false;
 }
 
@@ -18,14 +18,14 @@ void TaskManager::initialize()
  * @param task task to register
  * @param weight number of invocations to be made to task per iteration
  */
-void TaskManager::add_task(Task& task, uint32_t weight)
+void TaskManager::add_task(Task &task, uint32_t weight)
 {
     assert(num_tasks < MAX_TASKS);
     assert(registration_completed == false);
     assert(weight > 0);
 
     task_weights[num_tasks] = weight;
-    pTasks[num_tasks] = &task;
+    pTasks[num_tasks]       = &task;
     ++num_tasks;
 }
 

@@ -27,7 +27,7 @@ void Task::run_for_count(uint32_t weight)
     {
         TaskErrorCode code = (*this.*task_func)();
 
-        switch(code)
+        switch (code)
         {
             case TaskErrorCode::NoError:
                 break;

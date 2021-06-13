@@ -9,9 +9,9 @@
  */
 enum class TaskErrorCode : uint8_t
 {
-    NoError,    // task run successful
-    Yield,      // task has no work and should yield to other tasks for time quota
-    Sleep,      // task has no work and should not run at all
+    NoError, // task run successful
+    Yield,   // task has no work and should yield to other tasks for time quota
+    Sleep,   // task has no work and should not run at all
 };
 
 /**
@@ -30,29 +30,27 @@ enum class TaskState : uint8_t
  */
 class Task
 {
-public:
-
+  public:
     // Default constructor
     Task() = default;
 
     // Initialize member variables for Task class
-    void initialize();
+    void                  initialize();
 
     // Run task specified number of times
-    void run_for_count(uint32_t weight);
+    void                  run_for_count(uint32_t weight);
 
     // Run one pass of task
     virtual TaskErrorCode run() = 0;
 
     // Indicates if task is allowed to run
-    bool is_awake() const;
+    bool                  is_awake() const;
 
     // Allow task to be executable
-    void wake();
+    void                  wake();
 
-private:
-
-    TaskState task_state;   // Indicates whether task is running
+  private:
+    TaskState task_state; // Indicates whether task is running
 };
 
 /**

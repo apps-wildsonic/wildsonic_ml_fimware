@@ -5,9 +5,9 @@
 
 struct globals
 {
-    TaskManager task_manager;   // Task manager
-    AdminTask admin_task;       // Admin Task
-    AudioTask audio_task;       // Audio Task
+    TaskManager task_manager; // Task manager
+    AdminTask   admin_task;   // Admin Task
+    AudioTask   audio_task;   // Audio Task
 };
 
 extern globals glbl;

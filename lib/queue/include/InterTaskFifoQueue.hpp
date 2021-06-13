@@ -10,21 +10,22 @@
  * @tparam D data type
  * @tparam size max number of queue elements
  */
-template<typename D, int size>
-class InterTaskFifoQueue : FifoQueue<D, size>
+template <typename D, int size>
+class InterTaskFifoQueue :
+    FifoQueue<D, size>
 {
-public:
+  public:
     // Default constructor
     InterTaskFifoQueue() = default;
 
     // Initialize Fifo Queue
-    void initialize(Task& task);
+    void initialize(Task &task);
 
     // Enqueue an entry into the fifo
-    bool push(D& value);
+    bool push(D &value);
 
-private:
-    Task* pTask;    // Consuming Task
+  private:
+    Task *pTask; // Consuming Task
 };
 
 /**
@@ -35,10 +36,10 @@ private:
  * @tparam size max number of queue elements
  * @param task consuming task of fifo
  */
-template<typename D, int size>
-void InterTaskFifoQueue<D,size>::initialize(Task& task)
+template <typename D, int size>
+void InterTaskFifoQueue<D, size>::initialize(Task &task)
 {
-    FifoQueue<D,size>::initialize();
+    FifoQueue<D, size>::initialize();
     pTask = task;
 }
 
@@ -52,10 +53,10 @@ void InterTaskFifoQueue<D,size>::initialize(Task& task)
  * @return true if successful
  * @return false if fifo is too full to enqueue any more entries
  */
-template<typename D, int size>
-inline bool InterTaskFifoQueue<D,size>::push(D& value)
+template <typename D, int size>
+inline bool InterTaskFifoQueue<D, size>::push(D &value)
 {
-    bool success = FifoQueue<D,size>::push(value);
+    bool success = FifoQueue<D, size>::push(value);
 
     if (success)
     {

@@ -1,6 +1,6 @@
 #include "globals.hpp"
 
-globals glbl;
+globals     glbl;
 
 /**
  * @brief

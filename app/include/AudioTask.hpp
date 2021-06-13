@@ -3,9 +3,10 @@
 
 #include "Task.hpp"
 
-class AudioTask : public Task
+class AudioTask :
+    public Task
 {
-public:
+  public:
     AudioTask() = default;
 
     TaskErrorCode run() override;
