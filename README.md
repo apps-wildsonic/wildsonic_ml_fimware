@@ -2,6 +2,8 @@
 
 Firmware is designed to support different platforms (e.g. simulation, Teensy, and MAX78000)
 
+Build must be done on Unix-based environment
+
 To clean:
 ```
 cd build
