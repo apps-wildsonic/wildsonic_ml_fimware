@@ -13,4 +13,4 @@ jobs:
     - name: make
       run: |
         cd build
-        make SIM.BOARD_SIM
+        make SIM

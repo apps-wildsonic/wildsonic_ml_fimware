@@ -1,15 +1,6 @@
-ifeq "$(PROJECT)" ""
-PROJECT=
-endif
-
-# Specify the target processor
+# Specify the target
 ifeq "$(TARGET)" ""
 TARGET=SIM
-endif
-
-# Specify the board used
-ifeq "$(BOARD)" ""
-BOARD=BOARD_SIM
 endif
 
 CC=g++
@@ -20,7 +11,8 @@ CFLAGS+=-Wold-style-cast -Woverloaded-virtual -Wredundant-decls -Wshadow -Wsign-
 CFLAGS+=-Wstrict-null-sentinel -Wstrict-overflow=5 -Wswitch-default -Wundef -Werror -Wno-unused
 CFLAGS+=-I../app/include/ -I../lib/queue/include/ -I../lib/task/include/
 
-ODIR=obj
+OUT_DIR=out
+OBJ_DIR=obj
 LDIR =../lib
 
 LIBS=-lm
@@ -30,16 +22,18 @@ CPPFILES += $(shell find ../lib -type f -name '*.cpp')
 
 _OBJ_1 = $(CPPFILES:.cpp=.o)
 _OBJ = $(_OBJ_1:../%=%)	# Remove prefix
-OBJ = $(patsubst %,$(ODIR)/%,$(_OBJ))
+OBJ = $(patsubst %,$(OUT_DIR)/$(TARGET)/$(OBJ_DIR)/%,$(_OBJ))
 
-$(ODIR)/%.o: ../%.cpp
-	$(shell [[ -d $(dir $@) ]] || mkdir -p $(dir $@))
+$(OUT_DIR)/$(TARGET)/$(OBJ_DIR)/%.o: ../%.cpp
+	$(shell [ -d $(dir $@) ] || mkdir -p $(dir $@))
 	$(CC) -c $< -o $@ $(CFLAGS)
 
 
-$(TARGET).$(BOARD): $(OBJ)
-	$(CC) -o $@ $^ $(CFLAGS) $(LIBS)
+$(TARGET): $(OBJ)
+	$(shell [ -d $(dir $@) ] || mkdir -p $(dir $@))
+
+	$(CC) -o $(OUT_DIR)/$(TARGET)/$@.out $^ $(CFLAGS) $(LIBS)
 
 .PHONY: clean
 clean:
-	rm -f $(ODIR)/*.o
+	rm -rf $(OUT_DIR)
