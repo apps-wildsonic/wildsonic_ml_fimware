@@ -30,3 +30,6 @@
 *.exe
 *.out
 *.app
+
+# Generated output folder
+./build/out/*
