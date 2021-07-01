@@ -3,37 +3,16 @@ ifeq "$(TARGET)" ""
 TARGET=SIM
 endif
 
-CC=g++
-CFLAGS=-std=c++11 -g -Wall
-CFLAGS+=-pedantic -Wall -Wextra -Wcast-align -Wcast-qual -Wctor-dtor-privacy -Wdisabled-optimization
-CFLAGS+=-Wformat=2 -Winit-self -Wlogical-op -Wmissing-declarations -Wmissing-include-dirs -Wnoexcept
-CFLAGS+=-Wold-style-cast -Woverloaded-virtual -Wredundant-decls -Wshadow -Wsign-conversion -Wsign-promo
-CFLAGS+=-Wstrict-null-sentinel -Wstrict-overflow=5 -Wswitch-default -Wundef -Werror -Wno-unused
-CFLAGS+=-I../app/include/ -I../lib/queue/include/ -I../lib/task/include/
+# Create Target name variables
+TARGET_UC:=$(shell echo $(TARGET) | tr a-z A-Z)
+TARGET_LC:=$(shell echo $(TARGET) | tr A-Z a-z)
 
-OUT_DIR=out
-OBJ_DIR=obj
-LDIR =../lib
+PROJ_FOLDERS=../app/ ../lib/queue/ ../lib/task/ ../lib/hal/
 
-LIBS=-lm
+PROJ_INCLUDES=$(addsuffix include/, $(addprefix -I, $(PROJ_FOLDERS)))
+PROJ_CXX_FILES=$(wildcard $(addsuffix *.cpp, $(PROJ_FOLDERS)))
 
-CPPFILES = $(shell find ../app -type f -name '*.cpp')
-CPPFILES += $(shell find ../lib -type f -name '*.cpp')
+PROJ_OUT_DIR=out
+PROJ_OBJ_DIR=obj
 
-_OBJ_1 = $(CPPFILES:.cpp=.o)
-_OBJ = $(_OBJ_1:../%=%)	# Remove prefix
-OBJ = $(patsubst %,$(OUT_DIR)/$(TARGET)/$(OBJ_DIR)/%,$(_OBJ))
-
-$(OUT_DIR)/$(TARGET)/$(OBJ_DIR)/%.o: ../%.cpp
-	$(shell [ -d $(dir $@) ] || mkdir -p $(dir $@))
-	$(CC) -c $< -o $@ $(CFLAGS)
-
-
-$(TARGET): $(OBJ)
-	$(shell [ -d $(dir $@) ] || mkdir -p $(dir $@))
-
-	$(CC) -o $(OUT_DIR)/$(TARGET)/$@.out $^ $(CFLAGS) $(LIBS)
-
-.PHONY: clean
-clean:
-	rm -rf $(OUT_DIR)
+include $(TARGET_LC).mk

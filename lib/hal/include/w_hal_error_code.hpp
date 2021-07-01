@@ -2,6 +2,7 @@
 #define LIB_HAL_W_HAL_ERROR_CODE_HPP
 
 #include <stdint.h>
+
 enum class wHalErrorCode : uint32_t
 {
     NO_ERROR,

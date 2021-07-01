@@ -1,8 +1,76 @@
 # Wildly Listen Firmware 2.0
 
-Firmware is designed to support different platforms (e.g. simulation, Teensy, and MAX78000)
+Firmware is designed to support different platforms (e.g. Simulation, Teensy, and MAX78000)
 
-Build must be done on Unix-based environment
+## 1. Environment Setup
+
+### 1.1 Local Repository setup
+**IMPORTANT**: Make sure to add GitHub SSH Keys to your local system before cloning the repository.\
+Guide: [Add SSH key to GitHub](https://docs.github.com/en/github/authenticating-to-github/generating-a-new-ssh-key-and-adding-it-to-the-ssh-agent)
+
+```
+git clone --recurse-submodules git@github.com:wildlytech/wildly_listen_firmware_2.git
+```
+
+### 1.2 Upstream remote repository
+When cloning a forked repository, it is recommended that an **upstream** remote repository is added pointing to the original repository. This allows the developer to merge changes from the main repository into their local code. This is especially needed for resolving conflicts.
+
+#### 1.2.1 Setup upstream remote repository
+
+To add **upstream** remote repository:
+```
+git remote add upstream git@github.com:wildlytech/wildly_listen_firmware_2.git
+```
+
+You should now have **origin** and **upstream** remote repositories for your cloned code.
+
+#### 1.2.2 View remote repositories
+
+To view remote repositories that were set up:
+```
+git remote -v
+```
+
+#### 1.2.3 Merge changes that were pushed into upstream repository
+
+To pull changes from main branch on **upstream** remote repository:
+```
+git pull upstream main
+```
+
+#### 1.2.4 Pull changes that were pushed into origin repository
+
+To pull changes from branch on **origin** remote repository:
+```
+git pull origin <branch name>
+```
+
+#### 1.2.5 Push changes to origin repository
+
+To push changes to branch on **origin** remote repository:
+```
+git push origin HEAD
+```
+
+### 1.3 Compiler setup
+
+#### 1.3.1 Simulation
+We use the GNU tools for compile. This comes standard in Linux environment. SIM requires no additional tools.
+
+#### 1.3.2 MAX78000
+
+On Linux, a shortcut to installing ARM GNU tools:
+```
+sudo apt-get install gcc-arm-none-eabi
+```
+
+For more information, check out the [Install Developer Tools Guide](https://github.com/MaximIntegratedAI/MaximAI_Documentation/blob/master/MAX78000_Evaluation_Kit/README.md#installing-the-developer-tools-linux)
+
+<br>
+
+## 2. Build
+
+### 2.1 Clean all files from all builds
 
 To clean:
 ```
@@ -10,11 +78,21 @@ cd build
 make clean
 ```
 
+### 2.2 Compile
+
 To build SIM target (output file should be build/out/SIM/SIM.out):
 ```
 cd build
-make SIM
+make TARGET=SIM
 ```
+
+To build for Maxim target (output file should be build/out/MAX78000/MAX78000.elf):
+```
+cd build
+make TARGET=MAX78000
+```
+
+### 2.3 Lint
 
 Code format is enforced by clang-format. To check if code is correct:
 1. Install docker

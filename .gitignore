@@ -26,10 +26,14 @@
 *.a
 *.lib
 
+# Symbols information
+*.map
+
 # Executables
+*.elf
 *.exe
 *.out
 *.app
 
 # Generated output folder
-./build/out/*
+build/out

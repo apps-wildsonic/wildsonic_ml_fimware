@@ -13,4 +13,4 @@ jobs:
     - name: make
       run: |
         cd build
-        make SIM
+        make TARGET=SIM
