@@ -20,11 +20,14 @@ CMSIS_ROOT=$(LIBS_DIR)/CMSIS
 #Use this for other library make files so they are all based off the same as root as the project
 export CMSIS_ROOT
 
+WHAL_PATH=../lib/hal/src/max78000/
+
 # Source files for this test (add path to VPATH below)
 SRCS=$(PROJ_CXX_FILES)
-SRCS+=$(wildcard ../lib/hal/max78000/*.cpp)
+SRCS+=$(wildcard $(WHAL_PATH)*.cpp)
 # Where to find source files for this test
 VPATH=$(PROJ_FOLDERS)
+VPATH+=$(WHAL_PATH)
 # Where to find header files for this test
 IPATH=$(PROJ_INCLUDES:-I%=%)
 

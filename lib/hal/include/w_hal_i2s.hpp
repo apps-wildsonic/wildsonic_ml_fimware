@@ -36,3 +36,10 @@ uint32_t      w_hal_i2s_get_audio_sample(void *    p_buffer,
 bool          w_hal_i2s_check_audio_samples();
 
 #endif
+
+/**
+ * @brief : Shutdown the I2S
+ *
+ * @return wHalErrorCode : return enum type error code value
+ */
+wHalErrorCode w_hal_i2s_teardown();
