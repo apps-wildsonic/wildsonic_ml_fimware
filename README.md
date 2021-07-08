@@ -98,6 +98,6 @@ Code format is enforced by clang-format. To check if code is correct:
 1. Install docker
 2. Build and run docker with clang formats
 ```
-docker build -t clang-format-lint github.com/DoozyX/clang-format-lint-action
+sudo docker build -t clang-format-lint github.com/DoozyX/clang-format-lint-action
 sudo docker run -it --rm --workdir /src -v $(pwd):/src clang-format-lint --clang-format-executable /clang-format/clang-format12 -r --exclude .git .
 ```

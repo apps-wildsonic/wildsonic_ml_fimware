@@ -12,7 +12,7 @@
  */
 template <typename D, unsigned long size>
 class InterTaskFifoQueue :
-    FifoQueue<D, size>
+    public FifoQueue<D, size>
 {
   public:
     // Default constructor
@@ -22,7 +22,7 @@ class InterTaskFifoQueue :
     void initialize(Task &task);
 
     // Enqueue an entry into the fifo
-    bool push(D &value);
+    bool push(D value);
 
   private:
     Task *pTask; // Consuming Task
@@ -40,7 +40,7 @@ template <typename D, unsigned long size>
 void InterTaskFifoQueue<D, size>::initialize(Task &task)
 {
     FifoQueue<D, size>::initialize();
-    pTask = task;
+    pTask = &task;
 }
 
 /**
@@ -54,7 +54,7 @@ void InterTaskFifoQueue<D, size>::initialize(Task &task)
  * @return false if fifo is too full to enqueue any more entries
  */
 template <typename D, unsigned long size>
-inline bool InterTaskFifoQueue<D, size>::push(D &value)
+inline bool InterTaskFifoQueue<D, size>::push(D value)
 {
     bool success = FifoQueue<D, size>::push(value);
 

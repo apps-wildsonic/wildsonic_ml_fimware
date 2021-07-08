@@ -27,7 +27,7 @@ class FifoQueue
     bool isFull() const;
 
     // Enqueue an entry into the fifo
-    bool push(D &value);
+    bool push(D value);
 
     // Dequeue an entry from the fifo
     bool pop(D &value);
@@ -101,9 +101,9 @@ inline bool FifoQueue<D, size>::isEmpty() const
 template <typename D, unsigned long size>
 inline bool FifoQueue<D, size>::isFull() const
 {
-    uint32_t nextHead = incrementPointer(head);
+    uint32_t nextTail = incrementPointer(tail);
 
-    return (nextHead == tail);
+    return (nextTail == head);
 }
 
 /**
@@ -117,7 +117,7 @@ inline bool FifoQueue<D, size>::isFull() const
  * @return false if fifo is too full to enqueue any more entries
  */
 template <typename D, unsigned long size>
-inline bool FifoQueue<D, size>::push(D &value)
+inline bool FifoQueue<D, size>::push(D value)
 {
     if (isFull())
     {

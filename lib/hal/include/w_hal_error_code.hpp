@@ -20,13 +20,13 @@ enum class wHalErrorCode : uint32_t
     SD_CARD_FILE_DOES_NOT_EXIST,
     SD_CARD_FILE_NOT_OPEN,
     SD_CARD_FILE_NOT_CREATED,
-    SD_CARD_COULNOT_CHECK_DIRECTORY,
+    SD_CARD_COULD_NOT_CHECK_DIRECTORY,
     SD_CARD_INVALID_NAME,
     SD_CARD_TOO_MANY_FILES_OPEN,
     SD_CARD_MKFS_ABORTED,
     SD_CARD_TIMEOUT,
 
-    GSM_REGISTERATION_FAILED,  // If registration to the network fail
+    GSM_REGISTRATION_FAILED,   // If registration to the network fail
     GSM_WRITE_FAIL,            // If write to EFS fail
     GSM_EFS_TIMEOUT,           // If EFS timeout
     GSM_INITIALISATION_FAILED, // GSM initialisation fail

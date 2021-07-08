@@ -7,7 +7,7 @@ CXXFLAGS+=-Wold-style-cast -Woverloaded-virtual -Wredundant-decls -Wshadow -Wsig
 CXXFLAGS+=-Wstrict-null-sentinel -Wstrict-overflow=5 -Wswitch-default -Wundef -Werror -Wno-unused
 
 SRCS=$(PROJ_CXX_FILES)
-SRCS+=$(wildcard ../lib/hal/sim/*.cpp)
+SRCS+=$(wildcard ../lib/hal/src/sim/*.cpp)
 
 INCLUDES=$(PROJ_INCLUDES)
 

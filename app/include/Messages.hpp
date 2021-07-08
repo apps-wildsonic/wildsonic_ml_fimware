@@ -1,0 +1,140 @@
+#ifndef _MESSAGES_HPP
+#define _MESSAGES_HPP
+
+#include "Buffer.hpp"
+#include "InterTaskFifoQueue.hpp"
+#include <stdint.h>
+
+constexpr uint32_t NUM_DETECT_REQUEST_MSGS  = NUM_BUFFERS;
+constexpr uint32_t INVALID_DETECT_MSG_ID    = NUM_DETECT_REQUEST_MSGS;
+
+constexpr uint32_t NUM_STORAGE_REQUEST_MSGS = NUM_BUFFERS;
+constexpr uint32_t INVALID_STORAGE_MSG_ID   = NUM_DETECT_REQUEST_MSGS;
+
+constexpr uint32_t NUM_COMM_REQUEST_MSGS    = NUM_BUFFERS;
+constexpr uint32_t INVALID_COMM_MSG_ID      = NUM_DETECT_REQUEST_MSGS;
+
+using detect_request_id_t                   = uint8_t;
+using storage_request_id_t                  = uint8_t;
+using comm_request_id_t                     = uint8_t;
+
+using DetectFifoQueue =
+    InterTaskFifoQueue<detect_request_id_t, NUM_DETECT_REQUEST_MSGS>;
+using StorageFifoQueue =
+    InterTaskFifoQueue<storage_request_id_t, NUM_STORAGE_REQUEST_MSGS>;
+using CommFifoQueue =
+    InterTaskFifoQueue<comm_request_id_t, NUM_COMM_REQUEST_MSGS>;
+
+/**
+ * @brief
+ * Response status for request
+ */
+enum class MsgResponseStatus : uint8_t
+{
+    GOOD,
+    FAIL,
+
+    SOUND_EVENT_DETECTED     = GOOD,
+    SOUND_EVENT_NOT_DETECTED = FAIL,
+};
+
+/**
+ * @brief
+ * Request message for communication between Tasks
+ */
+class RequestMsg
+{
+  public:
+    // Default constructor
+    RequestMsg() = default;
+
+    // Initialize the request message
+    void              initialize(buffer_id_t buffer_id);
+
+    // Get buffer id
+    buffer_id_t       get_buffer_id() const;
+
+    // Get status of the processed request
+    MsgResponseStatus get_response_status() const;
+
+    // Set response status for processed request
+    void              set_response_status(MsgResponseStatus status);
+
+  private:
+    buffer_id_t       m_buffer_id;   // Buffer id
+    MsgResponseStatus m_resp_status; // status on response
+};
+
+/**
+ * @brief
+ * Initialize the request message
+ *
+ * @param buffer_id id of the data buffer
+ */
+inline void RequestMsg::initialize(buffer_id_t buffer_id)
+{
+    m_buffer_id   = buffer_id;
+    m_resp_status = MsgResponseStatus::GOOD;
+}
+
+/**
+ * @brief
+ * Get buffer id
+ *
+ * @return buffer_id_t id of the data buffer
+ */
+inline buffer_id_t RequestMsg::get_buffer_id() const
+{
+    return m_buffer_id;
+}
+
+/**
+ * @brief
+ * Get status of the processed request
+ *
+ * @return MsgResponseStatus status of response
+ */
+inline MsgResponseStatus RequestMsg::get_response_status() const
+{
+    return m_resp_status;
+}
+
+/**
+ * @brief
+ * Set response status for processed request
+ *
+ * @param status status of response
+ */
+inline void RequestMsg::set_response_status(MsgResponseStatus status)
+{
+    m_resp_status = status;
+}
+
+// Expand these to be derived classes if specific implmentations are needed
+using DetectRequestMsg  = RequestMsg;
+using StorageRequestMsg = RequestMsg;
+using CommRequestMsg    = RequestMsg;
+
+/**
+ * @brief
+ * Structure containing all queues and messages
+ */
+struct queues_info_t
+{
+    DetectFifoQueue   detect_request_queue;  // From audio to detect task
+    StorageFifoQueue  storage_request_queue; // From audio to storage task
+    CommFifoQueue     comm_request_queue;    // Fron audio to comm task
+
+    DetectFifoQueue   detect_response_queue;  // From detect to audio task
+    StorageFifoQueue  storage_response_queue; // From storage to audio task
+    CommFifoQueue     comm_response_queue;    // From comm to audio task
+
+    // Array of Detect messages
+    DetectRequestMsg  detect_msgs[NUM_DETECT_REQUEST_MSGS];
+    // Array of Storage messages
+    StorageRequestMsg storage_msgs[NUM_STORAGE_REQUEST_MSGS];
+    // Array of Comm messages
+    CommRequestMsg    comm_msgs[NUM_COMM_REQUEST_MSGS];
+};
+
+#endif // _MESSAGES_HPP

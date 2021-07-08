@@ -1,6 +1,5 @@
 @startuml
 autonumber
-participant "Task Manager" as tm
 participant "Admin Task" as admin
 participant "Audio Task" as audio
 queue "Comm  Request\nand Response Queues" as commQ
@@ -13,82 +12,72 @@ participant HAL
 
 title Wildly Firmware Flow with conditional transmission
 
-tm -> admin : Enter task
-admin <-> HAL : Poll interrupt status
-alt I2S interrupt status bit set
-    admin -> tm : Wake Audio Task
+admin <-> HAL : Check if I2S has data
+alt I2S has data
+    admin -> audio : Wake Audio Task
 end
-admin -> tm : Return from task
 
-tm -> audio : Enter task
-audio <-> HAL : Get I2S interrupt status
-alt I2S interrupt status bit set
+audio <-> HAL : Check if I2S has data
+alt I2S has data
     note over audio : number of audio samples to get\ninterrupt is configurable
-    audio -> HAL : Read N audio samples and Clear I2S interrupt
+    audio -> HAL : Read N audio samples
+
+    note over audio : Keep aggregating samples in \nthe same buffer until buffer is full
 
     alt audio buffer is fully populated
         audio -> audio : Allocate new audio buffer from pool\nand switch to it from full audio buffer
         audio -> storQ : Request to save full audio buffer
-        audio -> detectQ : Request to detect SOI in audio buffer
-        audio -> tm : Wake Storage and Detect Tasks\nand return from task
+        audio -> detectQ : Request to detect for sound event in audio buffer
+        audio -> audio : active_counter[buffer_id] = 2
 
-        tm -> stor : Enter task
         stor <- storQ : Dequeue save data request
         stor -> HAL : Write to SD Card
         note over stor : FIXME: Need to elaborate on this
         stor -> storQ : Enqueue response
-        stor -> tm : Task sleep and return from task
-        
-        tm -> detect : Enter task
+        audio <- storQ : Dequeue response
+        audio -> audio : decrement active_counter[buffer_id]
+        alt active_counter[buffer_id] = 0
+            audio -> audio : release audio buffer to pool
+        end
+
         detect <- detectQ : Dequeue detect request
 
-        alt sound of interest (SOI) detection enabled
-        detect -> HAL : Run SOI detection
+        alt sound event detection enabled
+        detect -> HAL : Run sound event detection
         note over detect : FIXME: Need to elaborate on this
-        else SOI detection disabled
+        else sound event detection disabled
         note over detect
-        Assume SOI is detected to enable
+        Assume sound event is detected to enable
         unconditional continuous transmission
         end note
         detect -> detect : soi_detected = true
         end
-        
+
         note over audio
-        Response from Detect Task to 
+        Response from Detect Task to
         Audio Task should always be negative.
         Otherwise response to Audio Task
         will come from Comm Task
         end note
 
-        alt SOI detected
-            detect -> commQ : Enqueue request to transfer audio data
-            detect -> tm : Wake Comm Task,\nTask Sleep,\nand return from task
+        detect -> detectQ : Enqueue response
+        audio <- detectQ : Dequeue SOI detection result
 
-            tm -> comm : Enter task
+        alt SOI detected
+            audio -> commQ : Request to transfer audio buffer
             commQ -> comm : Dequeue request to transfer audio data
-            comm -> HAL : Write to EFS
+            comm -> HAL : HTTPS request
             note over comm : FIXME: Need to elaborate on this
             comm -> commQ : Enqueue response with completion success
-            comm -> tm : Task sleep and return from task
 
-            tm -> audio : Enter task
             audio <-  commQ: Dequeue response
-        else no SOI detected
-            detect -> detectQ : Enqueue response with SOI detection fail
-            detect -> tm : Task sleep and return from task
-            tm -> audio : Enter task
-            audio <- detectQ : Dequeue SOI detection result fail response
+        end
+        audio -> audio : decrement active_counter[buffer_id]
+        alt active_counter[buffer_id] = 0
+            audio -> audio : release audio buffer to pool
         end
     end
-    
-    alt no outstanding responses from any module for audio buffer
-        audio -> audio : release audio buffer to pool
-    end
-end
 
-alt no outstanding responses for any audio buffer
-    audio -> tm : Task sleep
 end
-audio -> tm : return from task
 
 @enduml
