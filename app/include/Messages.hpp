@@ -110,7 +110,7 @@ inline void RequestMsg::set_response_status(MsgResponseStatus status)
     m_resp_status = status;
 }
 
-// Expand these to be derived classes if specific implmentations are needed
+// Expand these to be derived classes if specific implementations are needed
 using DetectRequestMsg  = RequestMsg;
 using StorageRequestMsg = RequestMsg;
 using CommRequestMsg    = RequestMsg;
@@ -123,7 +123,7 @@ struct queues_info_t
 {
     DetectFifoQueue   detect_request_queue;  // From audio to detect task
     StorageFifoQueue  storage_request_queue; // From audio to storage task
-    CommFifoQueue     comm_request_queue;    // Fron audio to comm task
+    CommFifoQueue     comm_request_queue;    // From audio to comm task
 
     DetectFifoQueue   detect_response_queue;  // From detect to audio task
     StorageFifoQueue  storage_response_queue; // From storage to audio task

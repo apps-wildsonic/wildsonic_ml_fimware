@@ -100,7 +100,7 @@ uint32_t w_hal_i2s_get_audio_sample(void *    p_buffer,
             while ((rx_size) && (size))
             {
                 SYSTEM_ASSERT(size >= 4);
-                // Store the data into temproary variable
+                // Store the data into temporary variable
                 fifo_entry = ((uint32_t)MXC_I2S->fifoch0) >> 14;
 
                 // FIFO length is Data word.So there are 4 samples of 8bits.

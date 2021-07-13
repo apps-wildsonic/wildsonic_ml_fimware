@@ -1,0 +1,14 @@
+name: Spellcheck Action
+on: [pull_request]
+jobs:
+  build:
+    name: Spellcheck
+    runs-on: ubuntu-latest
+    steps:
+    - uses: actions/checkout@v2
+    - name: pyspelling
+      run: |
+        sudo apt-get install aspell=0.60.8-1build1
+        pip3 install pyspelling==2.7.2
+        pyspelling -v
+

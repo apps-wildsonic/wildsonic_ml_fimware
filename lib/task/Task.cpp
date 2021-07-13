@@ -33,7 +33,7 @@ void Task::run_for_count(uint32_t weight)
                 break;
             case TaskErrorCode::Sleep:
                 task_state = TaskState::Asleep;
-                // FALLTHROUGH
+                // FALL-THROUGH
             case TaskErrorCode::Yield:
                 return;
             default:

@@ -250,7 +250,7 @@ bool AudioTask::process_audio_samples()
         {
             if (m_buffer_pool.pop(m_buffer_tracker.buffer_id))
             {
-                // ser up rest of tracker member variables
+                // set up rest of tracker member variables
                 m_buffer_tracker.offset    = 0;
                 m_buffer_tracker.remaining = BUFFER_SIZE;
             }

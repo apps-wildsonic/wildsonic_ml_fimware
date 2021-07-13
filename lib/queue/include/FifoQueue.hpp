@@ -136,7 +136,7 @@ inline bool FifoQueue<D, size>::push(D value)
  *
  * @tparam D data type
  * @tparam size max number of queue elements
- * @param value result from the pop operatiion
+ * @param value result from the pop operation
  * @return true if successful
  * @return false if fifo contains no entries
  */
