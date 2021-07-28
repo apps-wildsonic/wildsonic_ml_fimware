@@ -14,7 +14,7 @@ ifeq "$(BOARD)" ""
 BOARD=FTHR_RevA
 endif
 
-LIBS_DIR=../externals/maxim/ai8x-synthesis/sdk/Libraries
+LIBS_DIR=$(CURDIR)/../externals/maxim/ai8x-synthesis/sdk/Libraries
 CMSIS_ROOT=$(LIBS_DIR)/CMSIS
 
 #Use this for other library make files so they are all based off the same as root as the project
@@ -63,12 +63,18 @@ PERIPH_DRIVER_DIR=$(LIBS_DIR)/PeriphDrivers
 include $(PERIPH_DRIVER_DIR)/periphdriver.mk
 export PERIPH_DRIVER_DIR
 
+SDHC_DIR=$(BUILD_DIR)
+SDHC_DRIVER_DIR=$(LIBS_DIR)/SDHC
+FAT32_DRIVER_DIR=$(SDHC_DRIVER_DIR)/ff13
+include $(SDHC_DRIVER_DIR)/sdhc.mk
+include $(FAT32_DRIVER_DIR)/fat32.mk
+
 ################################################################################
 # Include the rules for building for this target. All other makefiles should be
 # included before this one.
 include $(CMSIS_ROOT)/Device/Maxim/$(TARGET_UC)/Source/$(COMPILER)/$(TARGET_LC).mk
 
-libclean: 
+libclean:
 	$(MAKE)  -f ${PERIPH_DRIVER_DIR}/periphdriver.mk clean.periph
 
 clean:

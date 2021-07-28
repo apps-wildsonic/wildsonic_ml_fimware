@@ -89,7 +89,9 @@ uint32_t w_hal_i2s_get_audio_sample(void *    p_buffer,
     switch (i2s_instance.sampleSize)
 
     {
-        // If sample size is 8bit
+        // If sample size is 8bit, as the FIFO length is 32 bit, it will be
+        // having 4 audio samples of length 8 bit.So to extract it we select
+        // that particular audio sample and store it into buffer
         case MXC_I2S_SAMPLESIZE_EIGTH:
         {
             // Creating int8_t type of buffer to store the data
@@ -101,7 +103,7 @@ uint32_t w_hal_i2s_get_audio_sample(void *    p_buffer,
             {
                 SYSTEM_ASSERT(size >= 4);
                 // Store the data into temporary variable
-                fifo_entry = ((uint32_t)MXC_I2S->fifoch0) >> 14;
+                fifo_entry = ((uint32_t)MXC_I2S->fifoch0);
 
                 // FIFO length is Data word.So there are 4 samples of 8bits.
                 for (uint32_t shift = 0; shift < BYTES_IN_DATA_WORD * CHAR_BIT;
@@ -125,7 +127,10 @@ uint32_t w_hal_i2s_get_audio_sample(void *    p_buffer,
             break;
         }
 
-        // If sample size is 16bit
+        // If sample size is 16bit,as the FIFO length is 32 bit, it will be
+        // having 2 audio samples of length 16 bit.So to extract it we
+        // select that particular audio sample of length 16 bit and store it
+        // into buffer
         case MXC_I2S_SAMPLESIZE_SIXTEEN:
         {
             // Creating int16_t type of buffer to store the data.
@@ -160,7 +165,8 @@ uint32_t w_hal_i2s_get_audio_sample(void *    p_buffer,
             while ((rx_size) && (size))
             {
                 // Lower 14 bits are discarded because the data is within upper
-                // 18 bits
+                // 18 bits means last 14 bits are zero.So to get the first 18
+                // bits, the data is shifted by 14.
                 *inst_p_buffer = ((int32_t)MXC_I2S->fifoch0) >> 14;
 
                 rx_size--;
@@ -171,13 +177,14 @@ uint32_t w_hal_i2s_get_audio_sample(void *    p_buffer,
             }
             break;
         }
+
         default:
         {
             break;
         }
     }
 
-    return num_byte_samples;
+    return (num_byte_samples);
 }
 
 /**
@@ -190,15 +197,15 @@ uint32_t w_hal_i2s_get_audio_sample(void *    p_buffer,
 bool w_hal_i2s_check_audio_samples()
 {
     uint32_t rx_size;
-    // Check whether the data is arrived
+    // Check whether the data is arrived into the queue
     rx_size = MXC_I2S->dmach0 >> MXC_F_I2S_DMACH0_RX_LVL_POS;
 
     if (rx_size != 0)
     {
-        return true;
+        return (true);
     }
 
-    return false;
+    return (false);
 }
 
 /**
@@ -208,6 +215,7 @@ bool w_hal_i2s_check_audio_samples()
  */
 wHalErrorCode w_hal_i2s_teardown()
 {
+    // Shutdown the I2S function
     if (MXC_I2S_Shutdown() == 1)
     {
         return (wHalErrorCode::NO_ERROR);

@@ -53,6 +53,20 @@ wHalErrorCode w_hal_sd_card_create_folder(char *   p_folder_name,
                                           uint32_t folder_name_length);
 
 /**
+ * @brief : List all the files within the directory
+ *
+ * @param p_folder_name : Pointer to path of the folder
+ * @param folder_name_length : Length of the folder path string
+ * @param p_file_name : Pointer to store folder name
+ * @param file_name_length : Length of the folder name string
+ * @return wHalErrorCode : return enum type error code value
+ */
+wHalErrorCode w_hal_sd_card_last_folder_created(char *   p_folder_name,
+                                                uint32_t folder_name_length,
+                                                char *   p_file_name,
+                                                uint32_t file_name_length);
+
+/**
  * @brief : Giving the absolute path as the input to the directory, then that
  * will be the present working directory
  *
@@ -75,9 +89,7 @@ wHalErrorCode w_hal_sd_card_delete_folder(char *   p_folder_name,
                                           uint32_t folder_name_length);
 
 /**
- * @brief : creates and opens file. Do not close it. Only one file can be open
- * at a time. Assert if another file is being created before closing current
- * one.
+ * @brief : creates and opens file.
  *
  * @param p_folder_name : Pointer to folder name
  * @param folder_name_length : Length of the folder name string
@@ -93,8 +105,7 @@ wHalErrorCode w_hal_sd_card_create_file(char *       p_folder_name,
                                         wFileHandle &file_handle);
 
 /**
- * @brief : opens file. Do not close it. Only one file can be open at a time.
- * Assert if another file is being opened before closing current one.
+ * @brief : opens file.
  *
  * @param p_folder_name : Pointer to folder name
  * @param folder_name_length : Length of the folder name string
@@ -103,7 +114,6 @@ wHalErrorCode w_hal_sd_card_create_file(char *       p_folder_name,
  * @param file_handle [out] : Stores the file handle
  * @return wHalErrorCode : return enum type error code value
  */
-
 wHalErrorCode w_hal_sd_card_open_file(char *       p_folder_name,
                                       uint32_t     folder_name_length,
                                       char *       p_file_name,
@@ -115,15 +125,19 @@ wHalErrorCode w_hal_sd_card_open_file(char *       p_folder_name,
  *
  * @param p_folder_name : Pointer to name of the folder name
  * @param folder_name_length : Length of the folder name string
+ * @param p_file_name : Pointer to store file name
+ * @param file_name_length : Length of the file name string
  * @return wHalErrorCode : return enum type error code value
  */
-wHalErrorCode w_hal_sd_card_list_files(char *   p_folder_name,
-                                       uint32_t folder_name_length);
+wHalErrorCode w_hal_sd_card_last_file_created(char *   p_folder_name,
+                                              uint32_t folder_name_length,
+                                              char *   p_file_name,
+                                              uint32_t file_name_length);
 
 /**
  * @brief : Close the open file
  *
- * @param file_handle : Reference to file instance or pointer
+ * @param file_handle : Pointer to the file object.
  * @return wHalErrorCode : return enum type error code value
  */
 
@@ -171,11 +185,10 @@ wHalErrorCode w_hal_sd_card_delete_file(char *   p_folder_name,
                                         uint32_t file_name_length);
 
 /**
- * @brief : Delete everything within the SD card
+ * @brief : Format the SD card
  *
  * @return wHalErrorCode : return enum type error code value
  */
-
-wHalErrorCode w_hal_sd_card_delete_all();
+wHalErrorCode w_hal_sd_card_format();
 
 #endif
