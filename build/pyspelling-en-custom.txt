@@ -1,6 +1,8 @@
 boolean
 clkdiv
 dequeue
+dir
+dirEntry
 efs
 enum
 enqueue
@@ -8,6 +10,7 @@ expr
 fifo
 filesystem
 fixme
+FsFile
 globals
 gprs
 gsm
@@ -18,10 +21,15 @@ msg
 param
 ptr
 rx
+sd
+SDCARD
+SdCardFactory
+SDIO
 sdk
 struct
 todo
 tparam
 uint
 unmount
+unmounting
 vtable

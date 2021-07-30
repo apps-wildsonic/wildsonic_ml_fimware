@@ -11,6 +11,18 @@
 #include <string>
 #include <uart.h>
 
+/**
+ * @brief : Common function to open or create file on the basis of the mode
+ * selected
+ *
+ * @param p_folder_name : Pointer to folder name
+ * @param folder_name_length : Length of the folder name string
+ * @param p_file_name : Pointer to file name
+ * @param file_name_length : Length of the file name string
+ * @param file_handle [out] : Stores the file handle
+ * @param mode : Mode in which file needs to be opened
+ * @return wHalErrorCode : return enum type error code value
+ */
 static wHalErrorCode w_hal_sd_open_file(char *       p_folder_name,
                                         uint32_t     folder_name_length,
                                         char *       p_file_name,
@@ -18,6 +30,17 @@ static wHalErrorCode w_hal_sd_open_file(char *       p_folder_name,
                                         wFileHandle &file_handle,
                                         BYTE         mode);
 
+/**
+ * @brief : Function to get the last folder or file created
+ *
+ * @param p_folder_name : Pointer to folder name
+ * @param folder_name_length : Length of the folder name string
+ * @param p_file_name : Pointer to file name
+ * @param file_name_length : Length of the file name string
+ * @param is_folder : If the value is true then find the 'folder' or else find
+ * the 'file' created
+ * @return wHalErrorCode : return enum type error code value
+ */
 static wHalErrorCode w_hal_sd_card_last_folder_file(char *   p_folder_name,
                                                     uint32_t folder_name_length,
                                                     char *   p_file_name,
@@ -165,12 +188,12 @@ wHalErrorCode w_hal_sd_card_create_folder(char *   p_folder_name,
 {
     FRESULT err; // FFat Result (enum)
     // Check whether folder exists
-    err = f_stat((const char *)p_folder_name, &file_info_object);
+    err = f_stat(p_folder_name, &file_info_object);
     // If folder doesn't exists, create new folder.
     if (err == FR_NO_FILE)
     {
         // Check folder created successfully
-        if (!(int)(f_mkdir((const char *)p_folder_name)))
+        if (!(int)(f_mkdir(p_folder_name)))
         {
             // Unmount the default drive from its mount point
             f_unmount("");
@@ -222,13 +245,12 @@ wHalErrorCode w_hal_sd_card_goto_folder(char *   p_folder_name,
 {
     FRESULT err; // FFat Result (enum)
     // Check whether folder exists
-    if ((err = f_stat((const char *)p_folder_name, &file_info_object)) ==
-        FR_NO_FILE)
+    if ((err = f_stat(p_folder_name, &file_info_object)) == FR_NO_FILE)
     {
         return (wHalErrorCode::SD_CARD_FILE_DOES_NOT_EXIST);
     }
     // Check change directory is successful
-    if (!(int)(err = f_chdir((const char *)p_folder_name)))
+    if (!(int)(err = f_chdir(p_folder_name)))
     {
         // Unmount the default drive from its mount point
         f_unmount("");
@@ -251,8 +273,7 @@ wHalErrorCode w_hal_sd_card_delete_folder(char *   p_folder_name,
 {
     FRESULT err; // FFat Result (enum)
     // Check whether folder exists
-    if ((err = f_stat((const char *)p_folder_name, &file_info_object)) ==
-        FR_NO_FILE)
+    if ((err = f_stat(p_folder_name, &file_info_object)) == FR_NO_FILE)
     {
         return (wHalErrorCode::SD_CARD_FOLDER_DOES_NOT_EXIST);
     }
@@ -543,15 +564,12 @@ static wHalErrorCode w_hal_sd_open_file(char *       p_folder_name,
         if (!(file_instance[iter].open))
         {
             // Check file existence
-            if ((err = f_stat((const char *)p_file_name, &file_info_object)) ==
-                FR_NO_FILE)
+            if ((err = f_stat(p_file_name, &file_info_object)) == FR_NO_FILE)
             {
                 return (wHalErrorCode::SD_CARD_FILE_EXIST);
             }
             // Open file
-            if (!(int)(f_open(&file_instance[iter].file,
-                              (const char *)p_file_name,
-                              mode)))
+            if (!(int)(f_open(&file_instance[iter].file, p_file_name, mode)))
             {
                 // Unmount the default drive from its mount point
                 f_unmount("");
