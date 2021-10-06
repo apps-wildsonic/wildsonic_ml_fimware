@@ -27,6 +27,10 @@ git clone --recurse-submodules -b <branch_name> git@github.com:wildlytech/wildly
 git@github.com:<YOUR GITHUB ID>/wildly_listen_firmware_2.git
 ```
 
+On Windows, make sure to clone the repo to a directory somewhere below C: drive, not under WSL home directory.
+You will use Ubuntu 20.04 WSL2 terminal to build. Then in WSL2 terminal you can navigate to that folder via /mnt/c/.
+Setup for WSL2 tools is the same as Linux.
+
 ### 1.2 Upstream remote repository
 When cloning a forked repository, it is recommended that an **upstream** remote repository is added pointing to the original repository. This allows the developer to merge changes from the main repository into their local code. This is especially needed for resolving conflicts.
 
@@ -104,8 +108,10 @@ make TARGET=SIM
 To build for Maxim target (output file should be build/out/MAX78000/MAX78000.elf):
 ```
 cd build
-make TARGET=MAX78000
+make -j TARGET=MAX78000
 ```
+
+On WSL2, since you checked out the project folder somewhere in C: drive. You can navigate to that folder via the mounted /mnt/c/ drive in the WSL2 terminal.
 
 ### 2.3 Lint
 
@@ -147,3 +153,37 @@ pyspelling -v
 If a word is falsely identified as an error, then an exception to spellcheck needs to be added.
 The word can be added to build/pyspelling-en-custom.txt
 
+
+## 3. Editor/IDE Setup
+
+### 3.1 VS Code
+
+Project files are already created. Just open the project by navigating to the project directory and typing:
+```
+code .
+```
+
+#### 3.1.1 VS Code plugins that need to be installed
+1. C/C++ - Microsoft
+2. Clang-Format - xaver
+3. Code Spell Checker - Street Side Software
+4. Docker - Microsoft
+5. docs-markdown - Microsoft
+6. Doxygen Document Generator - Christoph Schlosser
+7. PlantUML - jebbs
+
+#### 3.1.2 Running SIM
+
+You need to build the binary first. But then hit the play button in VS code to start the SIM debug with gdb.
+
+### 3.2 Eclipse
+
+To be used on Windows via Maxim SDK Software.
+
+Since the project and launch files are already created, just include the project in your workspace via **File->Open Projects from File System...**
+
+Build is not supported on Windows and Eclipse is only used for launching the debug. Use the WSL2 terminal to compile.
+
+#### 3.2.2 Running on Max78000 Fthr Board
+
+Just hit the debug button for target **WLF**
