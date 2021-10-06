@@ -3,6 +3,8 @@
 
 #include "Task.hpp"
 
+class AudioTask;
+
 /**
  * @brief
  * Task responsible for all system level operations.
@@ -16,7 +18,16 @@ class AdminTask :
   public:
     AdminTask() = default;
 
+    // Initialization of member variables
+    void          initialize();
+
+    // Initialization of member variables
+    void          initialize(AudioTask &p_audio_task);
+
     TaskErrorCode run() override;
+
+  private:
+    AudioTask *m_p_audio_task; // audio task to wake
 };
 
 #endif // _ADMIN_TASK_HPP

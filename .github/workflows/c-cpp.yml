@@ -20,4 +20,4 @@ jobs:
       run: |
         cd build
         sudo apt install gcc-arm-none-eabi
-        make TARGET=max78000
+        make -j TARGET=max78000

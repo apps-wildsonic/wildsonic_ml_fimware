@@ -7,7 +7,7 @@ endif
 TARGET_UC:=$(shell echo $(TARGET) | tr a-z A-Z)
 TARGET_LC:=$(shell echo $(TARGET) | tr A-Z a-z)
 
-PROJ_FOLDERS=../app/ ../lib/queue/ ../lib/task/ ../lib/hal/
+PROJ_FOLDERS=../app/ ../lib/queue/ ../lib/task/ ../lib/hal/ ../lib/filter/
 
 PROJ_INCLUDES=$(addsuffix include/, $(addprefix -I, $(PROJ_FOLDERS)))
 PROJ_CXX_FILES=$(wildcard $(addsuffix *.cpp, $(PROJ_FOLDERS)))

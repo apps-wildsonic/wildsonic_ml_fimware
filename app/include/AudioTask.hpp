@@ -1,7 +1,7 @@
 #ifndef _AUDIO_TASK_HPP
 #define _AUDIO_TASK_HPP
 
-#include "FifoQueue.hpp"
+#include "BitwisePool.hpp"
 #include "Messages.hpp"
 #include "Task.hpp"
 
@@ -58,7 +58,7 @@ class AudioTask :
     // Acquire audio samples from I2S
     bool process_audio_samples();
 
-    using BufferPool = FifoQueue<buffer_id_t, NUM_BUFFERS>;
+    using BufferPool = BitwisePool<buffer_id_t, NUM_BUFFERS>;
     using DetectRequestPool =
         FifoQueue<detect_request_id_t, NUM_DETECT_REQUEST_MSGS>;
     using StorageRequestPool =

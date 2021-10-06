@@ -42,4 +42,4 @@ bool          w_hal_i2s_check_audio_samples();
  */
 wHalErrorCode w_hal_i2s_teardown();
 
-#endif
+#endif // LIB_HAL_INCLUDE_W_HAL_I2S_HPP

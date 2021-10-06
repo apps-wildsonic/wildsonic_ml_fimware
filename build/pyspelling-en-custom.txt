@@ -1,5 +1,7 @@
+bitwise
 boolean
 clkdiv
+coeff
 dequeue
 dir
 dirEntry
@@ -15,10 +17,14 @@ globals
 gprs
 gsm
 hal
+hpf
 hpp
+iir
 mcu
+msb
 msg
 param
+pos
 ptr
 rx
 sd

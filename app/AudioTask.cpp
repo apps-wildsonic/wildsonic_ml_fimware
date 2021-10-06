@@ -20,7 +20,6 @@ void AudioTask::initialize(queues_info_t &queues_info)
     m_buffer_pool.initialize();
     for (buffer_id_t buffer_id = 0; buffer_id < NUM_BUFFERS; buffer_id++)
     {
-        m_buffer_pool.push(buffer_id);
         m_buffer_active_count[buffer_id] = 0;
     }
     m_num_active_buffers       = 0;
@@ -79,7 +78,8 @@ void AudioTask::decrement_active_count(buffer_id_t buffer_id)
     SYSTEM_ASSERT(m_buffer_active_count[buffer_id] != 0);
     if (--m_buffer_active_count[buffer_id] == 0)
     {
-        m_buffer_pool.push(buffer_id);
+        bool result = m_buffer_pool.free(buffer_id);
+        SYSTEM_ASSERT(result);
 
         SYSTEM_ASSERT(m_num_active_buffers != 0);
         m_num_active_buffers--;
@@ -248,7 +248,7 @@ bool AudioTask::process_audio_samples()
         // Check if we have a buffer
         if (m_buffer_tracker.buffer_id == INVALID_BUFFER_ID)
         {
-            if (m_buffer_pool.pop(m_buffer_tracker.buffer_id))
+            if (m_buffer_pool.allocate(m_buffer_tracker.buffer_id))
             {
                 // set up rest of tracker member variables
                 m_buffer_tracker.offset    = 0;
@@ -273,6 +273,7 @@ bool AudioTask::process_audio_samples()
 
             SYSTEM_ASSERT(m_buffer_tracker.remaining >= bytes_read);
 
+            m_buffer_tracker.offset += bytes_read;
             m_buffer_tracker.remaining -= bytes_read;
 
             // If current buffer is full then send SaveRequest and DetectRequest

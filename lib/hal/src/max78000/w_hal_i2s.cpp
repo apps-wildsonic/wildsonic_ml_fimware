@@ -2,34 +2,70 @@
 #include "w_hal_error_code.hpp" //Error code header foe HAL
 #include "w_hal_system.hpp"
 
+#include "HPF.hpp"
+
 #include "board.h"    //To get the board configurations
 #include "i2s.h"      //I2S header for MAX78000
 #include "i2s_regs.h" //I2S register header
 #include "icc.h"      //I2C header for MAX78000
+#include "max20303.h"
+#include "mxc_delay.h"
 #include "mxc_device.h"
 #include "mxc_sys.h"
+
 #include <climits>
 #include <cstring>
 
-static const uint8_t HALF_WORDS_IN_DATA_WORD =
-    sizeof(int32_t) / sizeof(int16_t);
-static const uint8_t  BYTES_IN_DATA_WORD = sizeof(int32_t) / sizeof(int8_t);
-/**
- * @brief : Declaring the size of receiving buffer and the buffer declaration
- *
- */
-static const uint32_t I2S_RX_BUFFER_SIZE = 256;
+static const uint32_t BITS_PER_AUDIO_SAMPLE_8  = 8;  // 8-bit
+static const uint32_t BITS_PER_AUDIO_SAMPLE_16 = 16; // 16-bit
+static const uint32_t BITS_PER_AUDIO_SAMPLE_32 = 32; // 32-bit
+
+// Size of audio sample to store in buffer
+static const uint32_t BITS_PER_AUDIO_SAMPLE    = BITS_PER_AUDIO_SAMPLE_16;
+static const uint32_t BYTES_PER_AUDIO_SAMPLE = BITS_PER_AUDIO_SAMPLE / CHAR_BIT;
+
+// Number of samples to discard due to microphone charging cap effect
+static const uint32_t NUM_DISCARD_SAMPLES    = 10000;
+
+// For Knowles I2S:
+// The Data Format is I2S, 24-bit, 2's compliment, MSB first.
+// The data precision is 18 bits; unused bits are zeros.
+// 6 unused bits + (32-24) remaining bits in line = 14
+static const uint32_t NUM_DISCARD_LOWER_BITS = 14;
+
+// Size of receiving buffer and the buffer declaration
+static const uint32_t I2S_RX_BUFFER_SIZE     = 256;
 static int32_t        i2s_rx_buffer[I2S_RX_BUFFER_SIZE];
 
 // Struct which stores the configuration of I2S
 static mxc_i2s_req_t  i2s_instance;
 
+// High pass filter and coefficient
+static const uint32_t HPF_COEFF = 32604; // 0.995
+static HPF<int32_t, HPF_COEFF> hpf;
+
 /**
  * @brief : This function initialises the I2S of the MCU
  *
  */
-wHalErrorCode         w_hal_i2s_init()
+wHalErrorCode                  w_hal_i2s_init()
 {
+    int err;
+
+#ifdef BOARD_FTHR_REVA
+    /* Enable microphone power on Feather board */
+    if ((err = Microphone_Power(POWER_ON)) != E_NO_ERROR)
+    {
+        printf("Unable to power on microphone. "
+               "Got error 0x%x\n",
+               err);
+        return (wHalErrorCode::I2S_INITIALISATION_FAILED);
+    }
+
+    MXC_Delay(MXC_DELAY_MSEC(200));
+
+    printf("\nMicrophone enabled!\n");
+#endif
 
     memset(i2s_rx_buffer, 0, sizeof(i2s_rx_buffer));
 
@@ -43,7 +79,7 @@ wHalErrorCode         w_hal_i2s_init()
      * samples are zeros */
     i2s_instance.stereoMode  = MXC_I2S_MONO_LEFT_CH;
     i2s_instance.bitOrder    = MXC_I2S_MSB_FIRST;
-    /* I2S clock = 12.288MHz / (2*(i2s_instance.clkdiv + 1)) = 1.024 MHz */
+    /* I2S clock = 12.288MHz / (2*(clkdiv + 1)) = 1.024 MHz */
     /* I2S sample rate = 1.024 MHz/64 = 16kHz */
     i2s_instance.clkdiv      = 5;
     i2s_instance.rawData     = NULL;
@@ -51,20 +87,27 @@ wHalErrorCode         w_hal_i2s_init()
     i2s_instance.rxData      = i2s_rx_buffer;
     i2s_instance.length      = I2S_RX_BUFFER_SIZE;
 
-    if (!(MXC_I2S_Init(&i2s_instance)))
+    if ((err = MXC_I2S_Init(&i2s_instance)) != E_NO_ERROR)
     {
+        printf("\nError in I2S_Init: %d\n", err);
+
         return (wHalErrorCode::I2S_INITIALISATION_FAILED);
     }
+
     // Enable Receive mode
     MXC_I2S_RXEnable();
+
+    printf("I2S Init Done\n");
+
+    hpf.initialize();
 
     return (wHalErrorCode::NO_ERROR);
 }
 
 /**
  * @brief This function stores the audio which is in the queue of the audio
- * device to the buffer and returns the number of audio samples stored into the
- * buffer
+ * device to the buffer and returns the number of audio samples stored into
+ * the buffer
  *
  * @param p_buffer : Pointer to the buffer which stores the audio sample
  * @param size : size of the buffer
@@ -77,111 +120,62 @@ uint32_t w_hal_i2s_get_audio_sample(void *    p_buffer,
                                     uint32_t &samples_read)
 
 {
-    uint16_t num_byte_samples = 0; // Total number of bytes of samples
-    uint32_t rx_size;              // Variable to store number of FIFO available
-    uint32_t fifo_entry;
+
+    static uint32_t discard_index    = 0;
+    uint16_t        num_byte_samples = 0; // Total number of bytes of samples
+    uint32_t        rx_size;              // Number of available samples in FIFO
     samples_read = 0;
 
     // Check how many number of samples are available
     rx_size      = MXC_I2S->dmach0 >> MXC_F_I2S_DMACH0_RX_LVL_POS;
 
-    // Switch case on the basis of length of the sample
-    switch (i2s_instance.sampleSize)
-
+    while ((rx_size) && (size))
     {
-        // If sample size is 8bit, as the FIFO length is 32 bit, it will be
-        // having 4 audio samples of length 8 bit.So to extract it we select
-        // that particular audio sample and store it into buffer
-        case MXC_I2S_SAMPLESIZE_EIGTH:
+        int32_t sample = MXC_I2S->fifoch0 >> NUM_DISCARD_LOWER_BITS;
+        sample         = hpf.filter(sample);
+
+        if (discard_index >= NUM_DISCARD_SAMPLES)
         {
-            // Creating int8_t type of buffer to store the data
-            int8_t *inst_p_buffer = static_cast<int8_t *>(p_buffer);
-
-            // Execute while loop if rx_size and number of  bytes to  be stored
-            // are true
-            while ((rx_size) && (size))
+            switch (BITS_PER_AUDIO_SAMPLE)
             {
-                SYSTEM_ASSERT(size >= 4);
-                // Store the data into temporary variable
-                fifo_entry = ((uint32_t)MXC_I2S->fifoch0);
-
-                // FIFO length is Data word.So there are 4 samples of 8bits.
-                for (uint32_t shift = 0; shift < BYTES_IN_DATA_WORD * CHAR_BIT;
-                     shift += CHAR_BIT)
+                case BITS_PER_AUDIO_SAMPLE_8:
                 {
-                    *inst_p_buffer = (int8_t)(fifo_entry >> shift);
-                    inst_p_buffer++; // Increment the pointer buffer
+                    int8_t *inst_p_buffer = static_cast<int8_t *>(p_buffer);
+                    *inst_p_buffer++      = sample;
+                    p_buffer              = inst_p_buffer;
+                    break;
                 }
-
-                rx_size--; // Decrement the size of FIFO available
-                size -=
-                    BYTES_IN_DATA_WORD *
-                    sizeof(int8_t); // Decrement number of bytes to be stored
-                samples_read += BYTES_IN_DATA_WORD; // Increment the number of
-                                                    // samples stored
-
-                // Get the number of bytes stored
-                num_byte_samples += BYTES_IN_DATA_WORD * sizeof(int8_t);
+                case BITS_PER_AUDIO_SAMPLE_16:
+                {
+                    int16_t *inst_p_buffer = static_cast<int16_t *>(p_buffer);
+                    *inst_p_buffer++       = sample;
+                    p_buffer               = inst_p_buffer;
+                    break;
+                }
+                case BITS_PER_AUDIO_SAMPLE_32:
+                {
+                    int32_t *inst_p_buffer = static_cast<int32_t *>(p_buffer);
+                    *inst_p_buffer++       = sample;
+                    p_buffer               = inst_p_buffer;
+                    break;
+                }
+                default:
+                {
+                    SYSTEM_ASSERT(false);
+                    break;
+                }
             }
-            // Return number of bytes stored into the buffer
-            break;
-        }
 
-        // If sample size is 16bit,as the FIFO length is 32 bit, it will be
-        // having 2 audio samples of length 16 bit.So to extract it we
-        // select that particular audio sample of length 16 bit and store it
-        // into buffer
-        case MXC_I2S_SAMPLESIZE_SIXTEEN:
+            samples_read++;
+            size -= BYTES_PER_AUDIO_SAMPLE;
+            num_byte_samples += BYTES_PER_AUDIO_SAMPLE;
+        }
+        else
         {
-            // Creating int16_t type of buffer to store the data.
-            int16_t *inst_p_buffer = static_cast<int16_t *>(p_buffer);
-
-            while ((rx_size) && (size))
-            {
-                SYSTEM_ASSERT(size >= 4);
-                fifo_entry     = ((uint32_t)MXC_I2S->fifoch0);
-
-                // FIFO length is Data word. So there are 2 samples of 16 bits.
-                *inst_p_buffer = (int16_t)fifo_entry;
-                inst_p_buffer++;
-                *inst_p_buffer =
-                    (int16_t)(fifo_entry >> (CHAR_BIT * sizeof(int16_t)));
-                inst_p_buffer++;
-
-                rx_size--;
-                size -= HALF_WORDS_IN_DATA_WORD * sizeof(int16_t);
-                samples_read += HALF_WORDS_IN_DATA_WORD;
-                num_byte_samples += HALF_WORDS_IN_DATA_WORD * sizeof(int16_t);
-            }
-            break;
+            discard_index++;
         }
 
-        // If sample size is 32bit
-        case MXC_I2S_SAMPLESIZE_THIRTYTWO:
-        {
-            // Creating int32_t type of buffer to store the data.
-            int32_t *inst_p_buffer = static_cast<int32_t *>(p_buffer);
-
-            while ((rx_size) && (size))
-            {
-                // Lower 14 bits are discarded because the data is within upper
-                // 18 bits means last 14 bits are zero.So to get the first 18
-                // bits, the data is shifted by 14.
-                *inst_p_buffer = ((int32_t)MXC_I2S->fifoch0) >> 14;
-
-                rx_size--;
-                size -= sizeof(int32_t);
-                inst_p_buffer++;
-                samples_read++;
-                num_byte_samples += sizeof(int32_t);
-            }
-            break;
-        }
-
-        default:
-        {
-            break;
-        }
+        rx_size--;
     }
 
     return (num_byte_samples);
@@ -200,12 +194,7 @@ bool w_hal_i2s_check_audio_samples()
     // Check whether the data is arrived into the queue
     rx_size = MXC_I2S->dmach0 >> MXC_F_I2S_DMACH0_RX_LVL_POS;
 
-    if (rx_size != 0)
-    {
-        return (true);
-    }
-
-    return (false);
+    return (rx_size != 0);
 }
 
 /**

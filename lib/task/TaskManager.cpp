@@ -41,7 +41,10 @@ void TaskManager::run_loop()
     {
         for (uint32_t task_iter = 0; task_iter < num_tasks; task_iter++)
         {
-            pTasks[task_iter]->run_for_count(task_weights[task_iter]);
+            if (pTasks[task_iter]->is_awake())
+            {
+                pTasks[task_iter]->run_for_count(task_weights[task_iter]);
+            }
         }
     }
 }

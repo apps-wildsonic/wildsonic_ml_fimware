@@ -12,7 +12,7 @@ shared_buffers_t shared_buffers_glbl;
 static void      initialize()
 {
     glbl.task_manager.initialize();
-    glbl.admin_task.initialize();
+    glbl.admin_task.initialize(glbl.audio_task);
     glbl.audio_task.initialize(shared_glbl.queues_info);
     glbl.comm_task.initialize(shared_glbl.queues_info);
     glbl.detect_task.initialize(shared_glbl.queues_info);
