@@ -31,6 +31,9 @@ VPATH+=$(WHAL_PATH)
 # Where to find header files for this test
 IPATH=$(PROJ_INCLUDES:-I%=%)
 
+# Enable debug
+PROJ_CFLAGS+=-g
+
 # Enable assertion checking for development
 PROJ_CFLAGS+=-DMXC_ASSERT_ENABLE
 PROJ_CFLAGS+=-DARM_MATH_CM4

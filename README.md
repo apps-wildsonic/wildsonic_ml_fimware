@@ -11,6 +11,21 @@ Guide: [Add SSH key to GitHub](https://docs.github.com/en/github/authenticating-
 ```
 git clone --recurse-submodules git@github.com:wildlytech/wildly_listen_firmware_2.git
 ```
+OR
+```
+git clone git@github.com:wildlytech/wildly_listen_firmware_2.git
+git submodule update --init --recursive
+```
+
+**For specific branch**:
+```
+git clone --recurse-submodules -b <branch_name> git@github.com:wildlytech/wildly_listen_firmware_2.git
+```
+
+**Cloning your fork**: Same procedure as above but make sure git path matches your fork, which is of format:
+```
+git@github.com:<YOUR GITHUB ID>/wildly_listen_firmware_2.git
+```
 
 ### 1.2 Upstream remote repository
 When cloning a forked repository, it is recommended that an **upstream** remote repository is added pointing to the original repository. This allows the developer to merge changes from the main repository into their local code. This is especially needed for resolving conflicts.
@@ -101,3 +116,34 @@ Code format is enforced by clang-format. To check if code is correct:
 sudo docker build -t clang-format-lint github.com/DoozyX/clang-format-lint-action
 sudo docker run -it --rm --workdir /src -v $(pwd):/src clang-format-lint --clang-format-executable /clang-format/clang-format12 -r --exclude .git .
 ```
+
+Alternatively you can install the VS code plugin to format your code.
+Make sure to install clang-format:
+```
+sudo apt install clang-format-12
+```
+
+Then add the following lines to your .vscode/settings.json:
+```
+"clang-format.executable": "/usr/bin/clang-format-12",
+"editor.formatOnSave": true
+```
+
+### 2.4 Spellcheck
+
+Spelling in in-code comments and variable names are checked in the workflow.
+
+To install:
+```
+sudo apt-get install aspell=0.60.8-1ubuntu0.1
+pip3 install pyspelling==2.7.2
+```
+
+To run:
+```
+pyspelling -v
+```
+
+If a word is falsely identified as an error, then an exception to spellcheck needs to be added.
+The word can be added to build/pyspelling-en-custom.txt
+

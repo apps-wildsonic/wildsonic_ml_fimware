@@ -1,3 +1,3 @@
 [submodule "externals/maxim/ai8x-synthesis"]
 	path = externals/maxim/ai8x-synthesis
-	url = git@github.com:MaximIntegratedAI/ai8x-synthesis.git
+	url = git@github.com:wildlytech/ai8x-synthesis.git

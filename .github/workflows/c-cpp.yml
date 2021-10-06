@@ -10,7 +10,14 @@ jobs:
 
     steps:
     - uses: actions/checkout@v2
-    - name: make
+      with:
+        submodules: 'recursive'
+    - name: SIM Build
       run: |
         cd build
         make TARGET=SIM
+    - name: MAX78000 Build
+      run: |
+        cd build
+        sudo apt install gcc-arm-none-eabi
+        make TARGET=max78000
