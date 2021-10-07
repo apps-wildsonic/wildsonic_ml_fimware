@@ -16,8 +16,13 @@ jobs:
       run: |
         cd build
         make TARGET=SIM
+    - name: Install MAX78000 Dependencies
+      run: |
+        sudo apt install gcc-arm-none-eabi srecord npm
+        sudo npm install --global xpm@latest
+        xpm install --global @xpack-dev-tools/riscv-none-embed-gcc@10.1.0-1.1.1 --verbose
     - name: MAX78000 Build
       run: |
+        export PATH="/home/$USER/.local/xPacks/@xpack-dev-tools/riscv-none-embed-gcc/10.1.0-1.1.1/.content/bin:$PATH"
         cd build
-        sudo apt install gcc-arm-none-eabi
         make -j TARGET=max78000

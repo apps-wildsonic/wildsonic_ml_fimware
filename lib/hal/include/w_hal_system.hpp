@@ -1,6 +1,17 @@
 #ifndef LIB_HAL_INCLUDE_W_HAL_SYSTEM_HPP
 #define LIB_HAL_INCLUDE_W_HAL_SYSTEM_HPP
 
+#include "w_hal_error_code.hpp"
+
+#define SHARED        __attribute__((section(".mailbox")))
+#define SHARED_BUFFER __attribute__((section(".shared")))
+
+#define SYSTEM_ASSERT(expr)                                                    \
+    if (!(expr))                                                               \
+    {                                                                          \
+        w_hal_system_assert(#expr, __FILE__, __LINE__);                        \
+    };
+
 /**
  * @brief Fatal system error function
  *
@@ -8,12 +19,22 @@
  * @param file file in which assert occurred
  * @param line line number in which assert occurred
  */
-void w_hal_system_assert(const char *expr, const char *file, int line);
+void          w_hal_system_assert(const char *expr, const char *file, int line);
 
-#define SYSTEM_ASSERT(expr)                                                    \
-    if (!(expr))                                                               \
-    {                                                                          \
-        w_hal_system_assert(#expr, __FILE__, __LINE__);                        \
-    };
+/**
+ * @brief
+ * General system-wide initialization
+ *
+ * @return wHalErrorCode error code if failure, NO_ERROR if successful
+ */
+wHalErrorCode w_hal_system_init();
+
+/**
+ * @brief
+ * Finish general system-wide initialization
+ *
+ * @return wHalErrorCode error code if failure, NO_ERROR if successful
+ */
+wHalErrorCode w_hal_system_post_init();
 
 #endif // LIB_HAL_INCLUDE_W_HAL_SYSTEM_HPP

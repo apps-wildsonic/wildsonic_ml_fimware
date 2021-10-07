@@ -83,7 +83,27 @@ On Linux, a shortcut to installing ARM GNU tools:
 sudo apt-get install gcc-arm-none-eabi
 ```
 
-For more information, check out the [Install Developer Tools Guide](https://github.com/MaximIntegratedAI/MaximAI_Documentation/blob/master/MAX78000_Evaluation_Kit/README.md#installing-the-developer-tools-linux)
+On Linux, to install RISCV GNU tools:
+```
+sudo apt install npm
+sudo npm install --global xpm@latest
+xpm install --global @xpack-dev-tools/riscv-none-embed-gcc@10.1.0-1.1.1 --verbose
+```
+
+Add the following to ~/.bashrc
+```
+# Add riscv gcc path
+export PATH="/home/$USER/.local/xPacks/@xpack-dev-tools/riscv-none-embed-gcc/10.1.0-1.1.1/.content/bin:$PATH"
+```
+
+Other tools:
+```
+sudo apt install srecord
+```
+
+For more information, check out the [Install Developer Tools Guide](https://github.com/MaximIntegratedAI/MaximAI_Documentation/blob/master/MAX78000_Evaluation_Kit/README.md#installing-the-developer-tools-linux).
+
+Also check out the [Install RISCV Tools Guide](https://xpack.github.io/riscv-none-embed-gcc/install/)
 
 <br>
 
@@ -105,7 +125,7 @@ cd build
 make TARGET=SIM
 ```
 
-To build for Maxim target (output file should be build/out/MAX78000/MAX78000.elf):
+To build for Maxim target (output file should be build/out/MAX78000/MAX78000-combined.elf):
 ```
 cd build
 make -j TARGET=MAX78000

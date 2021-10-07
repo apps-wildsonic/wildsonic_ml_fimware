@@ -1,3 +1,15 @@
+CORE_0=0
+AUDIO_CORE=$(CORE_0)
+COMM_CORE=$(CORE_0)
+DETECT_CORE=$(CORE_0)
+STORAGE_CORE=$(CORE_0)
+
+CORE=$(CORE_0)
+
+DEFINES=-D__CORE__=$(CORE) -DCORE_0=$(CORE_0)
+DEFINES+=-DAUDIO_CORE=$(AUDIO_CORE) -DCOMM_CORE=$(COMM_CORE)
+DEFINES+=-DDETECT_CORE=$(DETECT_CORE) -DSTORAGE_CORE=$(STORAGE_CORE)
+
 CXX=g++
 
 CXXFLAGS=-std=c++11 -g
@@ -19,7 +31,7 @@ OBJ = $(patsubst %,$(PROJ_OUT_DIR)/$(TARGET)/$(PROJ_OBJ_DIR)/%,$(_OBJ))
 
 $(PROJ_OUT_DIR)/$(TARGET)/$(PROJ_OBJ_DIR)/%.o: ../%.cpp
 	$(shell [ -d $(dir $@) ] || mkdir -p $(dir $@))
-	$(CXX) -c $< -o $@ $(CXXFLAGS) $(INCLUDES)
+	$(CXX) -c $< -o $@ $(CXXFLAGS) $(INCLUDES) $(DEFINES)
 
 
 $(TARGET): $(OBJ)

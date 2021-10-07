@@ -1,37 +1,103 @@
 #include "globals.hpp"
 #include "shared.hpp"
+#include "w_hal_i2s.hpp"
+#include "w_hal_sd_card.hpp"
+#include "w_hal_system.hpp"
 
-globals_t        glbl;
-shared_t         shared_glbl;
-shared_buffers_t shared_buffers_glbl;
+#include <stdio.h>
+
+globals_t                      glbl;
+
+SHARED shared_t                shared_glbl;
+SHARED_BUFFER shared_buffers_t shared_buffers_glbl;
+
+/**
+ * @brief
+ * Initialize hal components
+ */
+static void                    hal_init()
+{
+    wHalErrorCode error_code;
+
+    error_code = w_hal_system_init();
+    SYSTEM_ASSERT(error_code == wHalErrorCode::NO_ERROR);
+
+#if __CORE__ == AUDIO_CORE
+    error_code = w_hal_i2s_init();
+    SYSTEM_ASSERT(error_code == wHalErrorCode::NO_ERROR);
+#endif
+
+#if __CORE__ == STORAGE_CORE
+#if 0 // TODO: Enable when sd card lib available
+    error_code = w_hal_sd_card_init();
+#endif
+    SYSTEM_ASSERT(error_code == wHalErrorCode::NO_ERROR);
+#endif
+}
+
+/**
+ * @brief
+ * Finish remaining initialization of hal components
+ */
+static void hal_post_init()
+{
+    wHalErrorCode error_code;
+
+    error_code = w_hal_system_post_init();
+    SYSTEM_ASSERT(error_code == wHalErrorCode::NO_ERROR);
+}
 
 /**
  * @brief
  * Structure initialization and object binding
  */
-static void      initialize()
+static void initialize()
 {
+    hal_init();
+
     glbl.task_manager.initialize();
+#if __CORE__ == AUDIO_CORE
     glbl.admin_task.initialize(glbl.audio_task);
     glbl.audio_task.initialize(shared_glbl.queues_info);
+#else
+    glbl.admin_task.initialize();
+#endif
+#if __CORE__ == COMM_CORE
     glbl.comm_task.initialize(shared_glbl.queues_info);
+#endif
+#if __CORE__ == DETECT_CORE
     glbl.detect_task.initialize(shared_glbl.queues_info);
+#endif
+#if __CORE__ == STORAGE_CORE
     glbl.storage_task.initialize(shared_glbl.queues_info);
+#endif
 
-    shared_glbl.queues_info.detect_request_queue.initialize(glbl.detect_task);
-    shared_glbl.queues_info.storage_request_queue.initialize(glbl.storage_task);
-    shared_glbl.queues_info.comm_request_queue.initialize(glbl.comm_task);
+#if __CORE__ == CORE_0
+    shared_glbl.queues_info.detect_request_queue.initialize();
+    shared_glbl.queues_info.storage_request_queue.initialize();
+    shared_glbl.queues_info.comm_request_queue.initialize();
 
-    shared_glbl.queues_info.detect_response_queue.initialize(glbl.audio_task);
-    shared_glbl.queues_info.storage_response_queue.initialize(glbl.audio_task);
-    shared_glbl.queues_info.comm_response_queue.initialize(glbl.audio_task);
+    shared_glbl.queues_info.detect_response_queue.initialize();
+    shared_glbl.queues_info.storage_response_queue.initialize();
+    shared_glbl.queues_info.comm_response_queue.initialize();
+#endif
 
     // Add tasks to task manager
     glbl.task_manager.add_task(glbl.admin_task);
+#if __CORE__ == AUDIO_CORE
     glbl.task_manager.add_task(glbl.audio_task);
+#endif
+#if __CORE__ == COMM_CORE
     glbl.task_manager.add_task(glbl.comm_task);
+#endif
+#if __CORE__ == DETECT_CORE
     glbl.task_manager.add_task(glbl.detect_task);
+#endif
+#if __CORE__ == STORAGE_CORE
     glbl.task_manager.add_task(glbl.storage_task);
+#endif
+
+    hal_post_init();
 }
 
 /**
@@ -44,6 +110,7 @@ int main()
 {
     // Perform setup
     initialize();
+    printf("Core %d Initialization Complete\n", __CORE__);
 
     // Function will never return
     glbl.task_manager.run_loop();

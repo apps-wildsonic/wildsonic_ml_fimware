@@ -15,11 +15,19 @@
 struct globals_t
 {
     TaskManager task_manager; // Task manager
-    AdminTask   admin_task;   // Admin Task
-    AudioTask   audio_task;   // Audio Task
-    CommTask    comm_task;    // Communication Task
-    DetectTask  detect_task;  // Detection Task
+    AdminTask   admin_task;   // Admin Task (one on every core)
+#if __CORE__ == AUDIO_CORE
+    AudioTask audio_task; // Audio Task
+#endif
+#if __CORE__ == COMM_CORE
+    CommTask comm_task; // Communication Task
+#endif
+#if __CORE__ == DETECT_CORE
+    DetectTask detect_task; // Detection Task
+#endif
+#if __CORE__ == STORAGE_CORE
     StorageTask storage_task; // Task for saving to file
+#endif
 };
 
 extern globals_t glbl;

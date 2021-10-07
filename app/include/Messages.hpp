@@ -2,7 +2,7 @@
 #define _MESSAGES_HPP
 
 #include "Buffer.hpp"
-#include "InterTaskFifoQueue.hpp"
+#include "FifoQueue.hpp"
 #include <stdint.h>
 
 constexpr uint32_t NUM_DETECT_REQUEST_MSGS  = NUM_BUFFERS;
@@ -18,12 +18,10 @@ using detect_request_id_t                   = uint8_t;
 using storage_request_id_t                  = uint8_t;
 using comm_request_id_t                     = uint8_t;
 
-using DetectFifoQueue =
-    InterTaskFifoQueue<detect_request_id_t, NUM_DETECT_REQUEST_MSGS>;
+using DetectFifoQueue = FifoQueue<detect_request_id_t, NUM_DETECT_REQUEST_MSGS>;
 using StorageFifoQueue =
-    InterTaskFifoQueue<storage_request_id_t, NUM_STORAGE_REQUEST_MSGS>;
-using CommFifoQueue =
-    InterTaskFifoQueue<comm_request_id_t, NUM_COMM_REQUEST_MSGS>;
+    FifoQueue<storage_request_id_t, NUM_STORAGE_REQUEST_MSGS>;
+using CommFifoQueue = FifoQueue<comm_request_id_t, NUM_COMM_REQUEST_MSGS>;
 
 /**
  * @brief

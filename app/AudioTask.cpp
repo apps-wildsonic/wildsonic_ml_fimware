@@ -13,9 +13,6 @@ void AudioTask::initialize(queues_info_t &queues_info)
 {
     Task::initialize();
 
-    // Initialize hal over here
-    w_hal_i2s_init();
-
     // Populate buffer pool and set up buffer management
     m_buffer_pool.initialize();
     for (buffer_id_t buffer_id = 0; buffer_id < NUM_BUFFERS; buffer_id++)
@@ -341,12 +338,7 @@ TaskErrorCode AudioTask::run()
     handle_responses(hadResponse, waitingForResponse);
     hadSamples = process_audio_samples();
 
-    if (!waitingForResponse && !hadResponse && !hadSamples)
-    {
-        // idle condition
-        errorCode = TaskErrorCode::Sleep;
-    }
-    else if (!hadResponse && !hadSamples)
+    if (!hadResponse && !hadSamples)
     {
         // no activity but still waiting for a response
         errorCode = TaskErrorCode::Yield;

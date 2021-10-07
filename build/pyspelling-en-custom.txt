@@ -24,6 +24,7 @@ mcu
 msb
 msg
 param
+pmic
 pos
 ptr
 rx
@@ -32,6 +33,7 @@ SDCARD
 SdCardFactory
 SDIO
 sdk
+sram
 struct
 todo
 tparam

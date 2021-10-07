@@ -38,3 +38,4 @@
 # Generated output folder
 build/out
 build/dictionary
+build/buildrv
