@@ -6,6 +6,10 @@ enum class wHalErrorCode : uint32_t
 {
     NO_ERROR,
 
+    BUSY,
+
+    RTC_INITIALISATION_FAILED,
+
     I2S_INITIALISATION_FAILED,
     I2S_SHUTDOWN_FAILED,
 
@@ -45,4 +49,4 @@ enum class wHalErrorCode : uint32_t
     GSM_NETWORK_FAIL,          // If the quality of the network strength is low
 };
 
-#endif
+#endif // LIB_HAL_W_HAL_ERROR_CODE_HPP

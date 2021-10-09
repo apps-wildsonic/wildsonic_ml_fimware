@@ -1,5 +1,6 @@
 #include "w_hal_system.hpp"
 #include "w_hal_error_code.hpp"
+#include "w_hal_rtc.hpp"
 
 #include "board.h"
 #include "fcr_regs.h"
@@ -10,15 +11,19 @@
 #include "mxc_device.h"
 #include "mxc_sys.h"
 
+#include <stdio.h>
+#include <time.h>
+
 extern volatile void const *__FlashStart_; // Defined in linker file
 
 /**
  * @brief
  * General system-wide initialization
  *
+ * @param p_time time variable to update
  * @return wHalErrorCode error code if failure, NO_ERROR if successful
  */
-wHalErrorCode               w_hal_system_init()
+wHalErrorCode               w_hal_system_init(time_t *p_time)
 {
 
 #if defined(BOARD_FTHR_REVA) && (__CORE__ == CORE_0)
@@ -26,8 +31,8 @@ wHalErrorCode               w_hal_system_init()
     MXC_Delay(MXC_DELAY_MSEC(200));
 #endif
 
-// Enable cache
 #if __CORE__ == CORE_0
+    // Enable cache
     MXC_ICC_Enable(MXC_ICC0);
 
     // Zero initialize ICC0 instance
@@ -40,7 +45,8 @@ wHalErrorCode               w_hal_system_init()
     MXC_SYS_ClockSourceEnable(MXC_SYS_CLOCK_IPO);
     MXC_SYS_Clock_Select(MXC_SYS_CLOCK_IPO);
     SystemCoreClockUpdate();
-#endif
+#endif // __CORE__ == CORE_0
+
 #if __CORE__ == CORE_1
     Debug_Init(); // Function defined for RISC-V only
 
@@ -51,6 +57,7 @@ wHalErrorCode               w_hal_system_init()
     {
     }
 
+    // Enable cache
     MXC_ICC_Enable(MXC_ICC1);
 
     // Zero initialize ICC1 instance
@@ -58,11 +65,17 @@ wHalErrorCode               w_hal_system_init()
     while (MXC_GCR->memz & MXC_F_GCR_MEMZ_ICC1)
     {
     }
-#endif
+#endif // __CORE__ == CORE_1
+
+    wHalErrorCode error = w_hal_rtc_init(p_time);
+    if (error != wHalErrorCode::NO_ERROR)
+    {
+        return error;
+    }
 
     printf("Core %d Basic System Init Done\n", __CORE__);
 
-    return wHalErrorCode::NO_ERROR;
+    return error;
 }
 
 /**

@@ -10,6 +10,7 @@
 struct shared_t
 {
     queues_info_t queues_info; // contains all the message arrays and queues
+    time_t        time;        // current time (in seconds)
 };
 
 struct shared_buffers_t

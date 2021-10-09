@@ -19,7 +19,7 @@ static void                    hal_init()
 {
     wHalErrorCode error_code;
 
-    error_code = w_hal_system_init();
+    error_code = w_hal_system_init(&shared_glbl.time);
     SYSTEM_ASSERT(error_code == wHalErrorCode::NO_ERROR);
 
 #if __CORE__ == AUDIO_CORE
@@ -55,6 +55,18 @@ static void initialize()
 {
     hal_init();
 
+#if __CORE__ == CORE_0
+    shared_glbl.queues_info.detect_request_queue.initialize();
+    shared_glbl.queues_info.storage_request_queue.initialize();
+    shared_glbl.queues_info.comm_request_queue.initialize();
+
+    shared_glbl.queues_info.detect_response_queue.initialize();
+    shared_glbl.queues_info.storage_response_queue.initialize();
+    shared_glbl.queues_info.comm_response_queue.initialize();
+
+    shared_glbl.time = 0;
+#endif
+
     glbl.task_manager.initialize();
 #if __CORE__ == AUDIO_CORE
     glbl.admin_task.initialize(glbl.audio_task);
@@ -70,16 +82,6 @@ static void initialize()
 #endif
 #if __CORE__ == STORAGE_CORE
     glbl.storage_task.initialize(shared_glbl.queues_info);
-#endif
-
-#if __CORE__ == CORE_0
-    shared_glbl.queues_info.detect_request_queue.initialize();
-    shared_glbl.queues_info.storage_request_queue.initialize();
-    shared_glbl.queues_info.comm_request_queue.initialize();
-
-    shared_glbl.queues_info.detect_response_queue.initialize();
-    shared_glbl.queues_info.storage_response_queue.initialize();
-    shared_glbl.queues_info.comm_response_queue.initialize();
 #endif
 
     // Add tasks to task manager

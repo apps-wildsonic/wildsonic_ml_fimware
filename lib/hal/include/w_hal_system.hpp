@@ -3,6 +3,8 @@
 
 #include "w_hal_error_code.hpp"
 
+#include <time.h>
+
 #define SHARED        __attribute__((section(".mailbox")))
 #define SHARED_BUFFER __attribute__((section(".shared")))
 
@@ -25,9 +27,10 @@ void          w_hal_system_assert(const char *expr, const char *file, int line);
  * @brief
  * General system-wide initialization
  *
+ * @param p_time time variable to update
  * @return wHalErrorCode error code if failure, NO_ERROR if successful
  */
-wHalErrorCode w_hal_system_init();
+wHalErrorCode w_hal_system_init(time_t *p_time);
 
 /**
  * @brief
