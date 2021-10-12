@@ -31,9 +31,48 @@ alt I2S has data
         audio -> audio : active_counter[buffer_id] = 2
 
         stor <- storQ : Dequeue save data request
-        stor -> HAL : Write to SD Card
-        note over stor : FIXME: Need to elaborate on this
-        stor -> storQ : Enqueue response
+
+        alt Received only one request
+            alt remaining bytes in buffer < min(remaining bytes in file, remaining bytes in fs sector)
+                stor <- storQ : Try to dequeue another save data request
+            end
+        end
+
+        alt Received two active requests
+            alt wav file not currently open
+                alt folder for current hour not open
+                    stor -> HAL : create_folder
+                end
+                stor -> HAL : create_file
+                stor -> HAL : write_to_file(wav_file_header, size of wav header)
+            end
+
+            alt buffers are contiguous in memory
+                stor -> stor : use data from two request buffers
+            else
+                stor -> stor : use data only from first request buffer
+            end
+
+            note right stor: The number of bytes to write cannot\nexceed buffer(s) length, end of file,\nor file system sector size
+            stor -> HAL : write_to_file(first request buffer + current_offset_in_buffer, bytes_to_write)
+
+            alt bytes written to file == WAV FILE SIZE
+                stor -> HAL : close_file
+            end
+
+            stor -> stor : current_offset_in_buffer += bytes_to_write
+
+            alt current_offset_in_buffer >= BUFFER_SIZE
+                stor -> storQ : Enqueue response for first request
+                stor -> stor : current_offset_in_buffer -= BUFFER_SIZE
+            end
+
+            alt current_offset_in_buffer == BUFFER_SIZE
+                stor -> storQ : Enqueue response for second request
+                stor -> stor : current_offset_in_buffer = 0
+            end
+        end
+
         audio <- storQ : Dequeue response
         audio -> audio : decrement active_counter[buffer_id]
         alt active_counter[buffer_id] = 0

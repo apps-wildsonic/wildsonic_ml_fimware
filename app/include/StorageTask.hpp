@@ -4,6 +4,12 @@
 #include "FifoQueue.hpp"
 #include "Messages.hpp"
 #include "Task.hpp"
+#include "WAVFile.hpp"
+#include "w_hal_sd_card.hpp"
+
+#include <chrono>
+#include <stdint.h>
+#include <time.h>
 
 class StorageTask :
     public Task
@@ -19,6 +25,116 @@ class StorageTask :
     TaskErrorCode run() override;
 
   private:
+    // TODO : Move these constants to a common file to be used globally
+    static const uint16_t NUM_AUDIO_CHANNELS    = 1;
+    static const uint32_t AUDIO_SAMPLE_RATE     = 16000;
+    static const uint32_t BITS_PER_AUDIO_SAMPLE = 16;
+    static const uint32_t BYTES_PER_AUDIO_SAMPLE =
+        BITS_PER_AUDIO_SAMPLE / CHAR_BIT;
+
+    static const uint32_t SECONDS_PER_AUDIO_FILE = 10;
+    static const uint32_t TOTAL_WAV_FILE_SAMPLE_DATA_SIZE =
+        SECONDS_PER_AUDIO_FILE * AUDIO_SAMPLE_RATE * NUM_AUDIO_CHANNELS *
+        BYTES_PER_AUDIO_SAMPLE;
+    static const uint32_t TOTAL_WAV_FILE_SIZE =
+        sizeof(wav_header_t) +
+        TOTAL_WAV_FILE_SAMPLE_DATA_SIZE; // WAV file size in bytes
+                                         // to be written
+
+    static const uint32_t WRITE_CHUNK_SIZE =
+        4096; // Assumed sector size used by File System
+
+    static const uint32_t FOLDER_NAME_MAX_LENGTH = 40;
+    static const uint32_t FILE_NAME_MAX_LENGTH   = 40;
+
+    static const char     DEVICE_NAME[]; // Device name string
+
+    static const char     ROOT_DIR[];             // Path to root
+                                                  // directory of sd card
+    static const char     FOLDER_FORMAT_STRING[]; // Folder name format string
+    static const char     FILE_FORMAT_STRING[];   // File name format string
+
+    static const char     FILE_FOLDER_SEARCH_PREFIX[]; // File or folder
+                                                       // search prefix
+    static const char     WAV_FILE_SEARCH_SUFFIX[];    // File search suffix
+
+    static const uint32_t TIME_BASE_YEAR  = 1900; // The base offset year
+                                                  // to be used with
+                                                  // time api
+    static const uint32_t TIME_BASE_MONTH = 1;    // The base offset month
+                                                  // to be used with
+                                                  // time api
+
+    /**
+     * @brief
+     * Tracker information for managing filling of audio wav file
+     */
+    struct file_tracker_st
+    {
+        wFileHandle file_handle; // File handle to write wav file
+        uint32_t    bytes_written_in_write_chunk; // Number of bytes written to
+                                                  // write chunk/sector
+        uint32_t    bytes_written_in_file; // Number of bytes written to file
+    };
+
+    /**
+     * @brief
+     * Tracker information for managing incoming requests
+     */
+    struct request_tracker_st
+    {
+        storage_request_id_t
+            current_request_id;               // Id for current storage request
+        storage_request_id_t next_request_id; // Id for next storage request
+        uint32_t
+             current_offset_in_buffer;  // Offset into buffer of current request
+        bool check_next_buffer_for_seq; // Flag to check for another request in
+                                        // order to see if a two buffers from
+                                        // different requests can be written at
+                                        // the same time since they are
+                                        // adjacent. This improves performance
+                                        // by avoid internal low-level memcpy
+    };
+
+    // Check if file on file system a valid wav file written by device
+    static bool        is_folder_valid(w_hal_file_info_t *p_folder_info);
+
+    // Check if folder on file system a valid wav file written by device
+    static bool        is_wav_file_valid(w_hal_file_info_t *p_file_info);
+
+    // Compare wav files to see which one is newer
+    static bool        compare_wav_files(w_hal_file_info_t *p_file_info_1,
+                                         w_hal_file_info_t *p_file_info_2);
+
+    // Compare folders to see which one is newer
+    static bool        compare_folders(w_hal_file_info_t *p_folder_info_1,
+                                       w_hal_file_info_t *p_folder_info_2);
+
+    // Setup current timestamp
+    void               setup_current_time();
+
+    // Check if wav file is opened and being tracked.
+    // If not, then create one and setup tracker.
+    void               check_file_tracker();
+
+    // Check if a buffer has been fully processed.
+    // If so, send response for request.
+    void               check_send_request_response();
+
+    file_tracker_st    m_file_tracker;    // File tracker
+    request_tracker_st m_request_tracker; // Request tracker
+
+    wav_header_t       m_wav_header; // Header for WAV file
+
+    char    m_folder_name[FOLDER_NAME_MAX_LENGTH + 1]; // Folder name string
+    char    m_file_name[FILE_NAME_MAX_LENGTH + 1];     // File name string
+
+    time_t  m_current_time; // Current time to use to
+                            // populate file and folder name
+    uint8_t m_current_hour; // Last seen hour of time.
+                            // Used to compare against hour of
+                            // current time after update.
+
     // Array of storage request messages
     StorageRequestMsg *m_p_storage_msgs;
     // request queue from audio task

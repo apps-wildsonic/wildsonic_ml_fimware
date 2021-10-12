@@ -28,9 +28,7 @@ static void                    hal_init()
 #endif
 
 #if __CORE__ == STORAGE_CORE
-#if 0 // TODO: Enable when sd card lib available
     error_code = w_hal_sd_card_init();
-#endif
     SYSTEM_ASSERT(error_code == wHalErrorCode::NO_ERROR);
 #endif
 }

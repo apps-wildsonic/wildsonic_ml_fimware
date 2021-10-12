@@ -1,0 +1,165 @@
+#include "WAVFile.hpp"
+#include <string.h>
+
+/**
+ * @brief
+ * Initialize the header structure for the wav file
+ *
+ * @param wav_header [out] - header to populate
+ * @param num_channels number of input channels (1 for mono, 2 for stereo)
+ * @param sample_rate sample rate in Hz
+ * @param bits_per_sample sample size in bits
+ */
+void wav_file_init_header(wav_header_t &wav_header,
+                          uint16_t      num_channels,
+                          uint32_t      sample_rate,
+                          uint32_t      bits_per_sample)
+{
+    memcpy(wav_header.riff_chunk_descriptor.id,
+           WAV_RIFF_CHUNK_ID,
+           WAV_RIFF_CHUNK_ID_LEN);
+    memcpy(wav_header.riff_chunk_descriptor.format,
+           WAV_RIFF_CHUNK_FORMAT,
+           WAV_RIFF_CHUNK_FORMAT_LEN);
+
+    memcpy(wav_header.format_subchunk.id,
+           WAV_FORMAT_SUBCHUNK_ID,
+           WAV_FORMAT_SUBCHUNK_ID_LEN);
+    wav_header.format_subchunk.size         = WAV_FORMAT_SUBCHUNK_SIZE;
+
+    wav_header.format_subchunk.audio_format = AUDIO_FORMAT_PCM;
+    wav_header.format_subchunk.num_channels = num_channels;
+    wav_header.format_subchunk.sample_rate  = sample_rate;
+    wav_header.format_subchunk.byte_rate =
+        sample_rate * num_channels * (bits_per_sample >> 3);
+    wav_header.format_subchunk.block_align =
+        num_channels * (bits_per_sample >> 3);
+    wav_header.format_subchunk.bits_per_sample = bits_per_sample;
+
+    memcpy(wav_header.data_subchunk_header.id,
+           WAV_DATA_SUBCHUNK_ID,
+           WAV_DATA_SUBCHUNK_ID_LEN);
+}
+
+/**
+ * @brief
+ * Verify the contents of header structure for the wav file
+ *
+ * @param wav_header [out] - header to populate
+ * @param num_channels number of input channels (1 for mono, 2 for stereo)
+ * @param sample_rate sample rate in Hz
+ * @param bits_per_sample sample size in bits
+ * @return true if no error found, false otherwise
+ */
+bool wav_file_verify_header(wav_header_t &wav_header,
+                            uint16_t      num_channels,
+                            uint32_t      sample_rate,
+                            uint32_t      bits_per_sample)
+{
+    if (memcmp(wav_header.riff_chunk_descriptor.id,
+               WAV_RIFF_CHUNK_ID,
+               WAV_RIFF_CHUNK_ID_LEN) != 0)
+    {
+        return false;
+    }
+
+    if (memcmp(wav_header.riff_chunk_descriptor.format,
+               WAV_RIFF_CHUNK_FORMAT,
+               WAV_RIFF_CHUNK_FORMAT_LEN) != 0)
+    {
+        return false;
+    }
+
+    if (memcmp(wav_header.format_subchunk.id,
+               WAV_FORMAT_SUBCHUNK_ID,
+               WAV_FORMAT_SUBCHUNK_ID_LEN) != 0)
+    {
+        return false;
+    }
+
+    if (wav_header.format_subchunk.size != WAV_FORMAT_SUBCHUNK_SIZE)
+    {
+        return false;
+    }
+
+    if (wav_header.format_subchunk.audio_format != AUDIO_FORMAT_PCM)
+    {
+        return false;
+    }
+
+    if (wav_header.format_subchunk.num_channels != num_channels)
+    {
+        return false;
+    }
+
+    if (wav_header.format_subchunk.sample_rate != sample_rate)
+    {
+        return false;
+    }
+
+    if (wav_header.format_subchunk.byte_rate !=
+        sample_rate * num_channels * (bits_per_sample >> 3))
+    {
+        return false;
+    }
+
+    if (wav_header.format_subchunk.block_align !=
+        num_channels * (bits_per_sample >> 3))
+    {
+        return false;
+    }
+
+    if (wav_header.format_subchunk.bits_per_sample != bits_per_sample)
+    {
+        return false;
+    }
+
+    if (memcmp(wav_header.data_subchunk_header.id,
+               WAV_DATA_SUBCHUNK_ID,
+               WAV_DATA_SUBCHUNK_ID_LEN) != 0)
+    {
+        return false;
+    }
+
+    return true;
+}
+
+/**
+ * @brief
+ * Set the total size of the sample data in the wav header
+ *
+ * @param wav_header [out] - header to populate
+ * @param data_size total size of the sample data
+ */
+void wav_file_set_data_size(wav_header_t &wav_header, uint32_t data_size)
+{
+    wav_header.riff_chunk_descriptor.chunk_size =
+        sizeof(wav_header_t) - sizeof(wav_header.riff_chunk_descriptor.id) -
+        sizeof(wav_header.riff_chunk_descriptor.chunk_size) + data_size;
+    wav_header.data_subchunk_header.size = data_size;
+}
+
+/**
+ * @brief
+ * Verify the total size of the sample data in the wav header
+ *
+ * @param wav_header [out] - header to populate
+ * @param data_size total size of the sample data
+ * @return true if no error found, false otherwise
+ */
+bool wav_file_verify_data_size(wav_header_t &wav_header, uint32_t data_size)
+{
+    if (wav_header.riff_chunk_descriptor.chunk_size !=
+        sizeof(wav_header_t) - sizeof(wav_header.riff_chunk_descriptor.id) -
+            sizeof(wav_header.riff_chunk_descriptor.chunk_size) + data_size)
+    {
+        return false;
+    }
+
+    if (wav_header.data_subchunk_header.size != data_size)
+    {
+        return false;
+    }
+
+    return true;
+}

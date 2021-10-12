@@ -1,4 +1,207 @@
 #include "StorageTask.hpp"
+#include "WAVFile.hpp"
+#include "shared.hpp"
+#include "w_hal_rtc.hpp"
+#include "w_hal_sd_card.hpp"
+#include "w_hal_system.hpp"
+
+#include <algorithm>
+#include <chrono>
+#include <stdint.h>
+#include <stdio.h>
+#include <string.h>
+#include <time.h>
+
+const char StorageTask::DEVICE_NAME[]          = "DEVXXXXXXX";
+
+const char StorageTask::ROOT_DIR[]             = "/";
+
+const char StorageTask::FOLDER_FORMAT_STRING[] = "%10s%04d%02d%02d_%02d";
+const char StorageTask::FILE_FORMAT_STRING[] =
+    "%10s%04d%02d%02d_%02d%02d%02d.wav";
+const char StorageTask::FILE_FOLDER_SEARCH_PREFIX[] = "DEV";
+const char StorageTask::WAV_FILE_SEARCH_SUFFIX[]    = ".wav";
+
+/**
+ * @brief
+ * Check if file on file system a valid wav file written by device
+ *
+ * @param p_file_info file information from HAL
+ * @return true if file is an expected wav file
+ * @return false otherwise
+ */
+bool       StorageTask::is_wav_file_valid(w_hal_file_info_t *p_file_info)
+{
+    const uint32_t prefix_length = sizeof(FILE_FOLDER_SEARCH_PREFIX) - 1;
+    const uint32_t suffix_length = sizeof(WAV_FILE_SEARCH_SUFFIX) - 1;
+
+    // Filename should contain both prefix and file extension
+    if ((prefix_length + suffix_length) >= p_file_info->file_name_length)
+    {
+        return false;
+    }
+
+    // Check if filename prefix is correct
+    if (strncmp(p_file_info->p_file_name,
+                FILE_FOLDER_SEARCH_PREFIX,
+                prefix_length))
+    {
+        return false;
+    }
+
+    // Check if filename extension is wav file
+    if (strncmp(&p_file_info->p_file_name[p_file_info->file_name_length -
+                                          suffix_length],
+                WAV_FILE_SEARCH_SUFFIX,
+                suffix_length))
+    {
+        return false;
+    }
+
+    return true;
+}
+
+/**
+ * @brief
+ * Check if folder on file system a valid folder created by device
+ *
+ * @param p_folder_info folder information from HAL
+ * @return true if folder is a valid folder created by device
+ * @return false otherwise
+ */
+bool StorageTask::is_folder_valid(w_hal_file_info_t *p_folder_info)
+{
+    const uint32_t prefix_length = sizeof(FILE_FOLDER_SEARCH_PREFIX) - 1;
+
+    return (prefix_length < p_folder_info->file_name_length) &&
+           !strncmp(p_folder_info->p_file_name,
+                    FILE_FOLDER_SEARCH_PREFIX,
+                    prefix_length);
+}
+
+/**
+ * @brief
+ * Compare wav files to see which one is newer
+ *
+ * @param p_file_info_1 first file information from HAL
+ * @param p_file_info_2 second file information from HAL
+ * @return true if first file is newer than second one
+ * @return false if second file is newer than first one
+ */
+bool StorageTask::compare_wav_files(w_hal_file_info_t *p_file_info_1,
+                                    w_hal_file_info_t *p_file_info_2)
+{
+    return (strcmp(p_file_info_1->p_file_name, p_file_info_2->p_file_name) > 0);
+}
+
+/**
+ * @brief
+ * Compare folders to see which one is newer
+ *
+ * @param p_folder_info_1 first folder information from HAL
+ * @param p_folder_info_2 second folder information from HAL
+ * @return true if first folder is newer than second one
+ * @return false if second folder is newer than first one
+ */
+bool StorageTask::compare_folders(w_hal_file_info_t *p_folder_info_1,
+                                  w_hal_file_info_t *p_folder_info_2)
+{
+    return (strcmp(p_folder_info_1->p_file_name, p_folder_info_2->p_file_name) >
+            0);
+}
+
+/**
+ * @brief
+ * Setup current timestamp
+ */
+void StorageTask::setup_current_time()
+{
+    static tm     last_tm;
+    static char   dev_name_tmp[sizeof(DEVICE_NAME)];
+
+    wHalErrorCode error_code =
+        w_hal_sd_card_last_folder_created(ROOT_DIR,
+                                          sizeof(ROOT_DIR),
+                                          m_folder_name,
+                                          FOLDER_NAME_MAX_LENGTH,
+                                          StorageTask::is_folder_valid,
+                                          StorageTask::compare_folders);
+
+    if (error_code == wHalErrorCode::SD_CARD_FOLDER_EMPTY)
+    {
+        printf("Empty Disk!\n");
+
+        // No files are on the disk
+        // Get the current time to setup first folder and file.
+        // Don't set up current hour so folder will get created
+        // when compare fails.
+        m_current_time = w_hal_rtc_get_time();
+    }
+    else
+    {
+        SYSTEM_ASSERT(error_code == wHalErrorCode::NO_ERROR);
+
+        memset(&last_tm, 0, sizeof(last_tm));
+
+        printf("Last folder detected: %s\n", m_folder_name);
+
+        error_code =
+            w_hal_sd_card_last_file_created(m_folder_name,
+                                            FOLDER_NAME_MAX_LENGTH,
+                                            m_file_name,
+                                            FILE_NAME_MAX_LENGTH,
+                                            StorageTask::is_wav_file_valid,
+                                            StorageTask::compare_wav_files);
+
+        // Get time from last created file or folder name
+        if (error_code == wHalErrorCode::SD_CARD_FOLDER_EMPTY)
+        {
+            int num_matches = sscanf(m_folder_name,
+                                     FOLDER_FORMAT_STRING,
+                                     dev_name_tmp,
+                                     &last_tm.tm_year,
+                                     &last_tm.tm_mon,
+                                     &last_tm.tm_mday,
+                                     &last_tm.tm_hour);
+
+            SYSTEM_ASSERT(num_matches == 5);
+        }
+        else
+        {
+            SYSTEM_ASSERT(error_code == wHalErrorCode::NO_ERROR);
+
+            printf("Last file detected in folder: %s\n", m_file_name);
+
+            int num_matches = sscanf(m_file_name,
+                                     FILE_FORMAT_STRING,
+                                     dev_name_tmp,
+                                     &last_tm.tm_year,
+                                     &last_tm.tm_mon,
+                                     &last_tm.tm_mday,
+                                     &last_tm.tm_hour,
+                                     &last_tm.tm_min,
+                                     &last_tm.tm_sec);
+
+            SYSTEM_ASSERT(num_matches == 7);
+        }
+
+        last_tm.tm_year -= static_cast<int>(TIME_BASE_YEAR);
+        last_tm.tm_mon -= static_cast<int>(TIME_BASE_MONTH);
+
+        m_current_time = w_hal_system_timegm(&last_tm);
+        m_current_hour = last_tm.tm_hour;
+
+        // First file of folder should match the start time of the folder
+        // Otherwise, time should be for the next file
+        if (error_code != wHalErrorCode::SD_CARD_FOLDER_EMPTY)
+        {
+            m_current_time += SECONDS_PER_AUDIO_FILE;
+        }
+    }
+
+    // TODO: If available, get time from GPRS
+    // Filename should be based on max time between gprs and last file created
+}
 
 /**
  * @brief
@@ -10,12 +213,143 @@ void StorageTask::initialize(queues_info_t &queues_info)
 {
     Task::initialize();
 
+    m_file_tracker.file_handle                  = nullptr;
+    m_file_tracker.bytes_written_in_write_chunk = 0;
+    m_file_tracker.bytes_written_in_file        = 0;
+
+    m_request_tracker.current_request_id        = INVALID_STORAGE_MSG_ID;
+    m_request_tracker.next_request_id           = INVALID_STORAGE_MSG_ID;
+    m_request_tracker.current_offset_in_buffer  = 0;
+    m_request_tracker.check_next_buffer_for_seq = false;
+
     // Save pointer to message array
-    m_p_storage_msgs           = queues_info.storage_msgs;
+    m_p_storage_msgs                            = queues_info.storage_msgs;
 
     // Save queue pointers
     m_p_storage_request_queue  = &queues_info.storage_request_queue;
     m_p_storage_response_queue = &queues_info.storage_response_queue;
+
+    wav_file_init_header(m_wav_header,
+                         NUM_AUDIO_CHANNELS,
+                         AUDIO_SAMPLE_RATE,
+                         BITS_PER_AUDIO_SAMPLE);
+
+    wav_file_set_data_size(m_wav_header, TOTAL_WAV_FILE_SAMPLE_DATA_SIZE);
+
+    // File and folder name initialized to empty string
+    m_folder_name[0] = '\0';
+    m_file_name[0]   = '\0';
+
+    // Default current time and hour values
+    m_current_time   = static_cast<time_t>(-1);
+    m_current_hour   = static_cast<uint8_t>(-1);
+
+    setup_current_time();
+}
+
+/**
+ * @brief
+ * Check if wav file is opened and being tracked.
+ * If not, then create one and setup tracker.
+ */
+void StorageTask::check_file_tracker()
+{
+    if (m_file_tracker.file_handle == nullptr)
+    {
+        tm            tm_struct;
+        wHalErrorCode error;
+
+        gmtime_r(&m_current_time, &tm_struct);
+
+        // Each folder holds up to an hour worth of audio files
+        if (tm_struct.tm_hour != m_current_hour)
+        {
+            // Create new folder and switch to that
+            int retval = snprintf(
+                m_folder_name,
+                FOLDER_NAME_MAX_LENGTH,
+                FOLDER_FORMAT_STRING,
+                DEVICE_NAME,
+                TIME_BASE_YEAR + static_cast<uint32_t>(tm_struct.tm_year),
+                TIME_BASE_MONTH + static_cast<uint32_t>(tm_struct.tm_mon),
+                tm_struct.tm_mday,
+                tm_struct.tm_hour);
+
+            SYSTEM_ASSERT((retval > 0) && (static_cast<uint32_t>(retval) <
+                                           FOLDER_NAME_MAX_LENGTH));
+
+            error = w_hal_sd_card_create_folder(m_folder_name,
+                                                FOLDER_NAME_MAX_LENGTH);
+            SYSTEM_ASSERT(error == wHalErrorCode::NO_ERROR);
+
+            m_current_hour = tm_struct.tm_hour;
+        }
+
+        // Set up file name and create file
+        int retval =
+            snprintf(m_file_name,
+                     FILE_NAME_MAX_LENGTH,
+                     FILE_FORMAT_STRING,
+                     DEVICE_NAME,
+                     TIME_BASE_YEAR + static_cast<uint32_t>(tm_struct.tm_year),
+                     TIME_BASE_MONTH + static_cast<uint32_t>(tm_struct.tm_mon),
+                     tm_struct.tm_mday,
+                     tm_struct.tm_hour,
+                     tm_struct.tm_min,
+                     tm_struct.tm_sec);
+
+        SYSTEM_ASSERT((retval > 0) &&
+                      (static_cast<uint32_t>(retval) < FOLDER_NAME_MAX_LENGTH));
+
+        error = w_hal_sd_card_create_file(m_folder_name,
+                                          FOLDER_NAME_MAX_LENGTH,
+                                          m_file_name,
+                                          FILE_NAME_MAX_LENGTH,
+                                          m_file_tracker.file_handle);
+
+        SYSTEM_ASSERT(error == wHalErrorCode::NO_ERROR);
+        SYSTEM_ASSERT(m_file_tracker.file_handle != nullptr);
+
+        // Write WAV file header
+        error = w_hal_sd_card_write_to_file(&m_wav_header,
+                                            sizeof(m_wav_header),
+                                            m_file_tracker.file_handle);
+        SYSTEM_ASSERT(error == wHalErrorCode::NO_ERROR);
+
+        m_file_tracker.bytes_written_in_write_chunk = sizeof(m_wav_header);
+        m_file_tracker.bytes_written_in_file        = sizeof(m_wav_header);
+
+        m_current_time += SECONDS_PER_AUDIO_FILE;
+    }
+}
+
+/**
+ * @brief
+ * Check if a buffer has been fully processed.
+ * If so, send response for request.
+ */
+void StorageTask::check_send_request_response()
+{
+    if (m_request_tracker.current_offset_in_buffer >= BUFFER_SIZE)
+    {
+        m_request_tracker.current_offset_in_buffer -= BUFFER_SIZE;
+
+        SYSTEM_ASSERT(m_request_tracker.current_request_id !=
+                      INVALID_STORAGE_MSG_ID);
+
+        StorageRequestMsg *p_storage_request =
+            &m_p_storage_msgs[m_request_tracker.current_request_id];
+
+        p_storage_request->set_response_status(MsgResponseStatus::GOOD);
+
+        m_p_storage_response_queue->push(m_request_tracker.current_request_id);
+
+        // Move to the next request id if it is valid
+        m_request_tracker.current_request_id =
+            m_request_tracker.next_request_id;
+        m_request_tracker.next_request_id           = INVALID_STORAGE_MSG_ID;
+        m_request_tracker.check_next_buffer_for_seq = false;
+    }
 }
 
 /**
@@ -26,16 +360,138 @@ void StorageTask::initialize(queues_info_t &queues_info)
  */
 TaskErrorCode StorageTask::run()
 {
-    // TODO: Real Implementation
-    // For now, just return response
-    storage_request_id_t storage_request_id;
-    if (m_p_storage_request_queue->pop(storage_request_id))
-    {
-        StorageRequestMsg *p_storage_request =
-            &m_p_storage_msgs[storage_request_id];
-        p_storage_request->set_response_status(MsgResponseStatus::GOOD);
+    wHalErrorCode error;
 
-        m_p_storage_response_queue->push(storage_request_id);
+    // If there is no request outstanding, try to fetch one
+    if (m_request_tracker.current_request_id == INVALID_STORAGE_MSG_ID)
+    {
+        SYSTEM_ASSERT(m_request_tracker.next_request_id ==
+                      INVALID_STORAGE_MSG_ID);
+        m_p_storage_request_queue->pop(m_request_tracker.current_request_id);
+        m_request_tracker.current_offset_in_buffer  = 0;
+        m_request_tracker.check_next_buffer_for_seq = false;
+    }
+
+    // Check if a request has been fetched
+    if (m_request_tracker.current_request_id != INVALID_STORAGE_MSG_ID)
+    {
+        // If two requests are required (for potential sequential detection),
+        // then fetch another one
+        if (m_request_tracker.check_next_buffer_for_seq &&
+            (m_request_tracker.next_request_id == INVALID_STORAGE_MSG_ID))
+        {
+            m_p_storage_request_queue->pop(m_request_tracker.next_request_id);
+        }
+
+        // Check if the requirement is met to start processing the buffer
+        if (!m_request_tracker.check_next_buffer_for_seq ||
+            (m_request_tracker.next_request_id != INVALID_STORAGE_MSG_ID))
+        {
+            StorageRequestMsg *p_storage_request =
+                &m_p_storage_msgs[m_request_tracker.current_request_id];
+
+            check_file_tracker();
+
+            buffer_id_t current_buffer_id = p_storage_request->get_buffer_id();
+            uint8_t *   p_buffer = get_buffer_address(current_buffer_id) +
+                                m_request_tracker.current_offset_in_buffer;
+
+            // By default, there is only one whole buffer
+            // Otherwise, sequential detection may allow two buffers
+            // worth of data
+            uint32_t buffer_size = BUFFER_SIZE;
+
+            // Check if buffers are sequential, then we have twice as
+            // much buffer to write and can avoid low-level memcpy in
+            // the api
+            if (m_request_tracker.next_request_id != INVALID_STORAGE_MSG_ID)
+            {
+                const StorageRequestMsg *p_next_storage_request =
+                    &m_p_storage_msgs[m_request_tracker.next_request_id];
+                buffer_id_t next_buffer_id =
+                    p_next_storage_request->get_buffer_id();
+
+                // Buffers are sequential and adjacent if they are
+                // consecutive id's (excluding wrap around)
+                if (((current_buffer_id + 1) == next_buffer_id) &&
+                    (next_buffer_id != 0))
+                {
+                    // Multiply by 2
+                    buffer_size <<= 1;
+                }
+            }
+
+            uint32_t remaining_bytes_in_current_buffer =
+                buffer_size - m_request_tracker.current_offset_in_buffer;
+            uint32_t remaining_bytes_in_file =
+                TOTAL_WAV_FILE_SIZE - m_file_tracker.bytes_written_in_file;
+            uint32_t remaining_bytes_in_write_chunk =
+                WRITE_CHUNK_SIZE - m_file_tracker.bytes_written_in_write_chunk;
+
+            if (!m_request_tracker.check_next_buffer_for_seq &&
+                (remaining_bytes_in_current_buffer <
+                 std::min(remaining_bytes_in_file,
+                          remaining_bytes_in_write_chunk)))
+            {
+                // Wait for the next buffer and try to do sequential detection
+                m_request_tracker.check_next_buffer_for_seq = true;
+            }
+            else
+            {
+                // Write only up till end of buffer, end of file, or
+                // end of write chunk
+                uint32_t bytes_to_write =
+                    std::min(remaining_bytes_in_current_buffer,
+                             remaining_bytes_in_file);
+                bytes_to_write =
+                    std::min(bytes_to_write, remaining_bytes_in_write_chunk);
+
+                // Write to sd card
+                error = w_hal_sd_card_write_to_file(p_buffer,
+                                                    bytes_to_write,
+                                                    m_file_tracker.file_handle);
+                SYSTEM_ASSERT(error == wHalErrorCode::NO_ERROR);
+
+                // Update ALL pointers for file, buffer, and write chunk
+                // tracking
+                m_file_tracker.bytes_written_in_write_chunk += bytes_to_write;
+                SYSTEM_ASSERT(m_file_tracker.bytes_written_in_write_chunk <=
+                              WRITE_CHUNK_SIZE);
+                if (m_file_tracker.bytes_written_in_write_chunk ==
+                    WRITE_CHUNK_SIZE)
+                {
+                    m_file_tracker.bytes_written_in_write_chunk = 0;
+                }
+
+                m_file_tracker.bytes_written_in_file += bytes_to_write;
+                SYSTEM_ASSERT(m_file_tracker.bytes_written_in_file <=
+                              TOTAL_WAV_FILE_SIZE);
+                if (m_file_tracker.bytes_written_in_file == TOTAL_WAV_FILE_SIZE)
+                {
+                    error =
+                        w_hal_sd_card_close_file(m_file_tracker.file_handle);
+                    SYSTEM_ASSERT(error == wHalErrorCode::NO_ERROR);
+
+                    m_file_tracker.file_handle = nullptr;
+                }
+
+                m_request_tracker.current_offset_in_buffer += bytes_to_write;
+
+                // Send response up to two times, once for current and next
+                // request
+                SYSTEM_ASSERT(m_request_tracker.current_offset_in_buffer <=
+                              buffer_size);
+                check_send_request_response();
+
+                SYSTEM_ASSERT(m_request_tracker.current_offset_in_buffer <=
+                              BUFFER_SIZE);
+                check_send_request_response();
+            }
+        }
+    }
+    else
+    {
+        return TaskErrorCode::Yield;
     }
 
     return TaskErrorCode::NoError;

@@ -37,7 +37,7 @@ void w_hal_system_assert(const char *expr, const char *file, int line)
 {
     printf("ASSERT Condition: %s in File: %s, Line: %d\n", expr, file, line);
 
-    while (1)
+    while (true)
     {
     }
 }

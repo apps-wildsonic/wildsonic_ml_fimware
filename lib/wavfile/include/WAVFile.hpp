@@ -1,0 +1,125 @@
+#ifndef _WAV_FILE_HPP
+#define _WAV_FILE_HPP
+
+#include <stdint.h>
+
+constexpr char     WAV_RIFF_CHUNK_ID[]        = "RIFF";
+constexpr uint32_t WAV_RIFF_CHUNK_ID_LEN      = 4;
+
+constexpr char     WAV_RIFF_CHUNK_FORMAT[]    = "WAVE";
+constexpr uint32_t WAV_RIFF_CHUNK_FORMAT_LEN  = 4;
+
+constexpr char     WAV_FORMAT_SUBCHUNK_ID[]   = "fmt ";
+constexpr uint32_t WAV_FORMAT_SUBCHUNK_ID_LEN = 4;
+
+constexpr char     WAV_DATA_SUBCHUNK_ID[]     = "data";
+constexpr uint32_t WAV_DATA_SUBCHUNK_ID_LEN   = 4;
+
+constexpr uint32_t AUDIO_FORMAT_PCM           = 1;
+constexpr uint32_t WAV_FORMAT_SUBCHUNK_SIZE   = 16;
+
+/**
+ * @brief
+ * RIFF chunk descriptor
+ * This indicates that the file is a WAV file
+ */
+struct wav_riff_chunk_descriptor_t
+{
+    char     id[4];      // Should be "RIFF"
+    uint32_t chunk_size; // Equals 4 + (8 + format sub chunk size) + (8 + data
+                         // sub chunk size)
+    char     format[4];  // Should be "WAVE"
+};
+
+/**
+ * @brief
+ * Format subchunk
+ * Provides information on how to interpret the sound data
+ */
+struct wav_format_subchunk_t
+{
+    char     id[4];        // Should be "fmt "
+    uint32_t size;         // Size of rest of subchunk after this field
+    uint16_t audio_format; // PCM = 1, Greater than 1 indicates compression
+    uint16_t num_channels; // 1 for Mono, 2 for Stereo, etc.
+    uint32_t sample_rate;  // Sample rate
+    uint32_t byte_rate;    // = sample_rate * num_channels * bits_per_sample/8
+    uint16_t block_align;  // = num_channels * bits_per_sample/8
+    uint16_t bits_per_sample; // Bits per sample
+};
+
+/**
+ * @brief
+ * Data subchunk header
+ * Actual sound data not included here.
+ * Only the prefix to the sound data is in this
+ * structure.
+ */
+struct wav_data_subchunk_header_t
+{
+    char     id[4]; // Should be "data"
+    uint32_t size;  // = num_samples * num_channels * bits_per_sample/8
+};
+
+/**
+ * @brief
+ * Header that precedes RAW data in WAV file
+ */
+struct wav_header_t
+{
+    wav_riff_chunk_descriptor_t
+        riff_chunk_descriptor;             // Indicates that this is a WAV file
+    wav_format_subchunk_t format_subchunk; // format of sound data
+    wav_data_subchunk_header_t
+        data_subchunk_header; // had size of sound data and sound data
+};
+
+/**
+ * @brief
+ * Initialize the header structure for the wav file
+ *
+ * @param wav_header [out] - header to populate
+ * @param num_channels number of input channels (1 for mono, 2 for stereo)
+ * @param sample_rate sample rate in Hz
+ * @param bits_per_sample sample size in bits
+ */
+void wav_file_init_header(wav_header_t &wav_header,
+                          uint16_t      num_channels,
+                          uint32_t      sample_rate,
+                          uint32_t      bits_per_sample);
+
+/**
+ * @brief
+ * Verify the contents of header structure for the wav file
+ *
+ * @param wav_header [out] - header to populate
+ * @param num_channels number of input channels (1 for mono, 2 for stereo)
+ * @param sample_rate sample rate in Hz
+ * @param bits_per_sample sample size in bits
+ * @return true if no error found, false otherwise
+ */
+bool wav_file_verify_header(wav_header_t &wav_header,
+                            uint16_t      num_channels,
+                            uint32_t      sample_rate,
+                            uint32_t      bits_per_sample);
+
+/**
+ * @brief
+ * Set the total size of the sample data in the wav header
+ *
+ * @param wav_header [out] - header to populate
+ * @param data_size total size of the sample data
+ */
+void wav_file_set_data_size(wav_header_t &wav_header, uint32_t data_size);
+
+/**
+ * @brief
+ * Verify the total size of the sample data in the wav header
+ *
+ * @param wav_header [out] - header to populate
+ * @param data_size total size of the sample data
+ * @return true if no error found, false otherwise
+ */
+bool wav_file_verify_data_size(wav_header_t &wav_header, uint32_t data_size);
+
+#endif // _WAV_FILE_HPP

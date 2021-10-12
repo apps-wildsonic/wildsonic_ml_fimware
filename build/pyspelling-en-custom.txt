@@ -1,3 +1,4 @@
+api
 bitwise
 boolean
 clkdiv
@@ -12,7 +13,9 @@ expr
 fifo
 filesystem
 fixme
+fmt
 FsFile
+func
 globals
 gprs
 gsm
@@ -21,13 +24,17 @@ hpf
 hpp
 iir
 mcu
+memcpy
 msb
 msg
 nullptr
+num
 param
+pcm
 pmic
 pos
 ptr
+riff
 rssa
 rtc
 rx
@@ -38,9 +45,11 @@ SDIO
 sdk
 sram
 struct
+subchunk
 todo
 tparam
 uint
 unmount
 unmounting
 vtable
+wav

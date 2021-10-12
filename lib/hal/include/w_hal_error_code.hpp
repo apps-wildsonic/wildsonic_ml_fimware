@@ -47,6 +47,8 @@ enum class wHalErrorCode : uint32_t
     GSM_INITIALISATION_FAILED, // GSM initialisation fail
     GSM_GPRS_FAIL,             // If GPRS connection lost
     GSM_NETWORK_FAIL,          // If the quality of the network strength is low
+
+    NOT_IMPLEMENTED,
 };
 
 #endif // LIB_HAL_W_HAL_ERROR_CODE_HPP
