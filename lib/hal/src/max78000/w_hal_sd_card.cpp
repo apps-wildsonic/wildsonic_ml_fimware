@@ -2,6 +2,7 @@
 #include "w_hal_error_code.hpp" //Header file to enum of errors
 #include "w_hal_system.hpp"
 
+#include "board.h"
 #include "ff.h" //Header file for file handling
 #include "gpio.h"
 #include "mxc_delay.h"  //Header file for MAX78000 delay
@@ -88,6 +89,8 @@ wHalErrorCode w_hal_sd_card_init()
     FATFS * file_system; // FFat Filesystem Object
     // Create file system object
     file_system = &file_system_object;
+
+    SD_Power(0);
 
     // If mounting failed mount to default or unmount
     if ((err = f_mount(file_system, "", 1)) != FR_OK)
