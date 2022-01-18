@@ -43,9 +43,13 @@ SDCARD
 SdCardFactory
 SDIO
 sdk
+selectiveness
 sram
 struct
 subchunk
+submodules
+Teensy
+TBD
 todo
 tparam
 uint
