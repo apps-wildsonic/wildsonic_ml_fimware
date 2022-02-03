@@ -3,6 +3,8 @@
 #include "w_hal_error_code.hpp" //Header file to enum of errors
 #include "w_hal_system.hpp"
 
+#include <climits>
+
 // Structure to store the file pointer and whether the file is closed or opened
 struct file_t
 {
@@ -247,9 +249,11 @@ wHalErrorCode w_hal_sd_card_write_to_file(void *      p_buffer,
     const uint16_t NUM_AUDIO_CHANNELS     = 1;
     const uint32_t AUDIO_SAMPLE_RATE      = 16000;
     const uint32_t BITS_PER_AUDIO_SAMPLE  = 16;
+    const uint32_t BYTES_PER_AUDIO_SAMPLE = BITS_PER_AUDIO_SAMPLE / CHAR_BIT;
     const uint32_t SECONDS_PER_AUDIO_FILE = 10;
     const uint32_t TOTAL_WAV_FILE_SAMPLE_DATA_SIZE =
-        AUDIO_SAMPLE_RATE * SECONDS_PER_AUDIO_FILE;
+        SECONDS_PER_AUDIO_FILE * AUDIO_SAMPLE_RATE * NUM_AUDIO_CHANNELS *
+        BYTES_PER_AUDIO_SAMPLE;
 
     uint32_t data_offset = 0; // start of data in buffer
 

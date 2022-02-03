@@ -2,21 +2,31 @@ CORE_0=0
 AUDIO_CORE=$(CORE_0)
 COMM_CORE=$(CORE_0)
 DETECT_CORE=$(CORE_0)
+RTC_CORE=$(CORE_0)
 STORAGE_CORE=$(CORE_0)
 
 CORE=$(CORE_0)
 
 DEFINES=-D__CORE__=$(CORE) -DCORE_0=$(CORE_0)
 DEFINES+=-DAUDIO_CORE=$(AUDIO_CORE) -DCOMM_CORE=$(COMM_CORE)
-DEFINES+=-DDETECT_CORE=$(DETECT_CORE) -DSTORAGE_CORE=$(STORAGE_CORE)
+DEFINES+=-DDETECT_CORE=$(DETECT_CORE) -DRTC_CORE=$(RTC_CORE)
+DEFINES+=-DSTORAGE_CORE=$(STORAGE_CORE)
 
+CC=gcc
 CXX=g++
 
-CXXFLAGS=-std=c++11 -g
-CXXFLAGS+=-pedantic -Wall -Wextra -Wcast-align -Wcast-qual -Wctor-dtor-privacy -Wdisabled-optimization
-CXXFLAGS+=-Wformat=2 -Winit-self -Wlogical-op -Wmissing-declarations -Wmissing-include-dirs -Wnoexcept
-CXXFLAGS+=-Wold-style-cast -Woverloaded-virtual -Wredundant-decls -Wshadow -Wsign-conversion -Wsign-promo
-CXXFLAGS+=-Wstrict-null-sentinel -Wstrict-overflow=5 -Wswitch-default -Wundef -Werror -Wno-unused
+COMMON_FLAGS=-g
+COMMON_FLAGS+=-pedantic -Wall -Wextra -Wcast-align -Wcast-qual -Wdisabled-optimization
+COMMON_FLAGS+=-Wformat=2 -Winit-self -Wlogical-op -Wmissing-declarations
+COMMON_FLAGS+=-Wmissing-include-dirs -Wredundant-decls -Wshadow -Wsign-conversion
+COMMON_FLAGS+=-Wstrict-overflow=5 -Wswitch-default -Wundef -Werror -Wno-unused
+
+CCFLAGS=-std=c99
+CCFLAGS+=$(COMMON_FLAGS)
+
+CXXFLAGS=-std=c++11 -Wctor-dtor-privacy -Wnoexcept -Wold-style-cast
+CXXFLAGS+=-Woverloaded-virtual -Wsign-promo -Wstrict-null-sentinel
+CXXFLAGS+=$(COMMON_FLAGS)
 
 SRCS=$(PROJ_CXX_FILES)
 SRCS+=$(wildcard ../lib/hal/src/sim/*.cpp)
@@ -26,13 +36,17 @@ INCLUDES=$(PROJ_INCLUDES)
 LIBS=-lm
 
 _OBJ_1 = $(SRCS:.cpp=.o)
-_OBJ = $(_OBJ_1:../%=%)	# Remove prefix
+_OBJ_2 = $(_OBJ_1:.c=.o)
+_OBJ = $(_OBJ_2:../%=%)	# Remove prefix
 OBJ = $(patsubst %,$(PROJ_OUT_DIR)/$(TARGET)/$(PROJ_OBJ_DIR)/%,$(_OBJ))
 
 $(PROJ_OUT_DIR)/$(TARGET)/$(PROJ_OBJ_DIR)/%.o: ../%.cpp
 	$(shell [ -d $(dir $@) ] || mkdir -p $(dir $@))
 	$(CXX) -c $< -o $@ $(CXXFLAGS) $(INCLUDES) $(DEFINES)
 
+$(PROJ_OUT_DIR)/$(TARGET)/$(PROJ_OBJ_DIR)/%.o: ../%.c
+	$(shell [ -d $(dir $@) ] || mkdir -p $(dir $@))
+	$(CC) -c $< -o $@ $(CCFLAGS) $(INCLUDES) $(DEFINES)
 
 $(TARGET): $(OBJ)
 	$(shell [ -d $(dir $@) ] || mkdir -p $(dir $@))

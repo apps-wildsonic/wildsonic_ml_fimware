@@ -567,6 +567,7 @@ wHalErrorCode w_hal_sd_card_format()
     MXC_UART_ClearRXFIFO(MXC_UART0);
     MXC_Delay(MSEC(5000));
 
+    // FIXME: Why do we care about the console uart here?????
     if (MXC_UART_GetRXFIFOAvailable(MXC_UART0) > 0)
     {
         return (wHalErrorCode::SD_CARD_FORMAT_FAILED);

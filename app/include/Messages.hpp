@@ -108,10 +108,53 @@ inline void RequestMsg::set_response_status(MsgResponseStatus status)
     m_resp_status = status;
 }
 
+/**
+ * @brief Request message for communication between Audio Task and Comm Task
+ */
+class CommRequestMsg :
+    public RequestMsg
+{
+  public:
+    // Default constructor
+    CommRequestMsg() = default;
+
+    // Initialize the request message
+    void initialize(buffer_id_t buffer_id, bool last);
+
+    // Is this message indicates the last in series of comm request
+    bool is_last() const;
+
+  private:
+    bool m_last; // Comm Request can come in multiple messages.
+                 // This indicates the last message
+};
+
+/**
+ * @brief
+ * Initialize the request message
+ *
+ * @param buffer_id id of the data buffer
+ */
+inline void CommRequestMsg::initialize(buffer_id_t buffer_id, bool last)
+{
+    RequestMsg::initialize(buffer_id);
+    m_last = last;
+}
+
+/**
+ * @brief Is this message indicates the last in series of comm request
+ *
+ * @return true if message is last
+ * @return false otherwise
+ */
+inline bool CommRequestMsg::is_last() const
+{
+    return m_last;
+}
+
 // Expand these to be derived classes if specific implementations are needed
 using DetectRequestMsg  = RequestMsg;
 using StorageRequestMsg = RequestMsg;
-using CommRequestMsg    = RequestMsg;
 
 /**
  * @brief

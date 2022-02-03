@@ -26,7 +26,11 @@ class AudioTask :
 
   private:
     // Number of expected responses from other modules per buffer
-    static const uint32_t NUM_EXPECTED_RESPONSES = 2;
+    static const uint32_t NUM_EXPECTED_RESPONSES      = 2;
+
+    // Max comm requests to make that are related to each other
+    // This is equal to 10 seconds * Sample Rate * Sample Size / BUFFER_SIZE
+    static const uint32_t MAX_CONNECTED_COMM_REQUESTS = 80;
 
     /**
      * @brief
@@ -98,6 +102,11 @@ class AudioTask :
 
     detect_request_id_t m_current_detect_resp_id; // id of detect response that
                                                   // needs to be processed
+
+    uint8_t m_num_requests_after_detect; // Number of requests since most recent
+                                         // detection
+    uint8_t m_num_requests_since_last; // Number of requests since last flag was
+                                       // set in comm request
 };
 
 #endif // _AUDIO_TASK_HPP

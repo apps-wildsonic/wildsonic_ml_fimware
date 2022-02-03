@@ -199,8 +199,8 @@ void StorageTask::setup_current_time()
         }
     }
 
-    // TODO: If available, get time from GPRS
     // Filename should be based on max time between gprs and last file created
+    m_current_time = std::max(m_current_time, w_hal_rtc_get_time());
 }
 
 /**

@@ -19,20 +19,23 @@ void AudioTask::initialize(queues_info_t &queues_info)
     {
         m_buffer_active_count[buffer_id] = 0;
     }
-    m_num_active_buffers       = 0;
+    m_num_active_buffers        = 0;
+
+    m_num_requests_after_detect = 0;
+    m_num_requests_since_last   = 0;
 
     // Save pointer to message arrays
-    m_p_detect_msgs            = queues_info.detect_msgs;
-    m_p_storage_msgs           = queues_info.storage_msgs;
-    m_p_comm_msgs              = queues_info.comm_msgs;
+    m_p_detect_msgs             = queues_info.detect_msgs;
+    m_p_storage_msgs            = queues_info.storage_msgs;
+    m_p_comm_msgs               = queues_info.comm_msgs;
 
     // Save queue pointers
-    m_p_detect_request_queue   = &queues_info.detect_request_queue;
-    m_p_storage_request_queue  = &queues_info.storage_request_queue;
-    m_p_comm_request_queue     = &queues_info.comm_request_queue;
-    m_p_detect_response_queue  = &queues_info.detect_response_queue;
-    m_p_storage_response_queue = &queues_info.storage_response_queue;
-    m_p_comm_response_queue    = &queues_info.comm_response_queue;
+    m_p_detect_request_queue    = &queues_info.detect_request_queue;
+    m_p_storage_request_queue   = &queues_info.storage_request_queue;
+    m_p_comm_request_queue      = &queues_info.comm_request_queue;
+    m_p_detect_response_queue   = &queues_info.detect_response_queue;
+    m_p_storage_response_queue  = &queues_info.storage_response_queue;
+    m_p_comm_response_queue     = &queues_info.comm_response_queue;
 
     // Populate detect message pool
     m_detect_request_pool.initialize();
@@ -110,10 +113,20 @@ bool AudioTask::handle_detect_response()
         hadResponse                        = true;
 
         // Detection result will determine whether further action
-        // needs to be taken
-        if (p_detect_msg->get_response_status() ==
-            MsgResponseStatus::SOUND_EVENT_DETECTED)
+        // needs to be taken. If a detection has already happened,
+        // then continue until enough comm requests have been made
+        // after detection.
+        MsgResponseStatus response_status = p_detect_msg->get_response_status();
+        if ((response_status == MsgResponseStatus::SOUND_EVENT_DETECTED) ||
+            (m_num_requests_after_detect > 0) ||
+            (m_num_requests_since_last > 0))
         {
+            // If sound is detected, then reset counter back to zero
+            if (response_status == MsgResponseStatus::SOUND_EVENT_DETECTED)
+            {
+                m_num_requests_after_detect = 0;
+            }
+
             comm_request_id_t comm_request_id = INVALID_COMM_MSG_ID;
 
             // Try to send a request to upload audio buffer data
@@ -121,8 +134,23 @@ bool AudioTask::handle_detect_response()
             {
                 SYSTEM_ASSERT(comm_request_id != INVALID_COMM_MSG_ID);
                 CommRequestMsg &comm_msg = m_p_comm_msgs[comm_request_id];
+                bool            last     = false;
 
-                comm_msg.initialize(buffer_id);
+                if (++m_num_requests_after_detect >=
+                    MAX_CONNECTED_COMM_REQUESTS)
+                {
+                    m_num_requests_after_detect = 0;
+                    last                        = true;
+                }
+
+                if (last || (++m_num_requests_since_last >=
+                             MAX_CONNECTED_COMM_REQUESTS))
+                {
+                    m_num_requests_since_last = 0;
+                    last                      = true;
+                }
+
+                comm_msg.initialize(buffer_id, last);
                 m_p_comm_request_queue->push(comm_request_id);
             }
             else

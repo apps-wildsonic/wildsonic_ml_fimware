@@ -2,6 +2,22 @@
 
 Firmware is designed to support different platforms (e.g. Simulation, Teensy, and MAX78000)
 
+## 0: Board Setup
+
+To use both the MAX78000 FTHR Board with the Mikroe LARA-R202 Board, the following connections are needed in addition to external power for both modules.
+
+| MAXIM PIN   | INTERFACE   | MIKROE PIN |
+| ----------- | ----------  | ----------- |
+| P1_0 (J8 8) | RX <- TX    | TX (14) |
+| P1_1 (J8 7) | TX -> RX    | RX (13) |
+| P2_6 (J8 14)| RTS -> RTS  | RTS (3) |
+| P2_7 (J8 15)| CTS <- CTS  | CTS (15) |
+| 3V3 (J8 2)  | VCC -> VCC  | 3V3 (7) |
+| GND (J8 4)  | GND <-> GND | GND (8) |
+| P1_6 (J4 4) | RST -> RST  | PWK (2) |
+
+Note : The VCC needs to be connected between MAXIM and MIKROE since the voltage level translator on the MIKROE board needs a reference 3V3 voltage to translate the board inputs to 1V8 for UBLOX IC and the UBOX IC outputs to 3V3 for board output.
+
 ## 1. Environment Setup
 
 ### 1.1 Local Repository setup
@@ -9,17 +25,17 @@ Firmware is designed to support different platforms (e.g. Simulation, Teensy, an
 Guide: [Add SSH key to GitHub](https://docs.github.com/en/github/authenticating-to-github/generating-a-new-ssh-key-and-adding-it-to-the-ssh-agent)
 
 ```
-git clone --recurse-submodules git@github.com:wildlytech/wildly_listen_firmware_2.git
+git clone --recurse-submodules git@github.com:wildsonictech/wildly_listen_firmware_2.git
 ```
 OR
 ```
-git clone git@github.com:wildlytech/wildly_listen_firmware_2.git
+git clone git@github.com:wildsonictech/wildly_listen_firmware_2.git
 git submodule update --init --recursive
 ```
 
 **For specific branch**:
 ```
-git clone --recurse-submodules -b <branch_name> git@github.com:wildlytech/wildly_listen_firmware_2.git
+git clone --recurse-submodules -b <branch_name> git@github.com:wildsonictech/wildly_listen_firmware_2.git
 ```
 
 **Cloning your fork**: Same procedure as above but make sure git path matches your fork, which is of format:
@@ -31,6 +47,13 @@ On Windows, make sure to clone the repo to a directory somewhere below C: drive,
 You will use Ubuntu 20.04 WSL2 terminal to build. Then in WSL2 terminal you can navigate to that folder via /mnt/c/.
 Setup for WSL2 tools is the same as Linux.
 
+**Pull changes**
+
+As a one-time setup for all repositories, configure git to update submodules on pull:
+```
+git config --global submodule.recurse true
+```
+
 ### 1.2 Upstream remote repository
 When cloning a forked repository, it is recommended that an **upstream** remote repository is added pointing to the original repository. This allows the developer to merge changes from the main repository into their local code. This is especially needed for resolving conflicts.
 
@@ -38,7 +61,7 @@ When cloning a forked repository, it is recommended that an **upstream** remote 
 
 To add **upstream** remote repository:
 ```
-git remote add upstream git@github.com:wildlytech/wildly_listen_firmware_2.git
+git remote add upstream git@github.com:wildsonictech/wildly_listen_firmware_2.git
 ```
 
 You should now have **origin** and **upstream** remote repositories for your cloned code.
@@ -102,6 +125,7 @@ sudo apt install srecord
 ```
 
 For more information, check out the [Install Developer Tools Guide](https://github.com/MaximIntegratedAI/MaximAI_Documentation/blob/master/MAX78000_Evaluation_Kit/README.md#installing-the-developer-tools-linux).
+**Make sure to run the Windows installer as administrator**
 
 Also check out the [Install RISCV Tools Guide](https://xpack.github.io/riscv-none-embed-gcc/install/)
 
@@ -198,7 +222,7 @@ You need to build the binary first. But then hit the play button in VS code to s
 
 ### 3.2 Eclipse
 
-To be used on Windows via Maxim SDK Software.
+To be used on Windows via Maxim SDK Software. Make sure to open the **Eclipse MaximSDK** application instead of the standard Eclipse. Otherwise, the environment variables for debug will not be set up properly.
 
 Since the project and launch files are already created, just include the project in your workspace via **File->Open Projects from File System...**
 
@@ -206,4 +230,4 @@ Build is not supported on Windows and Eclipse is only used for launching the deb
 
 #### 3.2.2 Running on Max78000 Fthr Board
 
-Just hit the debug button for target **WLF**
+Just hit the debug button for target **WLF** in Eclipse MaximSDK.

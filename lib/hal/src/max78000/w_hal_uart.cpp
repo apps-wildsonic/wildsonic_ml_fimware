@@ -1,0 +1,628 @@
+#include "w_hal_uart.hpp"       //UART header file
+#include "w_hal_error_code.hpp" //Error code header foe HAL
+#include "w_hal_system.hpp"
+
+#include "mxc.h"
+#include "mxc_device.h"
+#include "uart.h"
+
+#include <stdio.h>
+
+/**
+ * @brief Operational read state of uart channel
+ */
+enum class uart_read_state_t : uint8_t
+{
+    NONE,
+    READ_IN_PROGRESS,
+    READ_DONE,
+};
+
+/**
+ * @brief Operational write state of uart channel
+ */
+enum class uart_write_state_t : uint8_t
+{
+    NONE,
+    WRITE_IN_PROGRESS,
+    WRITE_DONE,
+};
+
+#if defined(BOARD_FTHR_REVA)
+// Use P2_6, P2_7 for CTS/RTS
+const mxc_gpio_cfg_t gpio_cfg_uart2_flow         = {MXC_GPIO2,
+                                            (MXC_GPIO_PIN_6 | MXC_GPIO_PIN_7),
+                                            MXC_GPIO_FUNC_ALT2,
+                                            MXC_GPIO_PAD_NONE,
+                                            MXC_GPIO_VSSEL_VDDIO};
+const mxc_gpio_cfg_t gpio_cfg_uart2_flow_disable = {
+    MXC_GPIO2,
+    (MXC_GPIO_PIN_6 | MXC_GPIO_PIN_7),
+    MXC_GPIO_FUNC_IN,
+    MXC_GPIO_PAD_NONE,
+    MXC_GPIO_VSSEL_VDDIO};
+#endif
+
+#define USE_DMA
+
+/**
+ * @brief Tracking for UART channel
+ */
+struct uart_channel_tracker_t
+{
+    mxc_uart_req_t     req;                // request structure to MXC HAL
+    uart_read_state_t  read_state;         // state of read operation
+    uart_write_state_t write_state;        // state of write operation
+    uint16_t           read_buffer_length; // read buffer size
+};
+
+static uart_channel_tracker_t uart_channel[MXC_UART_INSTANCES];
+
+extern "C" void __attribute__((interrupt("machine"))) UART0_IRQHandler(void)
+{
+    MXC_UART_AsyncHandler(MXC_UART_GET_UART(0));
+}
+
+extern "C" void __attribute__((interrupt("machine"))) UART1_IRQHandler(void)
+{
+    MXC_UART_AsyncHandler(MXC_UART_GET_UART(1));
+}
+
+extern "C" void __attribute__((interrupt("machine"))) UART2_IRQHandler(void)
+{
+    MXC_UART_AsyncHandler(MXC_UART_GET_UART(2));
+}
+
+extern "C" void __attribute__((interrupt("machine"))) UART3_IRQHandler(void)
+{
+    MXC_UART_AsyncHandler(MXC_UART_GET_UART(3));
+}
+
+/**
+ * @brief Initializes a UART interface
+ *
+ * @param channel UART channel, must be less than max channels
+ * @param baud_rate desired baud rate
+ * @return wHalErrorCode UART_INITIALISATION_FAILED if something went wrong,
+ * NO_ERROR otherwise
+ */
+wHalErrorCode w_hal_uart_init(uint8_t channel, uint32_t baud_rate)
+{
+    int error;
+
+    for (uint32_t index = 0; index < MXC_UART_INSTANCES; index++)
+    {
+        uart_channel[channel].read_state  = uart_read_state_t::NONE;
+        uart_channel[channel].write_state = uart_write_state_t::NONE;
+    }
+
+#ifdef USE_ASYNC
+    NVIC_ClearPendingIRQ(MXC_UART_GET_IRQ(channel));
+    NVIC_DisableIRQ(MXC_UART_GET_IRQ(channel));
+    NVIC_EnableIRQ(MXC_UART_GET_IRQ(channel));
+#endif
+
+    // Initialize the UART
+    if ((error = MXC_UART_Init(MXC_UART_GET_UART(channel),
+                               baud_rate,
+                               MXC_UART_APB_CLK)) != E_NO_ERROR)
+    {
+        printf("Error initializing UART. Got MXC Error %d\n", error);
+        return wHalErrorCode::UART_INITIALISATION_FAILED;
+    }
+
+    printf("UART channel %d Initialized\n", channel);
+
+    return wHalErrorCode::NO_ERROR;
+}
+
+/**
+ * @brief Set the voltage to be used for the UART channel
+ *
+ * @param channel UART channel, must be less than max channels
+ * @param voltage_select selected voltage
+ * @return wHalErrorCode error code if failed or invalid input, NO_ERROR
+ * otherwise
+ */
+wHalErrorCode w_hal_uart_set_voltage(uint32_t            channel,
+                                     whal_voltage_select voltage_select)
+{
+    int                   error;
+    const mxc_gpio_cfg_t *p_mxc_gpio_cfg;
+    const mxc_gpio_cfg_t *p_mxc_gpio_cfg_uart_flow;
+    const mxc_gpio_cfg_t *p_mxc_gpio_cfg_uart_flow_disable;
+    mxc_gpio_vssel_t      vssel;
+
+    switch (channel)
+    {
+        case 0:
+            p_mxc_gpio_cfg                   = &gpio_cfg_uart0;
+            p_mxc_gpio_cfg_uart_flow         = &gpio_cfg_uart0_flow;
+            p_mxc_gpio_cfg_uart_flow_disable = &gpio_cfg_uart0_flow_disable;
+        case 1:
+            p_mxc_gpio_cfg                   = &gpio_cfg_uart1;
+            p_mxc_gpio_cfg_uart_flow         = &gpio_cfg_uart1_flow;
+            p_mxc_gpio_cfg_uart_flow_disable = &gpio_cfg_uart1_flow_disable;
+            break;
+        case 2:
+            p_mxc_gpio_cfg                   = &gpio_cfg_uart2;
+            p_mxc_gpio_cfg_uart_flow         = &gpio_cfg_uart2_flow;
+            p_mxc_gpio_cfg_uart_flow_disable = &gpio_cfg_uart2_flow_disable;
+            break;
+        default:
+            return wHalErrorCode::NOT_IMPLEMENTED;
+            break;
+    }
+
+    switch (voltage_select)
+    {
+        case whal_voltage_select::VOLTAGE_1V8:
+            vssel = MXC_GPIO_VSSEL_VDDIO;
+            break;
+        case whal_voltage_select::VOLTAGE_3V3:
+            vssel = MXC_GPIO_VSSEL_VDDIOH;
+            break;
+        default:
+            return wHalErrorCode::UART_VOLTAGE_NOT_SUPPORTED;
+            break;
+    }
+
+    if ((error = MXC_GPIO_SetVSSEL(p_mxc_gpio_cfg->port,
+                                   vssel,
+                                   p_mxc_gpio_cfg->mask)) != E_NO_ERROR)
+    {
+        printf("Error initializing UART VSSEL. Got MXC Error %d\n", error);
+        return wHalErrorCode::UART_VOLTAGE_SELECT_FAILED;
+    }
+
+    if ((error = MXC_GPIO_SetVSSEL(p_mxc_gpio_cfg_uart_flow->port,
+                                   vssel,
+                                   p_mxc_gpio_cfg_uart_flow->mask)) !=
+        E_NO_ERROR)
+    {
+        printf("Error initializing UART VSSEL. Got MXC Error %d\n", error);
+        return wHalErrorCode::UART_VOLTAGE_SELECT_FAILED;
+    }
+
+    if ((error = MXC_GPIO_SetVSSEL(p_mxc_gpio_cfg_uart_flow_disable->port,
+                                   vssel,
+                                   p_mxc_gpio_cfg_uart_flow_disable->mask)) !=
+        E_NO_ERROR)
+    {
+        printf("Error initializing UART VSSEL. Got MXC Error %d\n", error);
+        return wHalErrorCode::UART_VOLTAGE_SELECT_FAILED;
+    }
+
+    return wHalErrorCode::NO_ERROR;
+}
+
+/**
+ * @brief Flushes a UART interface
+ *
+ * @param channel UART channel, must be less than max channels
+ * @return wHalErrorCode UART_FLUSH_FAILED if something went wrong,
+ * NO_ERROR otherwise
+ */
+wHalErrorCode w_hal_uart_flush(uint8_t channel)
+{
+    mxc_uart_regs_t *p_uart      = MXC_UART_GET_UART(channel);
+
+    const uint32_t   clear_tries = 10;
+    for (uint32_t index = 0; index < clear_tries; index++)
+    {
+        MXC_UART_ClearRXFIFO(p_uart);
+        MXC_UART_ClearTXFIFO(p_uart);
+
+        MXC_Delay(MSEC(10));
+
+        if ((MXC_UART_GetRXFIFOAvailable(p_uart) == 0) &&
+            (MXC_UART_GetTXFIFOAvailable(p_uart) != 0))
+        {
+            break;
+        }
+    }
+
+    if ((MXC_UART_GetRXFIFOAvailable(p_uart) > 0) ||
+        (MXC_UART_GetTXFIFOAvailable(p_uart) == 0))
+    {
+        return (wHalErrorCode::UART_FLUSH_FAILED);
+    }
+    else
+    {
+        return wHalErrorCode::NO_ERROR;
+    }
+}
+
+/**
+ * @brief Set UART baud rate
+ *
+ * @param channel UART channel, must be less than max channels
+ * @param baud_rate desired baud rate
+ * @return wHalErrorCode NO_ERROR if success, error code otherwise
+ */
+wHalErrorCode w_hal_uart_set_baud_rate(uint8_t channel, uint32_t baud_rate)
+{
+    MXC_UART_SetFrequency(MXC_UART_GET_UART(channel),
+                          baud_rate,
+                          MXC_UART_APB_CLK);
+
+    return wHalErrorCode::NO_ERROR;
+}
+
+/**
+ * @brief Set bit width for UART data frame
+ *
+ * @param channel UART channel, must be less than max channels
+ * @param data_size bit width for UART data frame
+ * @return wHalErrorCode UART_INITIALISATION_FAILED if failure, NO_ERROR
+ * otherwise
+ */
+wHalErrorCode w_hal_uart_set_data_bits(uint8_t channel, uint32_t data_size)
+{
+    int err = MXC_UART_SetDataSize(MXC_UART_GET_UART(channel), data_size);
+
+    if (err)
+    {
+        printf("Failed to set UART Data Bits. Got MXC Error %d", err);
+        return wHalErrorCode::UART_INITIALISATION_FAILED;
+    }
+
+    return wHalErrorCode::NO_ERROR;
+}
+
+/**
+ * @brief Set number of stop bits in UART data frame
+ *
+ * @param channel UART channel, must be less than max channels
+ * @param stop_bits number of stop bits in UART data frame
+ * @return wHalErrorCode UART_INITIALISATION_FAILED if failure, NO_ERROR
+ * otherwise
+ */
+wHalErrorCode w_hal_uart_set_stop_bits(uint8_t             channel,
+                                       whal_uart_stop_bits stop_bits)
+{
+    mxc_uart_stop_t mxc_stop_bits = mxc_uart_stop_t::MXC_UART_STOP_1;
+
+    switch (stop_bits)
+    {
+        case whal_uart_stop_bits::ONE_BIT:
+            mxc_stop_bits = mxc_uart_stop_t::MXC_UART_STOP_1;
+            break;
+        case whal_uart_stop_bits::ONE_AND_HALF_BITS:
+        case whal_uart_stop_bits::TWO_BITS:
+            mxc_stop_bits = mxc_uart_stop_t::MXC_UART_STOP_2;
+            break;
+        default:
+            SYSTEM_ASSERT(false);
+            break;
+    }
+
+    int err = MXC_UART_SetStopBits(MXC_UART_GET_UART(channel), mxc_stop_bits);
+
+    if (err)
+    {
+        printf("Failed to set UART Stop Bits. Got MXC Error %d", err);
+        return wHalErrorCode::UART_INITIALISATION_FAILED;
+    }
+
+    return wHalErrorCode::NO_ERROR;
+}
+
+/**
+ * @brief Set parity type for UART data frame
+ *
+ * @param channel UART channel, must be less than max channels
+ * @param parity parity type for UART data frame
+ * @return wHalErrorCode UART_INITIALISATION_FAILED if failure, NO_ERROR
+ * otherwise
+ */
+wHalErrorCode w_hal_uart_set_parity_bits(uint8_t          channel,
+                                         whal_uart_parity parity)
+{
+    mxc_uart_parity_t mxc_parity = MXC_UART_PARITY_DISABLE;
+
+    switch (parity)
+    {
+        case whal_uart_parity::NONE:
+            mxc_parity = mxc_uart_parity_t::MXC_UART_PARITY_DISABLE;
+            break;
+        case whal_uart_parity::EVEN_0:
+            mxc_parity = mxc_uart_parity_t::MXC_UART_PARITY_EVEN_0;
+            break;
+        case whal_uart_parity::EVEN_1:
+            mxc_parity = mxc_uart_parity_t::MXC_UART_PARITY_EVEN_1;
+            break;
+        case whal_uart_parity::ODD_0:
+            mxc_parity = mxc_uart_parity_t::MXC_UART_PARITY_ODD_0;
+            break;
+        case whal_uart_parity::ODD_1:
+            mxc_parity = mxc_uart_parity_t::MXC_UART_PARITY_ODD_1;
+            break;
+        default:
+            // Unsupported option
+            SYSTEM_ASSERT(false);
+            break;
+    }
+
+    int err = MXC_UART_SetParity(MXC_UART_GET_UART(channel), mxc_parity);
+
+    if (err)
+    {
+        printf("Failed to set UART Parity Bits. Got MXC Error %d", err);
+        return wHalErrorCode::UART_INITIALISATION_FAILED;
+    }
+
+    return wHalErrorCode::NO_ERROR;
+}
+
+/**
+ * @brief Enable/Disable flow control for UART data frame
+ *
+ * @param channel UART channel, must be less than max channels
+ * @param enable whether to enable flow control
+ * @return wHalErrorCode UART_INITIALISATION_FAILED if failure, NO_ERROR
+ * otherwise
+ */
+wHalErrorCode w_hal_uart_set_flow_control(uint8_t channel, bool enable)
+{
+    const int       rtsThreshold = 1;
+
+    mxc_uart_flow_t flowCtrl = enable ? MXC_UART_FLOW_EN : MXC_UART_FLOW_DIS;
+
+    int             err      = MXC_UART_SetFlowCtrl(MXC_UART_GET_UART(channel),
+                                   flowCtrl,
+                                   rtsThreshold);
+
+    if (err)
+    {
+        printf("Failed to Set UART Flow Control. Got MXC Error %d", err);
+        return wHalErrorCode::UART_INITIALISATION_FAILED;
+    }
+
+    return wHalErrorCode::NO_ERROR;
+}
+
+/**
+ * @brief Call back function for UART write completion
+ *
+ * @param req UART request information
+ * @param error E_ABORT, E_COMM_ERR, or E_NO_ERROR
+ */
+static void write_callback_function(mxc_uart_req_t *req, int error)
+{
+    uint8_t channel = MXC_UART_GET_IDX(req->uart);
+
+    SYSTEM_ASSERT(uart_channel[channel].write_state ==
+                  uart_write_state_t::WRITE_IN_PROGRESS);
+    uart_channel[channel].write_state = uart_write_state_t::WRITE_DONE;
+}
+
+/**
+ * @brief Transfer data from data buffer to UART
+ *
+ * @param channel UART channel, must be less than max channels
+ * @param p_data data buffer to write
+ * @param length length of data buffer in bytes
+ * @return wHalErrorCode UART_WRITE_FAILED if failed to write, BUSY if another
+ * write is occurring, UART_WRITE_COMPLETE if write completed, NO_ERROR
+ * otherwise
+ */
+wHalErrorCode
+w_hal_uart_write_data(uint8_t channel, const uint8_t *p_data, uint32_t length)
+{
+    if (uart_channel[channel].write_state ==
+        uart_write_state_t::WRITE_IN_PROGRESS)
+    {
+        return wHalErrorCode::BUSY;
+    }
+
+    SYSTEM_ASSERT(uart_channel[channel].write_state ==
+                  uart_write_state_t::NONE);
+
+    static mxc_uart_req_t req;
+    req.uart                          = MXC_UART_GET_UART(channel);
+    req.txData                        = p_data;
+    req.txLen                         = length;
+    req.rxLen                         = 0;
+    req.callback                      = write_callback_function;
+
+    uart_channel[channel].write_state = uart_write_state_t::WRITE_IN_PROGRESS;
+
+#ifdef USE_DMA
+    int error = MXC_UART_TransactionDMA(&req);
+#elif defined(USE_ASYNC)
+    int error = MXC_UART_TransactionAsync(&req);
+#else
+    int error = MXC_UART_Transaction(&req);
+#endif
+
+    if (error)
+    {
+        return wHalErrorCode::UART_WRITE_FAILED;
+    }
+    else
+    {
+#if defined(USE_DMA) || defined(USE_ASYNC)
+        return wHalErrorCode::UART_WRITE_IN_PROGRESS;
+#else
+        return wHalErrorCode::UART_WRITE_COMPLETE;
+#endif
+    }
+}
+
+/**
+ * @brief Check if current outstanding write is done
+ *
+ * @param channel UART channel, must be less than max channels
+ * @return wHalErrorCode UART_WRITE_COMPLETE if write is done,
+ * UART_WRITE_IN_PROGRESS if write is in progress, UART_NO_ACTIVE_WRITE
+ * otherwise
+ */
+wHalErrorCode w_hal_uart_check_write_status(uint8_t channel)
+{
+    wHalErrorCode error;
+
+    switch (uart_channel[channel].write_state)
+    {
+        case uart_write_state_t::WRITE_DONE:
+        {
+            uart_channel[channel].write_state = uart_write_state_t::NONE;
+            error = wHalErrorCode::UART_WRITE_COMPLETE;
+            break;
+        }
+        case uart_write_state_t::WRITE_IN_PROGRESS:
+        {
+            error = wHalErrorCode::UART_WRITE_IN_PROGRESS;
+            break;
+        }
+        default:
+        {
+            SYSTEM_ASSERT(uart_channel[channel].write_state ==
+                          uart_write_state_t::NONE);
+            error = wHalErrorCode::UART_NO_ACTIVE_WRITE;
+            break;
+        }
+    }
+
+    return error;
+}
+
+/**
+ * @brief Call back function for UART read completion
+ *
+ * @param req UART request information
+ * @param error E_ABORT, E_COMM_ERR, or E_NO_ERROR
+ */
+static void read_callback_function(mxc_uart_req_t *p_req, int error)
+{
+    uint8_t channel = MXC_UART_GET_IDX(p_req->uart);
+
+    SYSTEM_ASSERT(uart_channel[channel].read_state ==
+                  uart_read_state_t::READ_IN_PROGRESS);
+    uart_channel[channel].read_state = uart_read_state_t::READ_DONE;
+}
+
+/**
+ * @brief Receive data from UART to data buffer
+ *
+ * @param channel UART channel, must be less than max channels
+ * @param p_data data buffer to write
+ * @param length length of data buffer in bytes
+ * @return wHalErrorCode UART_READ_FAILED if failed to issue read, BUSY if
+ * another read is occurring, UART_READ_COMPLETE if read complete, NO_ERROR
+ * otherwise
+ */
+wHalErrorCode
+w_hal_uart_read_data(uint8_t channel, uint8_t *p_data, uint32_t length)
+{
+    if (uart_channel[channel].read_state == uart_read_state_t::READ_IN_PROGRESS)
+    {
+        return wHalErrorCode::BUSY;
+    }
+
+    SYSTEM_ASSERT(uart_channel[channel].read_state == uart_read_state_t::NONE);
+
+    mxc_uart_req_t *p_req            = &uart_channel[channel].req;
+    p_req->uart                      = MXC_UART_GET_UART(channel);
+    p_req->rxData                    = p_data;
+    p_req->txLen                     = 0;
+    p_req->rxLen                     = length;
+    p_req->callback                  = read_callback_function;
+
+    uart_channel[channel].read_state = uart_read_state_t::READ_IN_PROGRESS;
+    uart_channel[channel].read_buffer_length = length;
+
+    int error;
+#ifdef USE_DMA
+    error = MXC_UART_TransactionDMA(p_req);
+#else
+    error = MXC_UART_TransactionAsync(p_req);
+#endif
+
+    if (error)
+    {
+        return wHalErrorCode::UART_READ_FAILED;
+    }
+    else
+    {
+        return wHalErrorCode::UART_READ_IN_PROGRESS;
+    }
+}
+
+/**
+ * @brief Check if current outstanding read is done
+ *
+ * @param channel UART channel, must be less than max channels
+ * @return wHalErrorCode UART_READ_COMPLETE if read is done,
+ * UART_READ_IN_PROGRESS if read in progress, UART_NO_ACTIVE_READ otherwise
+ */
+wHalErrorCode w_hal_uart_check_read_status(uint8_t channel)
+{
+    wHalErrorCode error;
+
+    switch (uart_channel[channel].read_state)
+    {
+        case uart_read_state_t::READ_DONE:
+        {
+            uart_channel[channel].read_state = uart_read_state_t::NONE;
+            error = wHalErrorCode::UART_READ_COMPLETE;
+            break;
+        }
+        case uart_read_state_t::READ_IN_PROGRESS:
+        {
+            error = wHalErrorCode::UART_READ_IN_PROGRESS;
+            break;
+        }
+        default:
+        {
+            error = wHalErrorCode::UART_NO_ACTIVE_READ;
+            break;
+        }
+    }
+
+    return error;
+}
+
+/**
+ * @brief Stop current outstanding read
+ *
+ * @param channel UART channel, must be less than max channels
+ * @return wHalErrorCode UART_READ_COMPLETE if read was already done,
+ * UART_READ_STOPPED if read was stopped, UART_NO_ACTIVE_READ otherwise
+ */
+wHalErrorCode w_hal_uart_stop_read(uint8_t channel)
+{
+    wHalErrorCode error_code;
+
+    switch (uart_channel[channel].read_state)
+    {
+        case uart_read_state_t::READ_DONE:
+        {
+
+            uart_channel[channel].read_state = uart_read_state_t::NONE;
+            error_code = wHalErrorCode::UART_READ_COMPLETE;
+            break;
+        }
+        case uart_read_state_t::READ_IN_PROGRESS:
+        {
+            int error;
+#ifdef USE_ASYNC
+            error = MXC_UART_AbortAsync(MXC_UART_GET_UART(channel));
+#else
+            error = MXC_UART_AbortRXDMA(MXC_UART_GET_UART(channel));
+#endif
+            SYSTEM_ASSERT(error == E_NO_ERROR);
+
+            uart_channel[channel].read_state = uart_read_state_t::NONE;
+            error_code                       = wHalErrorCode::UART_READ_STOPPED;
+            break;
+        }
+        default:
+        {
+            error_code = wHalErrorCode::UART_NO_ACTIVE_READ;
+            break;
+        }
+    }
+
+    return error_code;
+}

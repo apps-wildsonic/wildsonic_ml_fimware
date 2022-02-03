@@ -7,10 +7,15 @@ endif
 TARGET_UC:=$(shell echo $(TARGET) | tr a-z A-Z)
 TARGET_LC:=$(shell echo $(TARGET) | tr A-Z a-z)
 
-PROJ_FOLDERS=../app/ ../lib/queue/ ../lib/task/ ../lib/hal/ ../lib/wavfile/ ../lib/filter/
+APP_FOLDERS=../app/ ../lib/queue/ ../lib/task/ ../lib/hal/ ../lib/wavfile/ ../lib/filter/
 
-PROJ_INCLUDES=$(addsuffix include/, $(addprefix -I, $(PROJ_FOLDERS)))
-PROJ_CXX_FILES=$(wildcard $(addsuffix *.cpp, $(PROJ_FOLDERS)))
+TINY_REGEX_FOLDER=../externals/tiny-regex-c/
+TINY_REGEX_INCLUDE=$(addprefix -I, $(TINY_REGEX_FOLDER))
+TINY_REGEX_FILES=$(wildcard $(addsuffix *.c, $(TINY_REGEX_FOLDER)))
+
+PROJ_INCLUDES=$(addsuffix include/, $(addprefix -I, $(APP_FOLDERS))) $(TINY_REGEX_INCLUDE)
+PROJ_CXX_FILES=$(wildcard $(addsuffix *.cpp, $(APP_FOLDERS))) $(TINY_REGEX_FILES)
+PROJ_FOLDERS=$(APP_FOLDERS) $(TINY_REGEX_FOLDER)
 
 PROJ_OUT_DIR=out
 PROJ_OBJ_DIR=obj

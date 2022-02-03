@@ -3,6 +3,7 @@
 #include "w_hal_rtc.hpp"
 
 #include "board.h"
+#include "dma.h"
 #include "fcr_regs.h"
 #include "gcr_regs.h"
 #include "icc.h"
@@ -16,6 +17,28 @@
 
 extern volatile void const *__FlashStart_; // Defined in linker file
 
+#if __CORE__ == CORE_0
+extern "C" void __attribute__((interrupt("machine"))) DMA0_IRQHandler(void)
+{
+    MXC_DMA_Handler();
+}
+
+extern "C" void __attribute__((interrupt("machine"))) DMA1_IRQHandler(void)
+{
+    MXC_DMA_Handler();
+}
+
+extern "C" void __attribute__((interrupt("machine"))) DMA2_IRQHandler(void)
+{
+    MXC_DMA_Handler();
+}
+
+extern "C" void __attribute__((interrupt("machine"))) DMA3_IRQHandler(void)
+{
+    MXC_DMA_Handler();
+}
+#endif
+
 /**
  * @brief
  * General system-wide initialization
@@ -23,7 +46,7 @@ extern volatile void const *__FlashStart_; // Defined in linker file
  * @param p_time time variable to update
  * @return wHalErrorCode error code if failure, NO_ERROR if successful
  */
-wHalErrorCode               w_hal_system_init(time_t *p_time)
+wHalErrorCode w_hal_system_init(time_t *p_time)
 {
 
 #if defined(BOARD_FTHR_REVA) && (__CORE__ == CORE_0)
@@ -48,7 +71,11 @@ wHalErrorCode               w_hal_system_init(time_t *p_time)
 #endif // __CORE__ == CORE_0
 
 #if __CORE__ == CORE_1
+    // The assigned pins for RISCV debug overlap with UART2 pins
+    // These need to be changed before enabling below line
+#if ENABLE_RISCV_DEBUG
     Debug_Init(); // Function defined for RISC-V only
+#endif
 
     // Before enabling ICC1 as a cache controller,
     // system sram3 should be zero initialized.
@@ -66,6 +93,17 @@ wHalErrorCode               w_hal_system_init(time_t *p_time)
     {
     }
 #endif // __CORE__ == CORE_1
+
+#if __CORE__ == CORE_0
+    NVIC_EnableIRQ(DMA0_IRQn);
+    NVIC_EnableIRQ(DMA1_IRQn);
+    NVIC_EnableIRQ(DMA2_IRQn);
+    NVIC_EnableIRQ(DMA3_IRQn);
+    for (uint32_t channel = 0; channel < MXC_DMA_CHANNELS; channel++)
+    {
+        MXC_DMA_ReleaseChannel(channel);
+    }
+#endif
 
     wHalErrorCode error = w_hal_rtc_init(p_time);
     if (error != wHalErrorCode::NO_ERROR)
@@ -107,4 +145,34 @@ void w_hal_system_assert(const char *expr, const char *file, int line)
 {
     // Call default assert function provided by SDK
     mxc_assert(expr, file, line);
+}
+
+/**
+ * @brief Delay for microseconds of time
+ *
+ * @param us number of microseconds to delay
+ */
+void w_hal_system_delay_us(uint32_t us)
+{
+    MXC_Delay(USEC(us));
+}
+
+/**
+ * @brief Delay for milliseconds of time
+ *
+ * @param ms number of milliseconds to delay
+ */
+void w_hal_system_delay_ms(uint32_t ms)
+{
+    MXC_Delay(MSEC(ms));
+}
+
+/**
+ * @brief Delay for seconds of time
+ *
+ * @param sec number of seconds to delay
+ */
+void w_hal_system_delay(uint32_t sec)
+{
+    MXC_Delay(SEC(sec));
 }

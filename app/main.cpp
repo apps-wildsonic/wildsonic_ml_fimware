@@ -1,9 +1,10 @@
 #include "globals.hpp"
 #include "shared.hpp"
+#include "w_hal_gsm.hpp"
 #include "w_hal_i2s.hpp"
+#include "w_hal_rtc.hpp"
 #include "w_hal_sd_card.hpp"
 #include "w_hal_system.hpp"
-
 #include <stdio.h>
 
 globals_t                      glbl;
@@ -25,12 +26,27 @@ static void                    hal_init()
 #if __CORE__ == AUDIO_CORE
     error_code = w_hal_i2s_init();
     SYSTEM_ASSERT(error_code == wHalErrorCode::NO_ERROR);
-#endif
+#endif // __CORE__ == AUDIO_CORE
+
+#if __CORE__ == COMM_CORE
+    error_code = w_hal_gsm_init();
+    SYSTEM_ASSERT(error_code == wHalErrorCode::NO_ERROR);
+
+    time_t current_time = w_hal_gsm_get_init_time();
+#if __CORE__ == RTC_CORE
+    error_code = w_hal_rtc_set_time(current_time);
+    SYSTEM_ASSERT(error_code == wHalErrorCode::NO_ERROR);
+#else
+    shared_glbl.time = current_time;
+#endif // __CORE__ == RTC_CORE
+
+    w_hal_gsm_print_info();
+#endif // __CORE__ == COMM_CORE
 
 #if __CORE__ == STORAGE_CORE
     error_code = w_hal_sd_card_init();
     SYSTEM_ASSERT(error_code == wHalErrorCode::NO_ERROR);
-#endif
+#endif // __CORE__ == STORAGE_CORE
 }
 
 /**
@@ -51,6 +67,12 @@ static void hal_post_init()
  */
 static void initialize()
 {
+#if __CORE__ == CORE_0
+    // This needs to be done before HAL initialization since RTC needs an
+    // initial time value
+    shared_glbl.time = 0;
+#endif
+
     hal_init();
 
 #if __CORE__ == CORE_0
@@ -61,8 +83,6 @@ static void initialize()
     shared_glbl.queues_info.detect_response_queue.initialize();
     shared_glbl.queues_info.storage_response_queue.initialize();
     shared_glbl.queues_info.comm_response_queue.initialize();
-
-    shared_glbl.time = 0;
 #endif
 
     glbl.task_manager.initialize();
@@ -109,8 +129,9 @@ static void initialize()
 int main()
 {
     // Perform setup
+    printf("\nCore %d Initialization Start\n", __CORE__);
     initialize();
-    printf("Core %d Initialization Complete\n", __CORE__);
+    printf("\nCore %d Initialization Complete\n", __CORE__);
 
     // Function will never return
     glbl.task_manager.run_loop();

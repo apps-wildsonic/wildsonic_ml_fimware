@@ -40,4 +40,25 @@ wHalErrorCode w_hal_system_init(time_t *p_time);
  */
 wHalErrorCode w_hal_system_post_init();
 
+/**
+ * @brief Delay for microseconds of time
+ *
+ * @param us number of microseconds to delay
+ */
+void          w_hal_system_delay_us(uint32_t us);
+
+/**
+ * @brief Delay for milliseconds of time
+ *
+ * @param ms number of milliseconds to delay
+ */
+void          w_hal_system_delay_ms(uint32_t ms);
+
+/**
+ * @brief Delay for seconds of time
+ *
+ * @param sec number of seconds to delay
+ */
+void          w_hal_system_delay(uint32_t sec);
+
 #endif // LIB_HAL_INCLUDE_W_HAL_SYSTEM_HPP

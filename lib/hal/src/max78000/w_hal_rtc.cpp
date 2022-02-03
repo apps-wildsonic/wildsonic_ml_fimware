@@ -14,8 +14,6 @@
 // Converts a time in milliseconds to the equivalent RSSA register value.
 #define MSEC_TO_RSSA(x)        (0 - ((x * 4096) / 1000))
 
-#define RTC_CORE               (CORE_1)
-
 // pointer to time variable to update
 static time_t *p_current_time = nullptr;
 
@@ -60,8 +58,6 @@ wHalErrorCode w_hal_rtc_init(time_t *p_time)
     p_current_time = p_time;
 
 #if __CORE__ == RTC_CORE
-    *p_time = 0;
-
     // stop all interrupts while setting up RTC
     __disable_irq();
 
