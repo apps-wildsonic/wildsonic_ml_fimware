@@ -1,3 +1,5 @@
+#if __CORE__ == COMM_CORE
+
 #include "w_hal_gsm.hpp"
 #include "w_hal_gsm_internal.hpp"
 
@@ -54,3 +56,5 @@ void w_hal_gsm_reset()
     printf("Reset GSM Done!\n");
 #endif
 }
+
+#endif // __CORE__ == COMM_CORE

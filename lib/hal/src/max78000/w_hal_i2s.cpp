@@ -1,3 +1,5 @@
+#if __CORE__ == AUDIO_CORE
+
 #include "w_hal_i2s.hpp"        //I2S header file
 #include "w_hal_error_code.hpp" //Error code header foe HAL
 
@@ -34,7 +36,7 @@ static const uint32_t NUM_DISCARD_SAMPLES    = 10000;
 static const uint32_t NUM_DISCARD_LOWER_BITS = 14;
 
 // Size of receiving buffer and the buffer declaration
-static const uint32_t I2S_RX_BUFFER_SIZE     = 256;
+static const uint32_t I2S_RX_BUFFER_SIZE     = 1;
 static int32_t        i2s_rx_buffer[I2S_RX_BUFFER_SIZE];
 
 // Struct which stores the configuration of I2S
@@ -214,3 +216,5 @@ wHalErrorCode w_hal_i2s_teardown()
         return (wHalErrorCode::I2S_SHUTDOWN_FAILED);
     }
 }
+
+#endif // __CORE__ == AUDIO_CORE

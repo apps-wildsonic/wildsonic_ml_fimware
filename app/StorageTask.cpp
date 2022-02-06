@@ -1,3 +1,5 @@
+#if __CORE__ == STORAGE_CORE
+
 #include "StorageTask.hpp"
 #include "WAVFile.hpp"
 #include "assert.hpp"
@@ -499,3 +501,5 @@ TaskErrorCode StorageTask::run()
 
     return TaskErrorCode::NoError;
 }
+
+#endif // __CORE__ == STORAGE_CORE

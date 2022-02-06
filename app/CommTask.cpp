@@ -1,3 +1,5 @@
+#if __CORE__ == COMM_CORE
+
 #include "CommTask.hpp"
 #include "assert.hpp"
 #include "shared.hpp"
@@ -166,3 +168,5 @@ TaskErrorCode CommTask::run()
 
     return TaskErrorCode::NoError;
 }
+
+#endif // __CORE__ == COMM_CORE

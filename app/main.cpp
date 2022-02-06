@@ -2,10 +2,18 @@
 #include "globals.hpp"
 #include "shared.hpp"
 
+#if __CORE__ == COMM_CORE
 #include "w_hal_gsm.hpp"
+#endif
+#if __CORE__ == AUDIO_CORE
 #include "w_hal_i2s.hpp"
+#endif
+#if __CORE__ == RTC_CORE
 #include "w_hal_rtc.hpp"
+#endif
+#if __CORE__ == STORAGE_CORE
 #include "w_hal_sd_card.hpp"
+#endif
 #include "w_hal_system.hpp"
 
 #include <stdio.h>

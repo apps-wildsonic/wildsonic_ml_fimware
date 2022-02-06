@@ -1,3 +1,5 @@
+#if __CORE__ == STORAGE_CORE
+
 #include "w_hal_sd_card.hpp"
 #include "w_hal_error_code.hpp" //Header file to enum of errors
 
@@ -804,3 +806,5 @@ w_hal_sd_card_last_folder_file(const char *          p_search_folder_name,
 
     return error_code;
 }
+
+#endif // __CORE__ == STORAGE_CORE

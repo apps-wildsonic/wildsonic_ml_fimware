@@ -1,3 +1,5 @@
+#if __CORE__ == AUDIO_CORE
+
 #include "AudioTask.hpp"
 #include "assert.hpp"
 #include "shared.hpp"
@@ -383,3 +385,5 @@ TaskErrorCode AudioTask::run()
 
     return errorCode;
 }
+
+#endif // __CORE__ == AUDIO_CORE

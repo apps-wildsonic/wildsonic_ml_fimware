@@ -2,10 +2,18 @@
 #define _GLOBALS_HPP
 
 #include "AdminTask.hpp"
+#if __CORE__ == AUDIO_CORE
 #include "AudioTask.hpp"
+#endif
+#if __CORE__ == COMM_CORE
 #include "CommTask.hpp"
+#endif
+#if __CORE__ == DETECT_CORE
 #include "DetectTask.hpp"
+#endif
+#if __CORE__ == STORAGE_CORE
 #include "StorageTask.hpp"
+#endif
 #include "TaskManager.hpp"
 
 /**

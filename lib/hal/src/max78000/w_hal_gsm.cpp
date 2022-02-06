@@ -1,3 +1,5 @@
+#if __CORE__ == COMM_CORE
+
 #include "w_hal_gsm.hpp"
 #include "w_hal_error_code.hpp"
 #include "w_hal_gsm_internal.hpp"
@@ -3049,3 +3051,5 @@ void w_hal_gsm_print_info()
 
     printf("\n");
 }
+
+#endif // __CORE__ == COMM_CORE

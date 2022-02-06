@@ -1,3 +1,5 @@
+#if __CORE__ == DETECT_CORE
+
 #include "DetectTask.hpp"
 
 /**
@@ -41,3 +43,5 @@ TaskErrorCode DetectTask::run()
 
     return TaskErrorCode::NoError;
 }
+
+#endif // __CORE__ == DETECT_CORE
