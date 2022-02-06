@@ -1,6 +1,7 @@
 #include "w_hal_uart.hpp"       //UART header file
 #include "w_hal_error_code.hpp" //Error code header foe HAL
-#include "w_hal_system.hpp"
+
+#include "assert.hpp"
 
 #include "mxc.h"
 #include "mxc_device.h"
@@ -293,7 +294,7 @@ wHalErrorCode w_hal_uart_set_stop_bits(uint8_t             channel,
             mxc_stop_bits = mxc_uart_stop_t::MXC_UART_STOP_2;
             break;
         default:
-            SYSTEM_ASSERT(false);
+            SYSTEM_ASSERT_TRUE(false);
             break;
     }
 
@@ -340,7 +341,7 @@ wHalErrorCode w_hal_uart_set_parity_bits(uint8_t          channel,
             break;
         default:
             // Unsupported option
-            SYSTEM_ASSERT(false);
+            SYSTEM_ASSERT_TRUE(false);
             break;
     }
 
@@ -392,8 +393,8 @@ static void write_callback_function(mxc_uart_req_t *req, int error)
 {
     uint8_t channel = MXC_UART_GET_IDX(req->uart);
 
-    SYSTEM_ASSERT(uart_channel[channel].write_state ==
-                  uart_write_state_t::WRITE_IN_PROGRESS);
+    SYSTEM_ASSERT_EQUAL(uart_channel[channel].write_state,
+                        uart_write_state_t::WRITE_IN_PROGRESS);
     uart_channel[channel].write_state = uart_write_state_t::WRITE_DONE;
 }
 
@@ -416,8 +417,8 @@ w_hal_uart_write_data(uint8_t channel, const uint8_t *p_data, uint32_t length)
         return wHalErrorCode::BUSY;
     }
 
-    SYSTEM_ASSERT(uart_channel[channel].write_state ==
-                  uart_write_state_t::NONE);
+    SYSTEM_ASSERT_EQUAL(uart_channel[channel].write_state,
+                        uart_write_state_t::NONE);
 
     static mxc_uart_req_t req;
     req.uart                          = MXC_UART_GET_UART(channel);
@@ -477,8 +478,8 @@ wHalErrorCode w_hal_uart_check_write_status(uint8_t channel)
         }
         default:
         {
-            SYSTEM_ASSERT(uart_channel[channel].write_state ==
-                          uart_write_state_t::NONE);
+            SYSTEM_ASSERT_EQUAL(uart_channel[channel].write_state,
+                                uart_write_state_t::NONE);
             error = wHalErrorCode::UART_NO_ACTIVE_WRITE;
             break;
         }
@@ -497,8 +498,8 @@ static void read_callback_function(mxc_uart_req_t *p_req, int error)
 {
     uint8_t channel = MXC_UART_GET_IDX(p_req->uart);
 
-    SYSTEM_ASSERT(uart_channel[channel].read_state ==
-                  uart_read_state_t::READ_IN_PROGRESS);
+    SYSTEM_ASSERT_EQUAL(uart_channel[channel].read_state,
+                        uart_read_state_t::READ_IN_PROGRESS);
     uart_channel[channel].read_state = uart_read_state_t::READ_DONE;
 }
 
@@ -520,7 +521,8 @@ w_hal_uart_read_data(uint8_t channel, uint8_t *p_data, uint32_t length)
         return wHalErrorCode::BUSY;
     }
 
-    SYSTEM_ASSERT(uart_channel[channel].read_state == uart_read_state_t::NONE);
+    SYSTEM_ASSERT_EQUAL(uart_channel[channel].read_state,
+                        uart_read_state_t::NONE);
 
     mxc_uart_req_t *p_req            = &uart_channel[channel].req;
     p_req->uart                      = MXC_UART_GET_UART(channel);
@@ -611,7 +613,7 @@ wHalErrorCode w_hal_uart_stop_read(uint8_t channel)
 #else
             error = MXC_UART_AbortRXDMA(MXC_UART_GET_UART(channel));
 #endif
-            SYSTEM_ASSERT(error == E_NO_ERROR);
+            SYSTEM_ASSERT_EQUAL(error, E_NO_ERROR);
 
             uart_channel[channel].read_state = uart_read_state_t::NONE;
             error_code                       = wHalErrorCode::UART_READ_STOPPED;

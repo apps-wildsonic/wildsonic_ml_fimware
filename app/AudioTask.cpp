@@ -1,7 +1,8 @@
 #include "AudioTask.hpp"
+#include "assert.hpp"
 #include "shared.hpp"
+
 #include "w_hal_i2s.hpp"
-#include "w_hal_system.hpp"
 
 /**
  * @brief
@@ -75,13 +76,13 @@ void AudioTask::initialize(queues_info_t &queues_info)
  */
 void AudioTask::decrement_active_count(buffer_id_t buffer_id)
 {
-    SYSTEM_ASSERT(m_buffer_active_count[buffer_id] != 0);
+    SYSTEM_ASSERT_NOT_EQUAL(m_buffer_active_count[buffer_id], 0);
     if (--m_buffer_active_count[buffer_id] == 0)
     {
         bool result = m_buffer_pool.free(buffer_id);
-        SYSTEM_ASSERT(result);
+        SYSTEM_ASSERT_TRUE(result);
 
-        SYSTEM_ASSERT(m_num_active_buffers != 0);
+        SYSTEM_ASSERT_NOT_EQUAL(m_num_active_buffers, 0);
         m_num_active_buffers--;
     }
 }
@@ -132,7 +133,7 @@ bool AudioTask::handle_detect_response()
             // Try to send a request to upload audio buffer data
             if (m_comm_request_pool.pop(comm_request_id))
             {
-                SYSTEM_ASSERT(comm_request_id != INVALID_COMM_MSG_ID);
+                SYSTEM_ASSERT_NOT_EQUAL(comm_request_id, INVALID_COMM_MSG_ID);
                 CommRequestMsg &comm_msg = m_p_comm_msgs[comm_request_id];
                 bool            last     = false;
 
@@ -296,7 +297,7 @@ bool AudioTask::process_audio_samples()
                                            m_buffer_tracker.remaining,
                                            samples_read);
 
-            SYSTEM_ASSERT(m_buffer_tracker.remaining >= bytes_read);
+            SYSTEM_ASSERT_GTEQ(m_buffer_tracker.remaining, bytes_read);
 
             m_buffer_tracker.offset += bytes_read;
             m_buffer_tracker.remaining -= bytes_read;
@@ -307,8 +308,9 @@ bool AudioTask::process_audio_samples()
                 // Get a detect message
                 detect_request_id_t detect_request_id = INVALID_DETECT_MSG_ID;
                 bool result = m_detect_request_pool.pop(detect_request_id);
-                SYSTEM_ASSERT(result &&
-                              (detect_request_id != INVALID_DETECT_MSG_ID));
+                SYSTEM_ASSERT_TRUE(result);
+                SYSTEM_ASSERT_NOT_EQUAL(detect_request_id,
+                                        INVALID_DETECT_MSG_ID);
                 DetectRequestMsg &detect_msg =
                     m_p_detect_msgs[detect_request_id];
 
@@ -320,8 +322,9 @@ bool AudioTask::process_audio_samples()
                 storage_request_id_t storage_request_id =
                     INVALID_STORAGE_MSG_ID;
                 result = m_storage_request_pool.pop(storage_request_id);
-                SYSTEM_ASSERT(result &&
-                              (storage_request_id != INVALID_STORAGE_MSG_ID));
+                SYSTEM_ASSERT_TRUE(result);
+                SYSTEM_ASSERT_NOT_EQUAL(storage_request_id,
+                                        INVALID_STORAGE_MSG_ID);
                 StorageRequestMsg &storage_msg =
                     m_p_storage_msgs[storage_request_id];
 
@@ -332,8 +335,9 @@ bool AudioTask::process_audio_samples()
                 // Expecting a response for each message
                 // Buffer cannot be released back to pool until
                 // responses have come back
-                SYSTEM_ASSERT(
-                    m_buffer_active_count[m_buffer_tracker.buffer_id] == 0);
+                SYSTEM_ASSERT_EQUAL(
+                    m_buffer_active_count[m_buffer_tracker.buffer_id],
+                    0);
                 m_buffer_active_count[m_buffer_tracker.buffer_id] =
                     NUM_EXPECTED_RESPONSES;
                 ++m_num_active_buffers;

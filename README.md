@@ -4,7 +4,7 @@ Firmware is designed to support different platforms (e.g. Simulation, Teensy, an
 
 ## 0: Board Setup
 
-To use both the MAX78000 FTHR Board with the Mikroe LARA-R202 Board, the following connections are needed in addition to external power for both modules.
+To use both the MAX78000 FTHR Board with the Mikroe Board, the following connections are needed in addition to external power for both modules.
 
 | MAXIM PIN   | INTERFACE   | MIKROE PIN |
 | ----------- | ----------  | ----------- |
@@ -16,7 +16,7 @@ To use both the MAX78000 FTHR Board with the Mikroe LARA-R202 Board, the followi
 | GND (J8 4)  | GND <-> GND | GND (8) |
 | P1_6 (J4 4) | RST -> RST  | PWK (2) |
 
-Note : The VCC needs to be connected between MAXIM and MIKROE since the voltage level translator on the MIKROE board needs a reference 3V3 voltage to translate the board inputs to 1V8 for UBLOX IC and the UBOX IC outputs to 3V3 for board output.
+Note : The VCC needs to be connected between MAXIM and MIKROE since the voltage level translator on the MIKROE board needs a reference 3V3 voltage to translate the board inputs to 1V8 for UBLOX IC and the UBLOX IC outputs to 3V3 for board output.
 
 ## 1. Environment Setup
 

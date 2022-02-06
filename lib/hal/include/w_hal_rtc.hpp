@@ -40,7 +40,7 @@ time_t        w_hal_rtc_get_time();
  * @param __time_pointer time structure
  * @return time_t second timer value
  */
-inline time_t w_hal_system_timegm(tm *__time_pointer)
+inline time_t w_hal_rtc_timegm(tm *__time_pointer)
 {
     tm     stage_tm;
     time_t t = mktime(__time_pointer);

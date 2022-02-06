@@ -5,6 +5,8 @@
 #include "w_hal_system.hpp"
 #include "w_hal_uart.hpp"
 
+#include "assert.hpp"
+
 #include "re.h"
 
 #include <algorithm>
@@ -833,7 +835,8 @@ static bool is_http_response(char *p_response_buffer, uint32_t response_length)
     bool matched = (match_index != RE_NO_MATCH_INDEX);
     if (matched)
     {
-        SYSTEM_ASSERT(request_tracker.closing_handle != INVALID_GSM_HANDLE);
+        SYSTEM_ASSERT_NOT_EQUAL(request_tracker.closing_handle,
+                                INVALID_GSM_HANDLE);
 
         // Clear closing handle from active handles
         for (uint32_t index = 0; index < MAX_GSM_HANDLES; index++)
@@ -846,7 +849,8 @@ static bool is_http_response(char *p_response_buffer, uint32_t response_length)
         }
 
         // Clear closing handle and mark it for delete
-        SYSTEM_ASSERT(request_tracker.deleting_handle == INVALID_GSM_HANDLE);
+        SYSTEM_ASSERT_EQUAL(request_tracker.deleting_handle,
+                            INVALID_GSM_HANDLE);
         request_tracker.deleting_handle = request_tracker.closing_handle;
         request_tracker.closing_handle  = INVALID_GSM_HANDLE;
     }
@@ -987,7 +991,7 @@ static wHalErrorCode handle_uart_frame_setup_response(char *   p_command_buffer,
         error = w_hal_uart_set_parity_bits(GSM_UART_CHANNEL,
                                            whal_uart_parity::EVEN_1);
 
-        SYSTEM_ASSERT(error == wHalErrorCode::NO_ERROR); // wait for S4
+        SYSTEM_ASSERT_EQUAL(error, wHalErrorCode::NO_ERROR); // wait for S4
     }
 
     return error;
@@ -1027,7 +1031,7 @@ static wHalErrorCode handle_uart_baud_setup_response(char *   p_command_buffer,
         // Now adjust the baud rate on DTE side
         error = w_hal_uart_set_baud_rate(GSM_UART_CHANNEL, BAUD_RATE);
 
-        SYSTEM_ASSERT(error == wHalErrorCode::NO_ERROR);
+        SYSTEM_ASSERT_EQUAL(error, wHalErrorCode::NO_ERROR);
     }
 
     return error;
@@ -1392,10 +1396,10 @@ static wHalErrorCode handle_creg_response(char *   p_command_buffer,
                 }
 
                 // Get location area code
-                SYSTEM_ASSERT(static_cast<uint32_t>(match_length) >
-                              quotes_comma_length);
-                SYSTEM_ASSERT(
-                    static_cast<uint32_t>(match_length - quotes_comma_length) <=
+                SYSTEM_ASSERT_GT(static_cast<uint32_t>(match_length),
+                                 quotes_comma_length);
+                SYSTEM_ASSERT_LTEQ(
+                    static_cast<uint32_t>(match_length - quotes_comma_length),
                     LAC_LENGTH);
 
                 // copy everything except beginning quote,
@@ -1418,10 +1422,10 @@ static wHalErrorCode handle_creg_response(char *   p_command_buffer,
                 }
 
                 // Get cell ID
-                SYSTEM_ASSERT(static_cast<uint32_t>(match_length) >
-                              quotes_comma_length);
-                SYSTEM_ASSERT(
-                    static_cast<uint32_t>(match_length - quotes_comma_length) <=
+                SYSTEM_ASSERT_GT(static_cast<uint32_t>(match_length),
+                                 quotes_comma_length);
+                SYSTEM_ASSERT_LTEQ(
+                    static_cast<uint32_t>(match_length - quotes_comma_length),
                     CI_LENGTH);
                 // copy everything except beginning quote,
                 // end quote, and tail comma
@@ -1859,7 +1863,7 @@ static wHalErrorCode handle_real_time_clock_response(char *   p_command_buffer,
                 time.tm_min = clk_field[4] - (15 * (time_shift % 4));
                 time.tm_sec = clk_field[5];
 
-                ublox_info.init_time_value = w_hal_system_timegm(&time);
+                ublox_info.init_time_value = w_hal_rtc_timegm(&time);
 
                 // Wait for OK response
                 error                      = wHalErrorCode::BUSY;
@@ -1989,7 +1993,7 @@ static wHalErrorCode check_for_response(ublox_response_func_t response_handler)
         case wHalErrorCode::UART_NO_ACTIVE_WRITE:
             break;
         default:
-            SYSTEM_ASSERT(false);
+            SYSTEM_ASSERT_TRUE(false);
     }
 
     status_error = w_hal_uart_check_read_status(GSM_UART_CHANNEL);
@@ -2006,8 +2010,8 @@ static wHalErrorCode check_for_response(ublox_response_func_t response_handler)
                                  BUFF_SIZE);
 
         // This would be an unhandled exception
-        SYSTEM_ASSERT((error != wHalErrorCode::UART_READ_FAILED) &&
-                      (error != wHalErrorCode::BUSY));
+        SYSTEM_ASSERT_NOT_EQUAL(error, wHalErrorCode::UART_READ_FAILED);
+        SYSTEM_ASSERT_NOT_EQUAL(error, wHalErrorCode::BUSY);
 
         if (error != wHalErrorCode::UART_READ_COMPLETE)
         {
@@ -2018,11 +2022,15 @@ static wHalErrorCode check_for_response(ublox_response_func_t response_handler)
         // length
         error = w_hal_uart_check_read_status(GSM_UART_CHANNEL);
 
-        SYSTEM_ASSERT(error == wHalErrorCode::UART_READ_COMPLETE);
+        SYSTEM_ASSERT_EQUAL(error, wHalErrorCode::UART_READ_COMPLETE);
     }
 
-    SYSTEM_ASSERT(status_error == wHalErrorCode::UART_READ_IN_PROGRESS ||
-                  status_error == wHalErrorCode::UART_READ_COMPLETE);
+    const wHalErrorCode valid_status_errors[] = {
+        wHalErrorCode::UART_READ_IN_PROGRESS,
+        wHalErrorCode::UART_READ_COMPLETE};
+    SYSTEM_ASSERT_IN_SET(status_error,
+                         valid_status_errors,
+                         sizeof(valid_status_errors) / sizeof(wHalErrorCode));
     response_error = wHalErrorCode::BUSY;
 
     // Search for the end
@@ -2094,7 +2102,7 @@ static wHalErrorCode check_for_response(ublox_response_func_t response_handler)
         {
             // Try to stop read
             wHalErrorCode stop_status = w_hal_uart_stop_read(GSM_UART_CHANNEL);
-            SYSTEM_ASSERT(stop_status == wHalErrorCode::UART_READ_STOPPED);
+            SYSTEM_ASSERT_EQUAL(stop_status, wHalErrorCode::UART_READ_STOPPED);
 
             // If more characters came in after stopping the read,
             // then resume the read to get the remaining response
@@ -2129,14 +2137,14 @@ static wHalErrorCode check_for_response(ublox_response_func_t response_handler)
     {
         // This is unsupported and unexpected that such a large response
         // is received
-        SYSTEM_ASSERT(false);
+        SYSTEM_ASSERT_TRUE(false);
     }
 
     // If response has been received and processed, reset tracker
     if (command_tracker.received_response && found_null_terminator &&
         (index == command_tracker.response_processed_index))
     {
-        SYSTEM_ASSERT(index == command_tracker.response_scan_index);
+        SYSTEM_ASSERT_EQUAL(index, command_tracker.response_scan_index);
 
         // Use response code from the line that gave actual
         // response information
@@ -2195,15 +2203,15 @@ wHalErrorCode send_command(char *            p_command_buffer,
 
     // Set up prefix
     uint32_t prefix_length = sizeof(COMMAND_PREFIX) - 1;
-    SYSTEM_ASSERT(prefix_length < buffer_size - total_size);
+    SYSTEM_ASSERT_LT(prefix_length, buffer_size - total_size);
     memcpy(p_command_buffer, COMMAND_PREFIX, prefix_length);
     total_size += prefix_length;
 
-    SYSTEM_ASSERT(length < buffer_size - total_size);
+    SYSTEM_ASSERT_LT(length, buffer_size - total_size);
     strncpy(&p_command_buffer[total_size], p_command, length);
     total_size += length;
 
-    SYSTEM_ASSERT(buffer_size - total_size > 1);
+    SYSTEM_ASSERT_GT(buffer_size - total_size, 1);
     switch (type)
     {
         case at_command_type_t::ACTION:
@@ -2224,7 +2232,7 @@ wHalErrorCode send_command(char *            p_command_buffer,
                                                buffer_size - total_size,
                                                p_set_value_format,
                                                set_value_args...);
-            SYSTEM_ASSERT(set_str_length < buffer_size - total_size);
+            SYSTEM_ASSERT_LT(set_str_length, buffer_size - total_size);
             total_size += set_str_length;
             break;
         }
@@ -2237,7 +2245,7 @@ wHalErrorCode send_command(char *            p_command_buffer,
         case at_command_type_t::TEST:
         {
             uint32_t test_str_length = sizeof(TEST_CHARACTERS) - 1;
-            SYSTEM_ASSERT(test_str_length < buffer_size - total_size);
+            SYSTEM_ASSERT_LT(test_str_length, buffer_size - total_size);
             memcpy(&p_command_buffer[total_size],
                    TEST_CHARACTERS,
                    test_str_length);
@@ -2246,13 +2254,13 @@ wHalErrorCode send_command(char *            p_command_buffer,
         }
         default:
         {
-            SYSTEM_ASSERT(false);
+            SYSTEM_ASSERT_TRUE(false);
             break;
         }
     }
 
     // Add carriage return to complete command
-    SYSTEM_ASSERT(buffer_size - total_size > 1);
+    SYSTEM_ASSERT_GT(buffer_size - total_size, 1);
     p_command_buffer[total_size] = S3_CHARACTER;
     total_size++;
 
@@ -2492,8 +2500,8 @@ static wHalErrorCode write_to_ublox_file(char *   p_command_buffer,
                                          uint32_t buffer_size,
                                          const ublox_command_info_st *p_info)
 {
-    SYSTEM_ASSERT(request_tracker.upload_handle != INVALID_GSM_HANDLE);
-    SYSTEM_ASSERT(request_tracker.upload_size > 0);
+    SYSTEM_ASSERT_NOT_EQUAL(request_tracker.upload_handle, INVALID_GSM_HANDLE);
+    SYSTEM_ASSERT_GT(request_tracker.upload_size, 0);
 
     return send_command(p_command_buffer,
                         buffer_size,
@@ -2539,7 +2547,7 @@ static wHalErrorCode send_post_command(char *   p_command_buffer,
                                        uint32_t buffer_size,
                                        const ublox_command_info_st *p_info)
 {
-    SYSTEM_ASSERT(request_tracker.closing_handle != INVALID_GSM_HANDLE);
+    SYSTEM_ASSERT_NOT_EQUAL(request_tracker.closing_handle, INVALID_GSM_HANDLE);
 
     return send_command(p_command_buffer,
                         buffer_size,
@@ -2565,7 +2573,8 @@ send_delete_file_command(char *                       p_command_buffer,
                          uint32_t                     buffer_size,
                          const ublox_command_info_st *p_info)
 {
-    SYSTEM_ASSERT(request_tracker.deleting_handle != INVALID_GSM_HANDLE);
+    SYSTEM_ASSERT_NOT_EQUAL(request_tracker.deleting_handle,
+                            INVALID_GSM_HANDLE);
 
     return send_command(p_command_buffer,
                         buffer_size,
@@ -2606,8 +2615,8 @@ static void send_sequence(const ublox_command_info_st *p_sequence,
                     BUFF_SIZE);
 
                 // This would be an unhandled exception
-                SYSTEM_ASSERT((error != wHalErrorCode::UART_READ_FAILED) &&
-                              (error != wHalErrorCode::BUSY));
+                SYSTEM_ASSERT_NOT_EQUAL(error, wHalErrorCode::UART_READ_FAILED);
+                SYSTEM_ASSERT_NOT_EQUAL(error, wHalErrorCode::BUSY);
 
                 command_tracker.command_state = command_state_t::SEND_COMMAND;
                 // FALL-THROUGH
@@ -2619,8 +2628,13 @@ static void send_sequence(const ublox_command_info_st *p_sequence,
                                                         sizeof(command_buffer),
                                                         &p_sequence[index]);
 
-                SYSTEM_ASSERT((error == wHalErrorCode::UART_WRITE_COMPLETE) ||
-                              (error == wHalErrorCode::UART_WRITE_IN_PROGRESS));
+                const wHalErrorCode valid_errors[] = {
+                    wHalErrorCode::UART_WRITE_COMPLETE,
+                    wHalErrorCode::UART_WRITE_IN_PROGRESS};
+                SYSTEM_ASSERT_IN_SET(error,
+                                     valid_errors,
+                                     sizeof(valid_errors) /
+                                         sizeof(wHalErrorCode));
 
                 memcpy(command_tracker.response_terminator,
                        p_sequence[index].response_terminator,
@@ -2643,13 +2657,13 @@ static void send_sequence(const ublox_command_info_st *p_sequence,
                 else
                 {
                     command_tracker.command_state = command_state_t::NOT_ACTIVE;
-                    SYSTEM_ASSERT(error == wHalErrorCode::NO_ERROR);
+                    SYSTEM_ASSERT_EQUAL(error, wHalErrorCode::NO_ERROR);
                 }
                 break;
             }
             default:
             {
-                SYSTEM_ASSERT(false);
+                SYSTEM_ASSERT_TRUE(false);
                 break;
             }
         }
@@ -2678,7 +2692,8 @@ static void send_sequence(const ublox_command_info_st *p_sequence,
 void w_hal_gsm_setup_sequence(const ublox_command_info_st *p_sequence,
                               uint32_t                     num_commands)
 {
-    SYSTEM_ASSERT(command_sequence_tracker.p_sequence == nullptr);
+    SYSTEM_ASSERT_EQUAL(command_sequence_tracker.p_sequence,
+                        static_cast<const ublox_command_info_st *>(nullptr));
 
     command_sequence_tracker.p_sequence    = p_sequence;
     command_sequence_tracker.count         = num_commands;
@@ -2720,22 +2735,22 @@ wHalErrorCode w_hal_gsm_init()
 
     // Setup for the  channel
     error = w_hal_uart_init(GSM_UART_CHANNEL, INITIAL_BAUD_RATE);
-    SYSTEM_ASSERT(error == wHalErrorCode::NO_ERROR);
+    SYSTEM_ASSERT_EQUAL(error, wHalErrorCode::NO_ERROR);
     error = w_hal_uart_set_data_bits(GSM_UART_CHANNEL, 8);
-    SYSTEM_ASSERT(error == wHalErrorCode::NO_ERROR);
+    SYSTEM_ASSERT_EQUAL(error, wHalErrorCode::NO_ERROR);
     error = w_hal_uart_set_stop_bits(GSM_UART_CHANNEL,
                                      whal_uart_stop_bits::ONE_BIT);
-    SYSTEM_ASSERT(error == wHalErrorCode::NO_ERROR);
+    SYSTEM_ASSERT_EQUAL(error, wHalErrorCode::NO_ERROR);
     error =
         w_hal_uart_set_parity_bits(GSM_UART_CHANNEL, whal_uart_parity::NONE);
-    SYSTEM_ASSERT(error == wHalErrorCode::NO_ERROR);
+    SYSTEM_ASSERT_EQUAL(error, wHalErrorCode::NO_ERROR);
     error = w_hal_uart_set_flow_control(GSM_UART_CHANNEL, true);
-    SYSTEM_ASSERT(error == wHalErrorCode::NO_ERROR);
+    SYSTEM_ASSERT_EQUAL(error, wHalErrorCode::NO_ERROR);
     error = w_hal_uart_set_voltage(GSM_UART_CHANNEL,
                                    whal_voltage_select::VOLTAGE_3V3);
-    SYSTEM_ASSERT(error == wHalErrorCode::NO_ERROR);
+    SYSTEM_ASSERT_EQUAL(error, wHalErrorCode::NO_ERROR);
     error = w_hal_uart_flush(GSM_UART_CHANNEL);
-    SYSTEM_ASSERT(error == wHalErrorCode::NO_ERROR);
+    SYSTEM_ASSERT_EQUAL(error, wHalErrorCode::NO_ERROR);
 
     // Setup sequence tracker
     w_hal_gsm_setup_sequence(init_sequence,
@@ -2840,7 +2855,7 @@ wHalErrorCode w_hal_gsm_open_post_request(wGsmTransferHandle &handle)
     }
 
     handle = w_hal_rtc_get_time();
-    SYSTEM_ASSERT(handle != INVALID_GSM_HANDLE);
+    SYSTEM_ASSERT_NOT_EQUAL(handle, INVALID_GSM_HANDLE);
 
     request_tracker.current_handle[index] = handle;
 

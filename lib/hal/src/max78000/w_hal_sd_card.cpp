@@ -1,6 +1,7 @@
 #include "w_hal_sd_card.hpp"
 #include "w_hal_error_code.hpp" //Header file to enum of errors
-#include "w_hal_system.hpp"
+
+#include "assert.hpp"
 
 #include "board.h"
 #include "ff.h" //Header file for file handling
@@ -785,7 +786,7 @@ w_hal_sd_card_last_folder_file(const char *          p_search_folder_name,
             if ((find_folder && is_folder) || (!find_folder && !is_folder))
             {
                 // Account for nullptr when checking length
-                SYSTEM_ASSERT(fname_length < found_name_length);
+                SYSTEM_ASSERT_LT(fname_length, found_name_length);
 
                 // save found information
                 strcpy(p_found_name, file_info_object.fname);

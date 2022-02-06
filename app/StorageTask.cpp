@@ -1,9 +1,10 @@
 #include "StorageTask.hpp"
 #include "WAVFile.hpp"
+#include "assert.hpp"
 #include "shared.hpp"
+
 #include "w_hal_rtc.hpp"
 #include "w_hal_sd_card.hpp"
-#include "w_hal_system.hpp"
 
 #include <algorithm>
 #include <chrono>
@@ -139,7 +140,7 @@ void StorageTask::setup_current_time()
     }
     else
     {
-        SYSTEM_ASSERT(error_code == wHalErrorCode::NO_ERROR);
+        SYSTEM_ASSERT_EQUAL(error_code, wHalErrorCode::NO_ERROR);
 
         memset(&last_tm, 0, sizeof(last_tm));
 
@@ -164,11 +165,11 @@ void StorageTask::setup_current_time()
                                      &last_tm.tm_mday,
                                      &last_tm.tm_hour);
 
-            SYSTEM_ASSERT(num_matches == 5);
+            SYSTEM_ASSERT_EQUAL(num_matches, 5);
         }
         else
         {
-            SYSTEM_ASSERT(error_code == wHalErrorCode::NO_ERROR);
+            SYSTEM_ASSERT_EQUAL(error_code, wHalErrorCode::NO_ERROR);
 
             printf("Last file detected in folder: %s\n", m_file_name);
 
@@ -182,13 +183,13 @@ void StorageTask::setup_current_time()
                                      &last_tm.tm_min,
                                      &last_tm.tm_sec);
 
-            SYSTEM_ASSERT(num_matches == 7);
+            SYSTEM_ASSERT_EQUAL(num_matches, 7);
         }
 
         last_tm.tm_year -= static_cast<int>(TIME_BASE_YEAR);
         last_tm.tm_mon -= static_cast<int>(TIME_BASE_MONTH);
 
-        m_current_time = w_hal_system_timegm(&last_tm);
+        m_current_time = w_hal_rtc_timegm(&last_tm);
         m_current_hour = last_tm.tm_hour;
 
         // First file of folder should match the start time of the folder
@@ -275,12 +276,13 @@ void StorageTask::check_file_tracker()
                 tm_struct.tm_mday,
                 tm_struct.tm_hour);
 
-            SYSTEM_ASSERT((retval > 0) && (static_cast<uint32_t>(retval) <
-                                           FOLDER_NAME_MAX_LENGTH));
+            SYSTEM_ASSERT_GT(retval, 0);
+            SYSTEM_ASSERT_LT(static_cast<uint32_t>(retval),
+                             FOLDER_NAME_MAX_LENGTH);
 
             error = w_hal_sd_card_create_folder(m_folder_name,
                                                 FOLDER_NAME_MAX_LENGTH);
-            SYSTEM_ASSERT(error == wHalErrorCode::NO_ERROR);
+            SYSTEM_ASSERT_EQUAL(error, wHalErrorCode::NO_ERROR);
 
             m_current_hour = tm_struct.tm_hour;
         }
@@ -298,8 +300,8 @@ void StorageTask::check_file_tracker()
                      tm_struct.tm_min,
                      tm_struct.tm_sec);
 
-        SYSTEM_ASSERT((retval > 0) &&
-                      (static_cast<uint32_t>(retval) < FOLDER_NAME_MAX_LENGTH));
+        SYSTEM_ASSERT_GT(retval, 0);
+        SYSTEM_ASSERT_LT(static_cast<uint32_t>(retval), FOLDER_NAME_MAX_LENGTH);
 
         error = w_hal_sd_card_create_file(m_folder_name,
                                           FOLDER_NAME_MAX_LENGTH,
@@ -307,14 +309,15 @@ void StorageTask::check_file_tracker()
                                           FILE_NAME_MAX_LENGTH,
                                           m_file_tracker.file_handle);
 
-        SYSTEM_ASSERT(error == wHalErrorCode::NO_ERROR);
-        SYSTEM_ASSERT(m_file_tracker.file_handle != nullptr);
+        SYSTEM_ASSERT_EQUAL(error, wHalErrorCode::NO_ERROR);
+        SYSTEM_ASSERT_NOT_EQUAL(m_file_tracker.file_handle,
+                                static_cast<wFileHandle>(nullptr));
 
         // Write WAV file header
         error = w_hal_sd_card_write_to_file(&m_wav_header,
                                             sizeof(m_wav_header),
                                             m_file_tracker.file_handle);
-        SYSTEM_ASSERT(error == wHalErrorCode::NO_ERROR);
+        SYSTEM_ASSERT_EQUAL(error, wHalErrorCode::NO_ERROR);
 
         m_file_tracker.bytes_written_in_write_chunk = sizeof(m_wav_header);
         m_file_tracker.bytes_written_in_file        = sizeof(m_wav_header);
@@ -334,8 +337,8 @@ void StorageTask::check_send_request_response()
     {
         m_request_tracker.current_offset_in_buffer -= BUFFER_SIZE;
 
-        SYSTEM_ASSERT(m_request_tracker.current_request_id !=
-                      INVALID_STORAGE_MSG_ID);
+        SYSTEM_ASSERT_NOT_EQUAL(m_request_tracker.current_request_id,
+                                INVALID_STORAGE_MSG_ID);
 
         StorageRequestMsg *p_storage_request =
             &m_p_storage_msgs[m_request_tracker.current_request_id];
@@ -365,8 +368,8 @@ TaskErrorCode StorageTask::run()
     // If there is no request outstanding, try to fetch one
     if (m_request_tracker.current_request_id == INVALID_STORAGE_MSG_ID)
     {
-        SYSTEM_ASSERT(m_request_tracker.next_request_id ==
-                      INVALID_STORAGE_MSG_ID);
+        SYSTEM_ASSERT_EQUAL(m_request_tracker.next_request_id,
+                            INVALID_STORAGE_MSG_ID);
         m_p_storage_request_queue->pop(m_request_tracker.current_request_id);
         m_request_tracker.current_offset_in_buffer  = 0;
         m_request_tracker.check_next_buffer_for_seq = false;
@@ -450,13 +453,13 @@ TaskErrorCode StorageTask::run()
                 error = w_hal_sd_card_write_to_file(p_buffer,
                                                     bytes_to_write,
                                                     m_file_tracker.file_handle);
-                SYSTEM_ASSERT(error == wHalErrorCode::NO_ERROR);
+                SYSTEM_ASSERT_EQUAL(error, wHalErrorCode::NO_ERROR);
 
                 // Update ALL pointers for file, buffer, and write chunk
                 // tracking
                 m_file_tracker.bytes_written_in_write_chunk += bytes_to_write;
-                SYSTEM_ASSERT(m_file_tracker.bytes_written_in_write_chunk <=
-                              WRITE_CHUNK_SIZE);
+                SYSTEM_ASSERT_LTEQ(m_file_tracker.bytes_written_in_write_chunk,
+                                   WRITE_CHUNK_SIZE);
                 if (m_file_tracker.bytes_written_in_write_chunk ==
                     WRITE_CHUNK_SIZE)
                 {
@@ -464,13 +467,13 @@ TaskErrorCode StorageTask::run()
                 }
 
                 m_file_tracker.bytes_written_in_file += bytes_to_write;
-                SYSTEM_ASSERT(m_file_tracker.bytes_written_in_file <=
-                              TOTAL_WAV_FILE_SIZE);
+                SYSTEM_ASSERT_LTEQ(m_file_tracker.bytes_written_in_file,
+                                   TOTAL_WAV_FILE_SIZE);
                 if (m_file_tracker.bytes_written_in_file == TOTAL_WAV_FILE_SIZE)
                 {
                     error =
                         w_hal_sd_card_close_file(m_file_tracker.file_handle);
-                    SYSTEM_ASSERT(error == wHalErrorCode::NO_ERROR);
+                    SYSTEM_ASSERT_EQUAL(error, wHalErrorCode::NO_ERROR);
 
                     m_file_tracker.file_handle = nullptr;
                 }
@@ -479,12 +482,12 @@ TaskErrorCode StorageTask::run()
 
                 // Send response up to two times, once for current and next
                 // request
-                SYSTEM_ASSERT(m_request_tracker.current_offset_in_buffer <=
-                              buffer_size);
+                SYSTEM_ASSERT_LTEQ(m_request_tracker.current_offset_in_buffer,
+                                   buffer_size);
                 check_send_request_response();
 
-                SYSTEM_ASSERT(m_request_tracker.current_offset_in_buffer <=
-                              BUFFER_SIZE);
+                SYSTEM_ASSERT_LTEQ(m_request_tracker.current_offset_in_buffer,
+                                   BUFFER_SIZE);
                 check_send_request_response();
             }
         }

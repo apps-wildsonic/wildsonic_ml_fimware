@@ -1,9 +1,11 @@
 #include "w_hal_sd_card.hpp"
-#include "SdFs.h" //SD card library
-#include "string.h"
 #include "w_hal_error_code.hpp"
+
+#include "SdFs.h" //SD card library
+
 #include <cstdio>
 #include <stdint.h>
+#include <string.h>
 
 static wHalErrorCode w_hal_sd_open_file(const char * p_folder_name,
                                         uint32_t     folder_name_length,
@@ -759,7 +761,7 @@ w_hal_sd_card_last_folder_file(const char *          p_search_folder_name,
             if ((find_folder && is_folder) || (!find_folder && !is_folder))
             {
                 // Account for nullptr when checking length
-                SYSTEM_ASSERT(fname_length < found_name_length);
+                SYSTEM_ASSERT_LT(fname_length, found_name_length);
 
                 // save found information
                 strcpy(p_found_name, fname);

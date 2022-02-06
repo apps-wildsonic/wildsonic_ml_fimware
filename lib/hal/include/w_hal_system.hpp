@@ -8,21 +8,6 @@
 #define SHARED        __attribute__((section(".mailbox")))
 #define SHARED_BUFFER __attribute__((section(".shared")))
 
-#define SYSTEM_ASSERT(expr)                                                    \
-    if (!(expr))                                                               \
-    {                                                                          \
-        w_hal_system_assert(#expr, __FILE__, __LINE__);                        \
-    };
-
-/**
- * @brief Fatal system error function
- *
- * @param expr test condition expressed as string
- * @param file file in which assert occurred
- * @param line line number in which assert occurred
- */
-void          w_hal_system_assert(const char *expr, const char *file, int line);
-
 /**
  * @brief
  * General system-wide initialization

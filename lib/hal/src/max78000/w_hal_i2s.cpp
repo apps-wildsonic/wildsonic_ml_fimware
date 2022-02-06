@@ -1,8 +1,8 @@
 #include "w_hal_i2s.hpp"        //I2S header file
 #include "w_hal_error_code.hpp" //Error code header foe HAL
-#include "w_hal_system.hpp"
 
 #include "HPF.hpp"
+#include "assert.hpp"
 
 #include "board.h"    //To get the board configurations
 #include "i2s.h"      //I2S header for MAX78000
@@ -161,7 +161,7 @@ uint32_t w_hal_i2s_get_audio_sample(void *    p_buffer,
                 }
                 default:
                 {
-                    SYSTEM_ASSERT(false);
+                    SYSTEM_ASSERT_TRUE(false);
                     break;
                 }
             }

@@ -135,19 +135,6 @@ wHalErrorCode w_hal_system_post_init()
 }
 
 /**
- * @brief Fatal system error function
- *
- * @param expr test condition expressed as string
- * @param file file in which assert occurred
- * @param line line number in which assert occurred
- */
-void w_hal_system_assert(const char *expr, const char *file, int line)
-{
-    // Call default assert function provided by SDK
-    mxc_assert(expr, file, line);
-}
-
-/**
  * @brief Delay for microseconds of time
  *
  * @param us number of microseconds to delay

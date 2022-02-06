@@ -1,10 +1,13 @@
+#include "assert.hpp"
 #include "globals.hpp"
 #include "shared.hpp"
+
 #include "w_hal_gsm.hpp"
 #include "w_hal_i2s.hpp"
 #include "w_hal_rtc.hpp"
 #include "w_hal_sd_card.hpp"
 #include "w_hal_system.hpp"
+
 #include <stdio.h>
 
 globals_t                      glbl;
@@ -21,21 +24,21 @@ static void                    hal_init()
     wHalErrorCode error_code;
 
     error_code = w_hal_system_init(&shared_glbl.time);
-    SYSTEM_ASSERT(error_code == wHalErrorCode::NO_ERROR);
+    SYSTEM_ASSERT_EQUAL(error_code, wHalErrorCode::NO_ERROR);
 
 #if __CORE__ == AUDIO_CORE
     error_code = w_hal_i2s_init();
-    SYSTEM_ASSERT(error_code == wHalErrorCode::NO_ERROR);
+    SYSTEM_ASSERT_EQUAL(error_code, wHalErrorCode::NO_ERROR);
 #endif // __CORE__ == AUDIO_CORE
 
 #if __CORE__ == COMM_CORE
     error_code = w_hal_gsm_init();
-    SYSTEM_ASSERT(error_code == wHalErrorCode::NO_ERROR);
+    SYSTEM_ASSERT_EQUAL(error_code, wHalErrorCode::NO_ERROR);
 
     time_t current_time = w_hal_gsm_get_init_time();
 #if __CORE__ == RTC_CORE
     error_code = w_hal_rtc_set_time(current_time);
-    SYSTEM_ASSERT(error_code == wHalErrorCode::NO_ERROR);
+    SYSTEM_ASSERT_EQUAL(error_code, wHalErrorCode::NO_ERROR);
 #else
     shared_glbl.time = current_time;
 #endif // __CORE__ == RTC_CORE
@@ -45,7 +48,7 @@ static void                    hal_init()
 
 #if __CORE__ == STORAGE_CORE
     error_code = w_hal_sd_card_init();
-    SYSTEM_ASSERT(error_code == wHalErrorCode::NO_ERROR);
+    SYSTEM_ASSERT_EQUAL(error_code, wHalErrorCode::NO_ERROR);
 #endif // __CORE__ == STORAGE_CORE
 }
 
@@ -58,7 +61,7 @@ static void hal_post_init()
     wHalErrorCode error_code;
 
     error_code = w_hal_system_post_init();
-    SYSTEM_ASSERT(error_code == wHalErrorCode::NO_ERROR);
+    SYSTEM_ASSERT_EQUAL(error_code, wHalErrorCode::NO_ERROR);
 }
 
 /**

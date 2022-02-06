@@ -3,6 +3,8 @@
 
 #include "Messages.hpp"
 
+#include <time.h>
+
 /**
  * @brief
  * Structure containing all global variables

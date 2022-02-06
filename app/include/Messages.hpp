@@ -5,18 +5,18 @@
 #include "FifoQueue.hpp"
 #include <stdint.h>
 
-constexpr uint32_t NUM_DETECT_REQUEST_MSGS  = NUM_BUFFERS;
-constexpr uint32_t INVALID_DETECT_MSG_ID    = NUM_DETECT_REQUEST_MSGS;
+using detect_request_id_t                              = uint8_t;
+using storage_request_id_t                             = uint8_t;
+using comm_request_id_t                                = uint8_t;
 
-constexpr uint32_t NUM_STORAGE_REQUEST_MSGS = NUM_BUFFERS;
-constexpr uint32_t INVALID_STORAGE_MSG_ID   = NUM_DETECT_REQUEST_MSGS;
+constexpr uint32_t             NUM_DETECT_REQUEST_MSGS = NUM_BUFFERS;
+constexpr detect_request_id_t  INVALID_DETECT_MSG_ID = NUM_DETECT_REQUEST_MSGS;
 
-constexpr uint32_t NUM_COMM_REQUEST_MSGS    = NUM_BUFFERS;
-constexpr uint32_t INVALID_COMM_MSG_ID      = NUM_DETECT_REQUEST_MSGS;
+constexpr uint32_t             NUM_STORAGE_REQUEST_MSGS = NUM_BUFFERS;
+constexpr storage_request_id_t INVALID_STORAGE_MSG_ID = NUM_DETECT_REQUEST_MSGS;
 
-using detect_request_id_t                   = uint8_t;
-using storage_request_id_t                  = uint8_t;
-using comm_request_id_t                     = uint8_t;
+constexpr uint32_t             NUM_COMM_REQUEST_MSGS  = NUM_BUFFERS;
+constexpr comm_request_id_t    INVALID_COMM_MSG_ID    = NUM_DETECT_REQUEST_MSGS;
 
 using DetectFifoQueue = FifoQueue<detect_request_id_t, NUM_DETECT_REQUEST_MSGS>;
 using StorageFifoQueue =

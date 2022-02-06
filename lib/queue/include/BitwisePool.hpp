@@ -1,9 +1,10 @@
 #ifndef _BITWISE_POOL_HPP
 #define _BITWISE_POOL_HPP
 
-#include "string.h"
-#include "w_hal_system.hpp"
+#include "assert.hpp"
+
 #include <stdint.h>
+#include <string.h>
 
 /**
  * @brief
@@ -180,7 +181,7 @@ inline bool BitwisePool<D, size>::allocate(D &value)
     }
 
     // A value should have been acquired from the pool
-    SYSTEM_ASSERT(iter != size);
+    SYSTEM_ASSERT_NOT_EQUAL(iter, size);
 
     return true;
 }

@@ -1,5 +1,6 @@
 #include "w_hal_gsm.hpp"
-#include "w_hal_system.hpp"
+
+#include "assert.hpp"
 
 #include <stdio.h>
 #include <time.h>
@@ -106,7 +107,10 @@ w_hal_gsm_upload(uint8_t *p_buffer, uint32_t size, wGsmTransferHandle handle)
     uint16_t *p_sample = reinterpret_cast<uint16_t *>(p_buffer);
     for (uint32_t offset = 0; offset < size; offset += sizeof(uint16_t))
     {
-        SYSTEM_ASSERT(*p_sample++ == data_counter++);
+        SYSTEM_ASSERT_EQUAL(*p_sample, data_counter);
+
+        p_sample++;
+        data_counter++;
     }
 
     return wHalErrorCode::NO_ERROR;

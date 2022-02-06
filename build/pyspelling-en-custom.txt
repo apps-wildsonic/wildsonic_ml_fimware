@@ -12,6 +12,7 @@ clkdiv
 cmee
 cmux
 coeff
+comparator
 cpin
 creg
 cts

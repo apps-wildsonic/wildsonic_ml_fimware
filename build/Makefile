@@ -7,7 +7,7 @@ endif
 TARGET_UC:=$(shell echo $(TARGET) | tr a-z A-Z)
 TARGET_LC:=$(shell echo $(TARGET) | tr A-Z a-z)
 
-APP_FOLDERS=../app/ ../lib/queue/ ../lib/task/ ../lib/hal/ ../lib/wavfile/ ../lib/filter/
+APP_FOLDERS=../app/ ../lib/filter/ ../lib/hal/ ../lib/queue/ ../lib/task/ ../lib/trace/ ../lib/wavfile/
 
 TINY_REGEX_FOLDER=../externals/tiny-regex-c/
 TINY_REGEX_INCLUDE=$(addprefix -I, $(TINY_REGEX_FOLDER))

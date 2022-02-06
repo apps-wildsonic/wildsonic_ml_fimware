@@ -1,7 +1,8 @@
 #include "w_hal_sd_card.hpp"
-#include "WAVFile.hpp"
 #include "w_hal_error_code.hpp" //Header file to enum of errors
-#include "w_hal_system.hpp"
+
+#include "WAVFile.hpp"
+#include "assert.hpp"
 
 #include <climits>
 
@@ -45,8 +46,8 @@ wHalErrorCode         w_hal_sd_card_init()
  */
 wHalErrorCode w_hal_sd_card_tear_down()
 {
-    SYSTEM_ASSERT(!file.open);
-    SYSTEM_ASSERT(file.remainingExpectedBytes == 0);
+    SYSTEM_ASSERT_FALSE(file.open);
+    SYSTEM_ASSERT_EQUAL(file.remainingExpectedBytes, 0);
 
     return (wHalErrorCode::NO_ERROR);
 }
@@ -162,8 +163,8 @@ wHalErrorCode w_hal_sd_card_create_file(const char * p_folder_name,
                                         uint32_t     file_name_length,
                                         wFileHandle &file_handle)
 {
-    SYSTEM_ASSERT(!file.open);
-    SYSTEM_ASSERT(file.remainingExpectedBytes == 0);
+    SYSTEM_ASSERT_FALSE(file.open);
+    SYSTEM_ASSERT_EQUAL(file.remainingExpectedBytes, 0);
 
     file.open   = true;
 
@@ -222,9 +223,9 @@ w_hal_sd_card_last_file_created(const char *          p_search_folder_name,
  */
 wHalErrorCode w_hal_sd_card_close_file(wFileHandle file_handle)
 {
-    SYSTEM_ASSERT(file_handle == &file);
-    SYSTEM_ASSERT(file.open);
-    SYSTEM_ASSERT(file.remainingExpectedBytes == 0);
+    SYSTEM_ASSERT_EQUAL(file_handle, static_cast<wFileHandle>(&file));
+    SYSTEM_ASSERT_TRUE(file.open);
+    SYSTEM_ASSERT_EQUAL(file.remainingExpectedBytes, 0);
 
     file.open = false;
 
@@ -243,8 +244,8 @@ wHalErrorCode w_hal_sd_card_write_to_file(void *      p_buffer,
                                           uint32_t    buffer_size,
                                           wFileHandle file_handle)
 {
-    SYSTEM_ASSERT(file_handle == &file);
-    SYSTEM_ASSERT(file.open);
+    SYSTEM_ASSERT_EQUAL(file_handle, static_cast<wFileHandle>(&file));
+    SYSTEM_ASSERT_TRUE(file.open);
 
     const uint16_t NUM_AUDIO_CHANNELS     = 1;
     const uint32_t AUDIO_SAMPLE_RATE      = 16000;
@@ -266,12 +267,12 @@ wHalErrorCode w_hal_sd_card_write_to_file(void *      p_buffer,
                                              AUDIO_SAMPLE_RATE,
                                              BITS_PER_AUDIO_SAMPLE);
 
-        SYSTEM_ASSERT(result);
+        SYSTEM_ASSERT_TRUE(result);
 
         result = wav_file_verify_data_size(*p_wav_header,
                                            TOTAL_WAV_FILE_SAMPLE_DATA_SIZE);
 
-        SYSTEM_ASSERT(result);
+        SYSTEM_ASSERT_TRUE(result);
 
         file.remainingExpectedBytes = TOTAL_WAV_FILE_SAMPLE_DATA_SIZE;
 
@@ -285,7 +286,10 @@ wHalErrorCode w_hal_sd_card_write_to_file(void *      p_buffer,
 
     for (; data_offset < buffer_size; data_offset += sizeof(uint16_t))
     {
-        SYSTEM_ASSERT(*p_sample++ == data_counter++);
+        SYSTEM_ASSERT_EQUAL(*p_sample, data_counter);
+
+        p_sample++;
+        data_counter++;
     }
 
     return (wHalErrorCode::NO_ERROR);

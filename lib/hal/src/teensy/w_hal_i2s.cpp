@@ -3,7 +3,8 @@
 
 #include "w_hal_i2s.hpp"        // I2S header file
 #include "w_hal_error_code.hpp" // HAL error codes
-#include "w_hal_system.hpp"     // ??
+
+#include "assert.hpp"
 
 //*********** Teensy specific I2S libraries **********************//
 #include "filter_biquad.h" //signal filters library
@@ -284,7 +285,7 @@ uint32_t w_hal_i2s_get_audio_sample(void *    p_buffer,
         memcpy(p_buffer, queue1.readBuffer(), BYTES_PER_QUEUE_SLOT);
 
         // Handle alignment
-        SYSTEM_ASSERT((num_byte_samples + AUDIO_BLOCK_SAMPLES) < size);
+        SYSTEM_ASSERT_LT(num_byte_samples + AUDIO_BLOCK_SAMPLES, size);
         samples_read += AUDIO_BLOCK_SAMPLES;
         num_byte_samples += BYTES_PER_QUEUE_SLOT;
         p_buffer = (uint8_t *)p_buffer + BYTES_PER_QUEUE_SLOT;

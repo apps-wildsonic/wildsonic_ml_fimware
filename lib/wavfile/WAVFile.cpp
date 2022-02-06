@@ -1,4 +1,5 @@
 #include "WAVFile.hpp"
+
 #include <string.h>
 
 /**
