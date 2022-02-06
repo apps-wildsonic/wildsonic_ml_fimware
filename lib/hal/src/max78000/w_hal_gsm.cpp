@@ -42,6 +42,9 @@ static const char     SET_CHARACTER     = '=';  // Used for Set Command Type
 static const char     READ_CHARACTER    = '?';  // Used for Read Command Type
 static const char     TEST_CHARACTERS[] = "=?"; // Used for Test Command Type
 
+static const char     IGNORE_CHARACTER  = 255; // Sometimes this comes on
+                                               // the UART possibly due to
+                                               // pull-up
 static const char     S3_CHARACTER = '\r'; // Command line termination character
 static const char     S4_CHARACTER = '\n'; // Search character to
                                            // look up till in response
@@ -437,14 +440,14 @@ const ublox_command_info_st init_sequence[] = {
     {"+ICF",
      sizeof("+ICF") - 1,
      at_command_type_t::SET,
-     {S4_CHARACTER, S4_CHARACTER},
+     {S4_CHARACTER, IGNORE_CHARACTER},
      "2,1",
      &generic_send_command,
      &handle_uart_frame_setup_response},
     {"+IPR",
      sizeof("+IPR") - 1,
      at_command_type_t::SET,
-     {S4_CHARACTER, S4_CHARACTER},
+     {S4_CHARACTER, IGNORE_CHARACTER},
      "%d",
      &send_uart_baud_setup,
      &handle_uart_baud_setup_response},
