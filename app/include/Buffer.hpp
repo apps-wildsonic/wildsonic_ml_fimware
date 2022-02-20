@@ -7,7 +7,7 @@
 using buffer_id_t                 = uint8_t;
 
 // Number of buffers and buffer id's available
-constexpr uint32_t    NUM_BUFFERS = 11;
+constexpr uint32_t    NUM_BUFFERS = 10;
 
 // Invalid buffer id
 constexpr buffer_id_t INVALID_BUFFER_ID =

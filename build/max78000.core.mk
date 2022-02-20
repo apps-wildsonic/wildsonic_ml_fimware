@@ -77,10 +77,10 @@ PROJ_CFLAGS+=-D$(BOARD)
 # Enable all warnings
 PROJ_CFLAGS+=-Wall -Wcast-align
 
-ifneq "$(RISCV_CORE)" ""
 # Specify STACK SIZE
-STACK_SIZE=1024
-endif
+STACK_SIZE=5120
+# HEAP not used
+HEAP_SIZE=16
 
 BUILD_DIR=$(CURDIR)/out/$(TARGET)/$(TARGET).$(CORE)
 PROJECT=$(TARGET).$(CORE)
