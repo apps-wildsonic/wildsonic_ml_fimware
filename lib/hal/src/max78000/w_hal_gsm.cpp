@@ -17,16 +17,19 @@
 #include <string.h>
 #include <time.h>
 
-static const uint32_t TIME_BASE_YEAR    = 1900;   // The base offset year
-                                                  // to be used with
-                                                  // time api
-static const uint32_t TIME_BASE_MONTH   = 1;      // The base offset month
-                                                  // to be used with
-                                                  // time api
-static const uint32_t INITIAL_BAUD_RATE = 115200; // Baud rate to the
-                                                  // ublox module
-static const uint32_t BAUD_RATE = 921600; // Baud rate to the ublox module
-static const uint32_t BUFF_SIZE = 256;    // Max internal TX and RX buffer size
+static const uint32_t TIME_BASE_YEAR     = 1900;    // The base offset year
+                                                    // to be used with
+                                                    // time api
+static const uint32_t TIME_BASE_MONTH    = 1;       // The base offset month
+                                                    // to be used with
+                                                    // time api
+static const uint32_t INITIAL_BAUD_RATE  = 115200;  // Baud rate to the
+                                                    // ublox module
+static const uint32_t SARA_MAX_BAUD_RATE = 921600;  // Baud rate to use only
+                                                    // for SARA ublox module
+static const uint32_t BAUD_RATE          = 3000000; // Baud rate to the
+                                                    // ublox module
+static const uint32_t BUFF_SIZE = 256; // Max internal TX and RX buffer size
 static const uint32_t IDENTIFIER_LENGTH = 30; // max length for all
                                               // types of identifiers
 static const uint32_t MIN_IMEI_LENGTH =
@@ -446,6 +449,13 @@ const ublox_command_info_st init_sequence[] = {
      "2,1",
      &generic_send_command,
      &handle_uart_frame_setup_response},
+    {"+CGMM",
+     sizeof("+CGMM") - 1,
+     at_command_type_t::ACTION,
+     {S3_CHARACTER, S4_CHARACTER},
+     "",
+     &generic_send_command,
+     &handle_cgmm_response},
     {"+IPR",
      sizeof("+IPR") - 1,
      at_command_type_t::SET,
@@ -467,13 +477,6 @@ const ublox_command_info_st init_sequence[] = {
      "",
      &generic_send_command,
      &handle_cgmi_response},
-    {"+CGMM",
-     sizeof("+CGMM") - 1,
-     at_command_type_t::ACTION,
-     {S3_CHARACTER, S4_CHARACTER},
-     "",
-     &generic_send_command,
-     &handle_cgmm_response},
     {"+CGMR",
      sizeof("+CGMR") - 1,
      at_command_type_t::ACTION,
@@ -854,6 +857,8 @@ static bool is_http_response(char *p_response_buffer, uint32_t response_length)
         }
 
         // Clear closing handle and mark it for delete
+        SYSTEM_ASSERT_NOT_EQUAL(request_tracker.closing_handle,
+                                INVALID_GSM_HANDLE);
         SYSTEM_ASSERT_EQUAL(request_tracker.deleting_handle,
                             INVALID_GSM_HANDLE);
         request_tracker.deleting_handle = request_tracker.closing_handle;
@@ -861,6 +866,27 @@ static bool is_http_response(char *p_response_buffer, uint32_t response_length)
     }
 
     return matched;
+}
+
+/**
+ * @brief Check if model name is SARA
+ *
+ * @return true if model name is SARA
+ * @return false otherwise
+ */
+static bool is_sara_module()
+{
+    int match_index;
+    int match_length;
+
+    SYSTEM_ASSERT_NOT_EQUAL(ublox_info.model_name[0], '\0');
+
+    match_index = re_match("SARA",
+                           ublox_info.model_name,
+                           sizeof(ublox_info.model_name),
+                           &match_length);
+
+    return (match_index != RE_NO_MATCH_INDEX);
 }
 
 /**
@@ -1034,7 +1060,9 @@ static wHalErrorCode handle_uart_baud_setup_response(char *   p_command_buffer,
         w_hal_system_delay_ms(100);
 
         // Now adjust the baud rate on DTE side
-        error = w_hal_uart_set_baud_rate(GSM_UART_CHANNEL, BAUD_RATE);
+        // SARA only supports lower baud rate
+        uint32_t baud_rate = is_sara_module() ? SARA_MAX_BAUD_RATE : BAUD_RATE;
+        error = w_hal_uart_set_baud_rate(GSM_UART_CHANNEL, baud_rate);
 
         SYSTEM_ASSERT_EQUAL(error, wHalErrorCode::NO_ERROR);
     }
@@ -2171,6 +2199,15 @@ static wHalErrorCode check_for_response(ublox_response_func_t response_handler)
         command_tracker.command_buffer_length    = 0;
         command_tracker.response_processed_index = 0;
         command_tracker.response_scan_index      = 0;
+
+        // Always keep a read going on to make sure any URC is received
+        wHalErrorCode error =
+            w_hal_uart_read_data(GSM_UART_CHANNEL,
+                                 reinterpret_cast<uint8_t *>(response_buffer),
+                                 BUFF_SIZE);
+
+        // This would be an unhandled exception
+        SYSTEM_ASSERT_EQUAL(error, wHalErrorCode::UART_READ_IN_PROGRESS);
     }
     else
     {
@@ -2317,13 +2354,15 @@ static wHalErrorCode send_uart_baud_setup(char *   p_command_buffer,
                                           uint32_t buffer_size,
                                           const ublox_command_info_st *p_info)
 {
+    uint32_t baud_rate = is_sara_module() ? SARA_MAX_BAUD_RATE : BAUD_RATE;
+
     return send_command(p_command_buffer,
                         buffer_size,
                         p_info->p_command,
                         p_info->command_length,
                         p_info->type,
                         p_info->p_set_value,
-                        BAUD_RATE);
+                        baud_rate);
 }
 
 /**
@@ -2340,17 +2379,10 @@ static wHalErrorCode get_signal_quality(char *   p_command_buffer,
                                         uint32_t buffer_size,
                                         const ublox_command_info_st *p_info)
 {
-    int         match_index;
-    int         match_length;
     const char *p_command;
     uint32_t    command_length;
 
-    match_index = re_match("SARA",
-                           ublox_info.model_name,
-                           sizeof(ublox_info.model_name),
-                           &match_length);
-
-    if (match_index != RE_NO_MATCH_INDEX)
+    if (is_sara_module())
     {
         // Workaround for SARA
         // SARA does not support AT+CESQ command, so send dummy
@@ -2621,7 +2653,6 @@ static void send_sequence(const ublox_command_info_st *p_sequence,
 
                 // This would be an unhandled exception
                 SYSTEM_ASSERT_NOT_EQUAL(error, wHalErrorCode::UART_READ_FAILED);
-                SYSTEM_ASSERT_NOT_EQUAL(error, wHalErrorCode::BUSY);
 
                 command_tracker.command_state = command_state_t::SEND_COMMAND;
                 // FALL-THROUGH

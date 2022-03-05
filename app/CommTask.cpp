@@ -156,6 +156,8 @@ TaskErrorCode CommTask::run()
                 break;
             }
 
+            SYSTEM_ASSERT_EQUAL(error, wHalErrorCode::NO_ERROR);
+
             // No longer need to worry about handle
             m_handle = INVALID_GSM_HANDLE;
             m_state  = State::WAIT_FOR_COMM_REQUEST;
