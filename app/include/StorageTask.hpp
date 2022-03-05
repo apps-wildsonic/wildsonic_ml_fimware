@@ -5,6 +5,7 @@
 #include "Messages.hpp"
 #include "Task.hpp"
 #include "WAVFile.hpp"
+#include "constants.hpp"
 #include "w_hal_sd_card.hpp"
 
 #include <chrono>
@@ -25,25 +26,15 @@ class StorageTask :
     TaskErrorCode run() override;
 
   private:
-    // TODO : Move these constants to a common file to be used globally
-    static const uint16_t NUM_AUDIO_CHANNELS    = 1;
-    static const uint32_t AUDIO_SAMPLE_RATE     = 16000;
-    static const uint32_t BITS_PER_AUDIO_SAMPLE = 16;
-    static const uint32_t BYTES_PER_AUDIO_SAMPLE =
-        BITS_PER_AUDIO_SAMPLE / CHAR_BIT;
-
-    static const uint32_t SECONDS_PER_AUDIO_FILE = 10;
-    static const uint32_t TOTAL_WAV_FILE_SAMPLE_DATA_SIZE =
-        SECONDS_PER_AUDIO_FILE * AUDIO_SAMPLE_RATE * NUM_AUDIO_CHANNELS *
-        BYTES_PER_AUDIO_SAMPLE;
     static const uint32_t TOTAL_WAV_FILE_SIZE =
         sizeof(wav_header_t) +
         TOTAL_WAV_FILE_SAMPLE_DATA_SIZE; // WAV file size in bytes
                                          // to be written
 
-    static const uint32_t WRITE_CHUNK_SIZE = 4096; // Assumed to be multiple
-                                                   // of sector size used
-                                                   // by FileSystem
+    static const uint32_t WRITE_CHUNK_SIZE = SECTOR_SIZE_4K; // Assumed to be
+                                                             // multiple of
+                                                             // sector size used
+                                                             // by FileSystem
 
     static const uint32_t FOLDER_NAME_MAX_LENGTH = 40;
     static const uint32_t FILE_NAME_MAX_LENGTH   = 40;
@@ -58,13 +49,6 @@ class StorageTask :
     static const char     FILE_FOLDER_SEARCH_PREFIX[]; // File or folder
                                                        // search prefix
     static const char     WAV_FILE_SEARCH_SUFFIX[];    // File search suffix
-
-    static const uint32_t TIME_BASE_YEAR  = 1900; // The base offset year
-                                                  // to be used with
-                                                  // time api
-    static const uint32_t TIME_BASE_MONTH = 1;    // The base offset month
-                                                  // to be used with
-                                                  // time api
 
     /**
      * @brief State of execution in Storage Task

@@ -3,6 +3,7 @@
 #include "StorageTask.hpp"
 #include "WAVFile.hpp"
 #include "assert.hpp"
+#include "constants.hpp"
 #include "shared.hpp"
 
 #include "w_hal_rtc.hpp"

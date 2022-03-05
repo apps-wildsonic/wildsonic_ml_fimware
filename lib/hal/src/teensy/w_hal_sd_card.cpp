@@ -1,6 +1,8 @@
 #include "w_hal_sd_card.hpp"
 #include "w_hal_error_code.hpp"
 
+#include "constants.hpp"
+
 #include "SdFs.h" //SD card library
 
 #include <cstdio>
@@ -58,8 +60,8 @@ static const uint32_t MIN_MEMORY_SPACE          = 1000000; // In bytes
 static char           cwd[MAXLEN]               = "/";
 static char           prev_wd[MAXLEN]           = "/";
 static const uint32_t NUMBER_OF_FILES           = 3;
-static const uint32_t SECTOR_SIZE               = 512;
-static const uint32_t MINIMUM_CARD_SECTOR_COUNT = 67108864;
+static const uint32_t SECTOR_SIZE               = SECTOR_SIZE_512;
+static const uint32_t MIN_EXT_CARD_SECTOR_COUNT = 32 * SIZE_1GB / SECTOR_SIZE;
 static uint8_t        sectorBuffer[512];
 static file_t         file_instance[NUMBER_OF_FILES]; // Variable to store
                                                       // the file pointers
@@ -575,7 +577,7 @@ wHalErrorCode w_hal_sd_card_format()
     }
 
     // Format exFAT if larger than 32GB.
-    bool rtn = cardSectorCount > MINIMUM_CARD_SECTOR_COUNT ?
+    bool rtn = cardSectorCount > MIN_EXT_CARD_SECTOR_COUNT ?
                    exFatFormatter.format(m_card, sectorBuffer, &Serial) :
                    fatFormatter.format(m_card, sectorBuffer, &Serial);
 

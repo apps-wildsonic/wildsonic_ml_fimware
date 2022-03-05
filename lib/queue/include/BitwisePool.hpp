@@ -2,6 +2,7 @@
 #define _BITWISE_POOL_HPP
 
 #include "assert.hpp"
+#include "constants.hpp"
 
 #include <stdint.h>
 #include <string.h>
@@ -36,8 +37,6 @@ class BitwisePool
     bool allocate(D &value);
 
   private:
-    static constexpr uint32_t BITS_PER_DWORD_LOG2 = 5;
-    static constexpr uint32_t BITS_PER_DWORD      = (1 << BITS_PER_DWORD_LOG2);
     static constexpr uint32_t MEM_SIZE_DWORDS =
         (size >> BITS_PER_DWORD_LOG2) + ((size & (BITS_PER_DWORD - 1)) != 0);
 

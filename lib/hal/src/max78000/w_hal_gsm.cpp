@@ -8,6 +8,7 @@
 #include "w_hal_uart.hpp"
 
 #include "assert.hpp"
+#include "constants.hpp"
 
 #include "re.h"
 
@@ -17,18 +18,19 @@
 #include <string.h>
 #include <time.h>
 
-static const uint32_t TIME_BASE_YEAR     = 1900;    // The base offset year
-                                                    // to be used with
-                                                    // time api
-static const uint32_t TIME_BASE_MONTH    = 1;       // The base offset month
-                                                    // to be used with
-                                                    // time api
 static const uint32_t INITIAL_BAUD_RATE  = 115200;  // Baud rate to the
                                                     // ublox module
 static const uint32_t SARA_MAX_BAUD_RATE = 921600;  // Baud rate to use only
                                                     // for SARA ublox module
 static const uint32_t BAUD_RATE          = 3000000; // Baud rate to the
                                                     // ublox module
+static const uint32_t BAUD_MARGIN_FACTOR = 2;       // Factor specifying
+                                                    // how much margin is
+                                                    // needed to keep up
+                                                    // with rate of data
+                                                    // that needs to be
+                                                    // transferred.
+
 static const uint32_t BUFF_SIZE = 256; // Max internal TX and RX buffer size
 static const uint32_t IDENTIFIER_LENGTH = 30; // max length for all
                                               // types of identifiers
@@ -2743,6 +2745,9 @@ void w_hal_gsm_setup_sequence(const ublox_command_info_st *p_sequence,
  */
 wHalErrorCode w_hal_gsm_init()
 {
+    // Incoming audio data rate plus margin cannot exceed baud rate
+    SYSTEM_ASSERT_LTEQ(AUDIO_DATA_BIT_RATE * BAUD_MARGIN_FACTOR, BAUD_RATE);
+
     command_tracker.command_state         = command_state_t::NOT_ACTIVE;
     command_tracker.result_code_format    = at_result_code_format_t::DISABLED;
     command_tracker.received_response     = false;

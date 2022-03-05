@@ -4,6 +4,7 @@
 #include "BitwisePool.hpp"
 #include "Messages.hpp"
 #include "Task.hpp"
+#include "constants.hpp"
 
 /**
  * @brief
@@ -26,11 +27,13 @@ class AudioTask :
 
   private:
     // Number of expected responses from other modules per buffer
-    static const uint32_t NUM_EXPECTED_RESPONSES      = 2;
+    static const uint32_t NUM_EXPECTED_RESPONSES = 2;
 
     // Max comm requests to make that are related to each other
     // This is equal to 10 seconds * Sample Rate * Sample Size / BUFFER_SIZE
-    static const uint32_t MAX_CONNECTED_COMM_REQUESTS = 40;
+    static const uint32_t MAX_CONNECTED_COMM_REQUESTS =
+        TOTAL_WAV_FILE_SAMPLE_DATA_SIZE / BUFFER_SIZE +
+        ((TOTAL_WAV_FILE_SAMPLE_DATA_SIZE % BUFFER_SIZE) != 0);
 
     /**
      * @brief

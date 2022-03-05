@@ -5,6 +5,7 @@
 
 #include "HPF.hpp"
 #include "assert.hpp"
+#include "constants.hpp"
 
 #include "board.h"    //To get the board configurations
 #include "i2s.h"      //I2S header for MAX78000
@@ -18,32 +19,24 @@
 #include <climits>
 #include <cstring>
 
-static const uint32_t BITS_PER_AUDIO_SAMPLE_8  = 8;  // 8-bit
-static const uint32_t BITS_PER_AUDIO_SAMPLE_16 = 16; // 16-bit
-static const uint32_t BITS_PER_AUDIO_SAMPLE_32 = 32; // 32-bit
-
-// Size of audio sample to store in buffer
-static const uint32_t BITS_PER_AUDIO_SAMPLE    = BITS_PER_AUDIO_SAMPLE_16;
-static const uint32_t BYTES_PER_AUDIO_SAMPLE = BITS_PER_AUDIO_SAMPLE / CHAR_BIT;
-
 // Number of samples to discard due to microphone charging cap effect
-static const uint32_t NUM_DISCARD_SAMPLES    = 10000;
+static const uint32_t          NUM_DISCARD_SAMPLES    = 10000;
 
 // For Knowles I2S:
 // The Data Format is I2S, 24-bit, 2's compliment, MSB first.
 // The data precision is 18 bits; unused bits are zeros.
 // 6 unused bits + (32-24) remaining bits in line = 14
-static const uint32_t NUM_DISCARD_LOWER_BITS = 14;
+static const uint32_t          NUM_DISCARD_LOWER_BITS = 14;
 
 // Size of receiving buffer and the buffer declaration
-static const uint32_t I2S_RX_BUFFER_SIZE     = 1;
-static int32_t        i2s_rx_buffer[I2S_RX_BUFFER_SIZE];
+static const uint32_t          I2S_RX_BUFFER_SIZE     = 1;
+static int32_t                 i2s_rx_buffer[I2S_RX_BUFFER_SIZE];
 
 // Struct which stores the configuration of I2S
-static mxc_i2s_req_t  i2s_instance;
+static mxc_i2s_req_t           i2s_instance;
 
 // High pass filter and coefficient
-static const uint32_t HPF_COEFF = 32604; // 0.995
+static const uint32_t          HPF_COEFF = 32604; // 0.995
 static HPF<int32_t, HPF_COEFF> hpf;
 
 /**
@@ -55,7 +48,7 @@ wHalErrorCode                  w_hal_i2s_init()
     int err;
 
 #ifdef BOARD_FTHR_REVA
-    /* Enable microphone power on Feather board */
+    // Enable microphone power on Feather board
     if ((err = Microphone_Power(POWER_ON)) != E_NO_ERROR)
     {
         printf("Unable to power on microphone. "
@@ -71,18 +64,22 @@ wHalErrorCode                  w_hal_i2s_init()
 
     memset(i2s_rx_buffer, 0, sizeof(i2s_rx_buffer));
 
-    /* Configure I2S interface parameters */
+    SYSTEM_ASSERT_EQUAL(BITS_PER_AUDIO_SAMPLE, BITS_PER_AUDIO_SAMPLE_16);
+    SYSTEM_ASSERT_EQUAL(AUDIO_SAMPLE_RATE, AUDIO_SAMPLE_RATE_16KHz);
+
+    // Configure I2S interface parameters
     i2s_instance.wordSize    = MXC_I2S_DATASIZE_WORD;
     i2s_instance.sampleSize  = MXC_I2S_SAMPLESIZE_THIRTYTWO;
     i2s_instance.justify     = MXC_I2S_MSB_JUSTIFY;
     i2s_instance.wsPolarity  = MXC_I2S_POL_NORMAL;
     i2s_instance.channelMode = MXC_I2S_INTERNAL_SCK_WS_0;
-    /* Get only left channel data from on-board microphone. Right channel
-     * samples are zeros */
+    // Get only left channel data from on-board microphone.
+    // Right channel samples are zeros
     i2s_instance.stereoMode  = MXC_I2S_MONO_LEFT_CH;
     i2s_instance.bitOrder    = MXC_I2S_MSB_FIRST;
-    /* I2S clock = 12.288MHz / (2*(clkdiv + 1)) = 1.024 MHz */
-    /* I2S sample rate = 1.024 MHz/64 = 16kHz */
+
+    // I2S clock = 12.288MHz / (2*(5 + 1)) = 1.024 MHz
+    // I2S sample rate = 1.024 MHz / 64 = 16kHz
     i2s_instance.clkdiv      = 5;
     i2s_instance.rawData     = NULL;
     i2s_instance.txData      = NULL;

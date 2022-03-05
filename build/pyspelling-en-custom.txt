@@ -13,6 +13,7 @@ cmee
 cmux
 coeff
 comparator
+config
 cpin
 creg
 cts

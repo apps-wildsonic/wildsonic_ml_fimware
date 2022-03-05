@@ -4,7 +4,8 @@
 #include "WAVFile.hpp"
 #include "assert.hpp"
 
-#include <climits>
+#include "WAVFile.hpp"
+#include "constants.hpp"
 
 // Structure to store the file pointer and whether the file is closed or opened
 struct file_t
@@ -16,20 +17,17 @@ struct file_t
 
 /***** Globals *****/
 
-static const uint32_t SIZE_1KB = 1024;
-static const uint32_t SIZE_1GB = SIZE_1KB * SIZE_1KB * SIZE_1KB;
-
-static file_t         file;         // Variable to store the
-                                    // file pointer
-static uint16_t       data_counter; // Counter to use to check
-                                    // sample value against
+static file_t   file;         // Variable to store the
+                              // file pointer
+static uint16_t data_counter; // Counter to use to check
+                              // sample value against
 
 /**
  * @brief : Initialises the SD card, Mounts the SD card and formats if
  * filesystem doesn't match
  * @return wHalErrorCode : return enum type error code value
  */
-wHalErrorCode         w_hal_sd_card_init()
+wHalErrorCode   w_hal_sd_card_init()
 {
     file.open                   = false;
     file.remainingExpectedBytes = 0;
@@ -256,15 +254,6 @@ wHalErrorCode w_hal_sd_card_write_to_file(void *      p_buffer,
 {
     SYSTEM_ASSERT_EQUAL(file_handle, static_cast<wFileHandle>(&file));
     SYSTEM_ASSERT_TRUE(file.open);
-
-    const uint16_t NUM_AUDIO_CHANNELS     = 1;
-    const uint32_t AUDIO_SAMPLE_RATE      = 16000;
-    const uint32_t BITS_PER_AUDIO_SAMPLE  = 16;
-    const uint32_t BYTES_PER_AUDIO_SAMPLE = BITS_PER_AUDIO_SAMPLE / CHAR_BIT;
-    const uint32_t SECONDS_PER_AUDIO_FILE = 10;
-    const uint32_t TOTAL_WAV_FILE_SAMPLE_DATA_SIZE =
-        SECONDS_PER_AUDIO_FILE * AUDIO_SAMPLE_RATE * NUM_AUDIO_CHANNELS *
-        BYTES_PER_AUDIO_SAMPLE;
 
     uint32_t data_offset = 0; // start of data in buffer
 
