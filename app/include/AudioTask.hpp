@@ -30,7 +30,7 @@ class AudioTask :
 
     // Max comm requests to make that are related to each other
     // This is equal to 10 seconds * Sample Rate * Sample Size / BUFFER_SIZE
-    static const uint32_t MAX_CONNECTED_COMM_REQUESTS = 80;
+    static const uint32_t MAX_CONNECTED_COMM_REQUESTS = 40;
 
     /**
      * @brief

@@ -223,7 +223,7 @@ void StorageTask::initialize(queues_info_t &queues_info)
     m_request_tracker.current_request_id        = INVALID_STORAGE_MSG_ID;
     m_request_tracker.next_request_id           = INVALID_STORAGE_MSG_ID;
     m_request_tracker.current_offset_in_buffer  = 0;
-    m_request_tracker.check_next_buffer_for_seq = false;
+    m_request_tracker.state                     = State::WAIT_FOR_REQUEST;
 
     // Save pointer to message array
     m_p_storage_msgs                            = queues_info.storage_msgs;
@@ -352,8 +352,7 @@ void StorageTask::check_send_request_response()
         // Move to the next request id if it is valid
         m_request_tracker.current_request_id =
             m_request_tracker.next_request_id;
-        m_request_tracker.next_request_id           = INVALID_STORAGE_MSG_ID;
-        m_request_tracker.check_next_buffer_for_seq = false;
+        m_request_tracker.next_request_id = INVALID_STORAGE_MSG_ID;
     }
 }
 
@@ -365,37 +364,55 @@ void StorageTask::check_send_request_response()
  */
 TaskErrorCode StorageTask::run()
 {
+    TaskErrorCode task_error = TaskErrorCode::NoError;
     wHalErrorCode error;
 
-    // If there is no request outstanding, try to fetch one
-    if (m_request_tracker.current_request_id == INVALID_STORAGE_MSG_ID)
+    switch (m_request_tracker.state)
     {
-        SYSTEM_ASSERT_EQUAL(m_request_tracker.next_request_id,
-                            INVALID_STORAGE_MSG_ID);
-        m_p_storage_request_queue->pop(m_request_tracker.current_request_id);
-        m_request_tracker.current_offset_in_buffer  = 0;
-        m_request_tracker.check_next_buffer_for_seq = false;
-    }
-
-    // Check if a request has been fetched
-    if (m_request_tracker.current_request_id != INVALID_STORAGE_MSG_ID)
-    {
-        // If two requests are required (for potential sequential detection),
-        // then fetch another one
-        if (m_request_tracker.check_next_buffer_for_seq &&
-            (m_request_tracker.next_request_id == INVALID_STORAGE_MSG_ID))
+        case State::WAIT_FOR_REQUEST:
         {
-            m_p_storage_request_queue->pop(m_request_tracker.next_request_id);
-        }
+            SYSTEM_ASSERT_EQUAL(m_request_tracker.current_request_id,
+                                INVALID_STORAGE_MSG_ID);
+            SYSTEM_ASSERT_EQUAL(m_request_tracker.next_request_id,
+                                INVALID_STORAGE_MSG_ID);
 
-        // Check if the requirement is met to start processing the buffer
-        if (!m_request_tracker.check_next_buffer_for_seq ||
-            (m_request_tracker.next_request_id != INVALID_STORAGE_MSG_ID))
+            m_p_storage_request_queue->pop(
+                m_request_tracker.current_request_id);
+
+            if (m_request_tracker.current_request_id == INVALID_STORAGE_MSG_ID)
+            {
+                // Nothing new to process
+                task_error = TaskErrorCode::Yield;
+                break;
+            }
+
+            m_request_tracker.current_offset_in_buffer = 0;
+            m_request_tracker.state                    = State::CREATE_FILE;
+        }
+        // FALL-THROUGH
+        case State::CREATE_FILE:
+        {
+            check_file_tracker();
+
+            m_request_tracker.state = State::WAIT_FOR_CREATE_FILE;
+        }
+        // FALL-THROUGH
+        case State::WAIT_FOR_CREATE_FILE:
+        {
+            error = w_hal_write_handler();
+
+            if (error == wHalErrorCode::BUSY)
+            {
+                break;
+            }
+
+            m_request_tracker.state = State::WRITE_FILE;
+        }
+        // FALL-THROUGH
+        case State::WRITE_FILE:
         {
             StorageRequestMsg *p_storage_request =
                 &m_p_storage_msgs[m_request_tracker.current_request_id];
-
-            check_file_tracker();
 
             buffer_id_t current_buffer_id = p_storage_request->get_buffer_id();
             uint8_t *   p_buffer = get_buffer_address(current_buffer_id) +
@@ -433,23 +450,34 @@ TaskErrorCode StorageTask::run()
             uint32_t remaining_bytes_in_write_chunk =
                 WRITE_CHUNK_SIZE - m_file_tracker.bytes_written_in_write_chunk;
 
-            if (!m_request_tracker.check_next_buffer_for_seq &&
-                (remaining_bytes_in_current_buffer <
-                 std::min(remaining_bytes_in_file,
-                          remaining_bytes_in_write_chunk)))
+            if ((m_request_tracker.next_request_id == INVALID_STORAGE_MSG_ID) &&
+                (remaining_bytes_in_current_buffer < remaining_bytes_in_file))
             {
                 // Wait for the next buffer and try to do sequential detection
-                m_request_tracker.check_next_buffer_for_seq = true;
+                m_request_tracker.state = State::WAIT_FOR_NEXT_REQUEST;
             }
             else
             {
-                // Write only up till end of buffer, end of file, or
-                // end of write chunk
-                uint32_t bytes_to_write =
-                    std::min(remaining_bytes_in_current_buffer,
-                             remaining_bytes_in_file);
-                bytes_to_write =
-                    std::min(bytes_to_write, remaining_bytes_in_write_chunk);
+                uint32_t bytes_to_write = remaining_bytes_in_current_buffer;
+
+                if (bytes_to_write < remaining_bytes_in_file)
+                {
+                    if (bytes_to_write >= remaining_bytes_in_write_chunk)
+                    {
+                        // After writing remaining bytes in write chunk, align
+                        // the rest to the write chunk size
+                        bytes_to_write = remaining_bytes_in_write_chunk +
+                                         (((bytes_to_write -
+                                            remaining_bytes_in_write_chunk) /
+                                           WRITE_CHUNK_SIZE) *
+                                          WRITE_CHUNK_SIZE);
+                    }
+                }
+                else
+                {
+                    // Write up till end of file
+                    bytes_to_write = remaining_bytes_in_file;
+                }
 
                 // Write to sd card
                 error = w_hal_sd_card_write_to_file(p_buffer,
@@ -460,46 +488,117 @@ TaskErrorCode StorageTask::run()
                 // Update ALL pointers for file, buffer, and write chunk
                 // tracking
                 m_file_tracker.bytes_written_in_write_chunk += bytes_to_write;
-                SYSTEM_ASSERT_LTEQ(m_file_tracker.bytes_written_in_write_chunk,
-                                   WRITE_CHUNK_SIZE);
-                if (m_file_tracker.bytes_written_in_write_chunk ==
-                    WRITE_CHUNK_SIZE)
-                {
-                    m_file_tracker.bytes_written_in_write_chunk = 0;
-                }
+                m_file_tracker.bytes_written_in_write_chunk %= WRITE_CHUNK_SIZE;
 
                 m_file_tracker.bytes_written_in_file += bytes_to_write;
                 SYSTEM_ASSERT_LTEQ(m_file_tracker.bytes_written_in_file,
                                    TOTAL_WAV_FILE_SIZE);
-                if (m_file_tracker.bytes_written_in_file == TOTAL_WAV_FILE_SIZE)
-                {
-                    error =
-                        w_hal_sd_card_close_file(m_file_tracker.file_handle);
-                    SYSTEM_ASSERT_EQUAL(error, wHalErrorCode::NO_ERROR);
-
-                    m_file_tracker.file_handle = nullptr;
-                }
 
                 m_request_tracker.current_offset_in_buffer += bytes_to_write;
-
-                // Send response up to two times, once for current and next
-                // request
                 SYSTEM_ASSERT_LTEQ(m_request_tracker.current_offset_in_buffer,
                                    buffer_size);
-                check_send_request_response();
 
-                SYSTEM_ASSERT_LTEQ(m_request_tracker.current_offset_in_buffer,
-                                   BUFFER_SIZE);
-                check_send_request_response();
+                m_request_tracker.state = State::WAIT_FOR_WRITE_FILE;
+                break;
             }
         }
-    }
-    else
-    {
-        return TaskErrorCode::Yield;
+        // FALL-THROUGH
+        case State::WAIT_FOR_NEXT_REQUEST:
+        {
+            SYSTEM_ASSERT_NOT_EQUAL(m_request_tracker.current_request_id,
+                                    INVALID_STORAGE_MSG_ID);
+            SYSTEM_ASSERT_EQUAL(m_request_tracker.next_request_id,
+                                INVALID_STORAGE_MSG_ID);
+
+            m_p_storage_request_queue->pop(m_request_tracker.next_request_id);
+
+            if (m_request_tracker.next_request_id == INVALID_STORAGE_MSG_ID)
+            {
+                // Still need to wait for next request
+                break;
+            }
+
+            m_request_tracker.state = State::WRITE_FILE;
+            break;
+        }
+        case State::WAIT_FOR_WRITE_FILE:
+        {
+            error = w_hal_write_handler();
+
+            if (error == wHalErrorCode::BUSY)
+            {
+                break;
+            }
+
+            m_request_tracker.state = State::SEND_RESPONSE;
+        }
+        // FALL-THROUGH
+        case State::SEND_RESPONSE:
+        {
+            // Send response up to two times, once for current and
+            // next request
+            check_send_request_response();
+
+            SYSTEM_ASSERT_LTEQ(m_request_tracker.current_offset_in_buffer,
+                               BUFFER_SIZE);
+            check_send_request_response();
+
+            if (m_file_tracker.bytes_written_in_file == TOTAL_WAV_FILE_SIZE)
+            {
+                m_request_tracker.state = State::CLOSE_FILE;
+            }
+            else
+            {
+                if (m_request_tracker.current_request_id ==
+                    INVALID_STORAGE_MSG_ID)
+                {
+                    m_request_tracker.state = State::WAIT_FOR_REQUEST;
+                }
+                else
+                {
+                    m_request_tracker.state = State::CREATE_FILE;
+                }
+
+                break;
+            }
+        }
+        // FALL-THROUGH
+        case State::CLOSE_FILE:
+        {
+            error = w_hal_sd_card_close_file(m_file_tracker.file_handle);
+            SYSTEM_ASSERT_EQUAL(error, wHalErrorCode::NO_ERROR);
+
+            m_file_tracker.file_handle = nullptr;
+
+            m_request_tracker.state    = State::WAIT_FOR_CLOSE_FILE;
+        }
+        // FALL-THROUGH
+        case State::WAIT_FOR_CLOSE_FILE:
+        {
+            error = w_hal_write_handler();
+
+            if (error == wHalErrorCode::BUSY)
+            {
+                break;
+            }
+
+            if (m_request_tracker.current_request_id == INVALID_STORAGE_MSG_ID)
+            {
+                m_request_tracker.state = State::WAIT_FOR_REQUEST;
+            }
+            else
+            {
+                m_request_tracker.state = State::CREATE_FILE;
+            }
+
+            break;
+        }
+        default:
+        {
+            break;
+        }
     }
 
-    return TaskErrorCode::NoError;
+    return task_error;
 }
-
 #endif // __CORE__ == STORAGE_CORE

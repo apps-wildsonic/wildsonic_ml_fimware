@@ -173,6 +173,13 @@ wHalErrorCode
 wHalErrorCode w_hal_sd_card_close_file(wFileHandle file_handle);
 
 /**
+ * @brief : Write handler for queued asynchronous writes
+ *
+ * @return wHalErrorCode : return enum type error code value
+ */
+wHalErrorCode w_hal_write_handler();
+
+/**
  * @brief : Write the data of the buffer into the file
  *
  * @param p_buffer : Pointer to data buffer

@@ -41,8 +41,9 @@ class StorageTask :
         TOTAL_WAV_FILE_SAMPLE_DATA_SIZE; // WAV file size in bytes
                                          // to be written
 
-    static const uint32_t WRITE_CHUNK_SIZE =
-        4096; // Assumed sector size used by File System
+    static const uint32_t WRITE_CHUNK_SIZE = 4096; // Assumed to be multiple
+                                                   // of sector size used
+                                                   // by FileSystem
 
     static const uint32_t FOLDER_NAME_MAX_LENGTH = 40;
     static const uint32_t FILE_NAME_MAX_LENGTH   = 40;
@@ -66,6 +67,27 @@ class StorageTask :
                                                   // time api
 
     /**
+     * @brief State of execution in Storage Task
+     */
+    enum class State : uint8_t
+    {
+        WAIT_FOR_REQUEST,      // Initial State - waiting for request
+        CREATE_FILE,           // Create File
+        WAIT_FOR_CREATE_FILE,  // Wait for file to be created
+        WAIT_FOR_NEXT_REQUEST, // Check for another request in
+                               // order to see if a two buffers from
+                               // different requests can be written at
+                               // the same time since they are
+                               // adjacent. This improves performance
+                               // by avoid internal low-level memcpy
+        WRITE_FILE,            // Write data to file
+        WAIT_FOR_WRITE_FILE,   // Wait for data to finish writing
+        SEND_RESPONSE,         // Send response for request
+        CLOSE_FILE,            // Close file
+        WAIT_FOR_CLOSE_FILE,   // Wait for file to be closed
+    };
+
+    /**
      * @brief
      * Tracker information for managing filling of audio wav file
      */
@@ -83,17 +105,12 @@ class StorageTask :
      */
     struct request_tracker_st
     {
-        storage_request_id_t
-            current_request_id;               // Id for current storage request
-        storage_request_id_t next_request_id; // Id for next storage request
-        uint32_t
-             current_offset_in_buffer;  // Offset into buffer of current request
-        bool check_next_buffer_for_seq; // Flag to check for another request in
-                                        // order to see if a two buffers from
-                                        // different requests can be written at
-                                        // the same time since they are
-                                        // adjacent. This improves performance
-                                        // by avoid internal low-level memcpy
+        State                state;              // state of request
+        storage_request_id_t current_request_id; // Id for current
+                                                 // storage request
+        storage_request_id_t next_request_id;    // Id for next storage request
+        uint32_t             current_offset_in_buffer; // Offset into buffer
+                                                       // of current request
     };
 
     // Check if file on file system a valid wav file written by device
