@@ -82,7 +82,9 @@ tparam
 typename
 uart
 ublox
+udelfile
 udwnfile
+ulstfile
 uhttpc
 uint
 umwi

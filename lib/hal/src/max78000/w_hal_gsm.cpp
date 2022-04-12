@@ -31,7 +31,7 @@ static const uint32_t BAUD_MARGIN_FACTOR = 2;       // Factor specifying
                                                     // that needs to be
                                                     // transferred.
 
-static const uint32_t BUFF_SIZE = 256; // Max internal TX and RX buffer size
+static const uint32_t BUFF_SIZE = 192; // Max internal TX and RX buffer size
 static const uint32_t IDENTIFIER_LENGTH = 30; // max length for all
                                               // types of identifiers
 static const uint32_t MIN_IMEI_LENGTH =
@@ -260,6 +260,14 @@ struct ublox_info_st
 };
 
 /**
+ * @brief Tracking for initialization of GSM HAL
+ */
+struct init_tracker_st
+{
+    bool has_files_to_delete; // Indicates the file system needs cleanup
+};
+
+/**
  * @brief Tracking for requests to HAL
  */
 struct request_tracker_st
@@ -306,6 +314,11 @@ static wHalErrorCode dns_resolve(char *                       p_command_buffer,
 static wHalErrorCode write_to_ublox_file(char *   p_command_buffer,
                                          uint32_t buffer_size,
                                          const ublox_command_info_st *p_info);
+
+static wHalErrorCode
+send_init_delete_file_command(char *                       p_command_buffer,
+                              uint32_t                     buffer_size,
+                              const ublox_command_info_st *p_info);
 
 static wHalErrorCode
                      send_data_to_ublox_file(char *                       p_command_buffer,
@@ -402,20 +415,26 @@ static wHalErrorCode handle_real_time_clock_response(char *   p_command_buffer,
                                                      char *   p_response_buffer,
                                                      uint32_t response_length);
 
-static wHalErrorCode handle_download_prompt(char *   p_command_buffer,
-                                            uint32_t command_length,
-                                            char *   p_response_buffer,
-                                            uint32_t response_length);
+static wHalErrorCode
+handle_init_list_files_for_delete_response(char *   p_command_buffer,
+                                           uint32_t command_length,
+                                           char *   p_response_buffer,
+                                           uint32_t response_length);
 
-static wHalErrorCode handle_download_completion(char *   p_command_buffer,
-                                                uint32_t command_length,
-                                                char *   p_response_buffer,
-                                                uint32_t response_length);
+static wHalErrorCode        handle_download_prompt(char *   p_command_buffer,
+                                                   uint32_t command_length,
+                                                   char *   p_response_buffer,
+                                                   uint32_t response_length);
 
-static wHalErrorCode handle_delete_file_response(char *   p_command_buffer,
-                                                 uint32_t command_length,
-                                                 char *   p_response_buffer,
-                                                 uint32_t response_length);
+static wHalErrorCode        handle_download_completion(char *   p_command_buffer,
+                                                       uint32_t command_length,
+                                                       char *   p_response_buffer,
+                                                       uint32_t response_length);
+
+static wHalErrorCode        handle_delete_file_response(char *   p_command_buffer,
+                                                        uint32_t command_length,
+                                                        char *   p_response_buffer,
+                                                        uint32_t response_length);
 
 // TODO : Need to add command to initialization sequence to change baud and
 // then configure hal uart
@@ -566,6 +585,27 @@ const ublox_command_info_st init_sequence[] = {
 };
 
 /**
+ * @brief Sequence for initialization time file cleanup sequence of the ublox
+ * filesystem
+ */
+const ublox_command_info_st init_file_cleanup_sequence[] = {
+    {"+ULSTFILE",
+     sizeof("+ULSTFILE") - 1,
+     at_command_type_t::SET,
+     {S3_CHARACTER, S4_CHARACTER},
+     "0",
+     &generic_send_command,
+     &handle_init_list_files_for_delete_response},
+    {"+UDELFILE",
+     sizeof("+UDELFILE") - 1,
+     at_command_type_t::SET,
+     {S3_CHARACTER, S4_CHARACTER},
+     "%s",
+     &send_init_delete_file_command,
+     &handle_generic_response},
+};
+
+/**
  * @brief Sequence for sending file data to the ublox module
  */
 const ublox_command_info_st file_send_sequence[] = {
@@ -687,6 +727,7 @@ const ublox_command_info_st file_cleanup_sequence[] = {
      &handle_delete_file_response},
 };
 
+static init_tracker_st             init_tracker;
 static request_tracker_st          request_tracker;
 static command_tracker_st          command_tracker;          // Command tracker
 static command_sequence_tracker_st command_sequence_tracker; // Sequence tracker
@@ -701,7 +742,8 @@ static char command_buffer[BUFF_SIZE];  // Used to populate entire
                                         // command in buffer
 static char response_buffer[BUFF_SIZE]; // Used to populate
                                         // response in buffer
-
+static char scratch_buffer[BUFF_SIZE];  // Used as intermediate
+                                        // between commands
 /**
  * @brief Check if response terminates with S3/S4 characters
  *
@@ -1910,6 +1952,108 @@ static wHalErrorCode handle_real_time_clock_response(char *   p_command_buffer,
 }
 
 /**
+ * @brief Handler for +ULSTFILE on initialization time command response
+ * processing
+ *
+ * @param p_command_buffer the command sent to the ublox module
+ * @param command_length the length of the command string
+ * @param p_response_buffer the response from the ublox module
+ * @param response_length the length of the response string
+ * @return wHalErrorCode BUSY if command not complete yet, NO_ERROR if
+ * successful response received, GSM_ERROR if error response received,
+ * GSM_UNEXPECTED_RESPONSE if unknown response received
+ */
+static wHalErrorCode
+handle_init_list_files_for_delete_response(char *   p_command_buffer,
+                                           uint32_t command_length,
+                                           char *   p_response_buffer,
+                                           uint32_t response_length)
+{
+    wHalErrorCode error = wHalErrorCode::GSM_UNEXPECTED_RESPONSE;
+    bool          error_code_valid;
+
+    if (response_precheck(p_response_buffer,
+                          response_length,
+                          error,
+                          error_code_valid))
+    {
+        if (error_code_valid)
+        {
+            return error;
+        }
+        else
+        {
+            do
+            {
+                const char prefix_pattern[] = "\\+ULSTFILE:\\s*";
+
+                int        prefix_length;
+                int        prefix_index;
+
+                // Check if expected prefix has shown up
+                prefix_index = re_match(prefix_pattern,
+                                        p_response_buffer,
+                                        response_length,
+                                        &prefix_length);
+
+                if (prefix_index == RE_NO_MATCH_INDEX)
+                {
+                    break;
+                }
+
+                // skip over the prefix
+                p_response_buffer += prefix_index + prefix_length;
+                response_length -= prefix_index + prefix_length;
+
+                int len;
+                int first_quote_index;
+
+                // Check if filename has shown up
+                first_quote_index =
+                    re_match("\"", p_response_buffer, response_length, &len);
+
+                if (first_quote_index == RE_NO_MATCH_INDEX)
+                {
+                    // No files to delete
+                    init_tracker.has_files_to_delete = false;
+                }
+                else
+                {
+                    int end_quote_index =
+                        re_match("\"",
+                                 &p_response_buffer[first_quote_index + 1],
+                                 response_length - (first_quote_index + 1),
+                                 &len);
+
+                    if (end_quote_index == RE_NO_MATCH_INDEX)
+                    {
+                        // No files to delete
+                        init_tracker.has_files_to_delete = false;
+                    }
+                    else
+                    {
+                        // Increment by 1 since we started searching at offset 1
+                        end_quote_index++;
+
+                        int filename_length =
+                            end_quote_index - first_quote_index + 1;
+
+                        memcpy(scratch_buffer,
+                               &p_response_buffer[first_quote_index],
+                               filename_length);
+                        scratch_buffer[filename_length] = NULL_TERMINATOR;
+                    }
+                }
+                // Wait for OK response
+                error = wHalErrorCode::BUSY;
+            } while (false);
+        }
+    }
+
+    return error;
+}
+
+/**
  * @brief Handler for +UDWNFILE command response prompt
  *
  * @param p_command_buffer the command sent to the ublox module
@@ -2321,6 +2465,24 @@ wHalErrorCode send_command(char *            p_command_buffer,
 }
 
 /**
+ * @brief Send "AT" command
+ *
+ * @param p_command_buffer command write buffer
+ * @param buffer_size size of command buffer in bytes
+ * @return wHalErrorCode UART_WRITE_FAILED if failed to write, BUSY if
+ * another write is occurring, UART_WRITE_COMPLETE if write completed,
+ * NO_ERROR otherwise
+ */
+wHalErrorCode send_dummy_command(char *p_command_buffer, uint32_t buffer_size)
+{
+    return send_command(p_command_buffer,
+                        buffer_size,
+                        "",
+                        0,
+                        at_command_type_t::ACTION);
+}
+
+/**
  * @brief Send command to the ublox module over UART
  *
  * @param p_command_buffer command write buffer
@@ -2381,30 +2543,23 @@ static wHalErrorCode get_signal_quality(char *   p_command_buffer,
                                         uint32_t buffer_size,
                                         const ublox_command_info_st *p_info)
 {
-    const char *p_command;
-    uint32_t    command_length;
-
     if (is_sara_module())
     {
         // Workaround for SARA
         // SARA does not support AT+CESQ command, so send dummy
         // AT command in it's place
-        p_command      = "AT";
-        command_length = sizeof("AT") - 1;
+        return send_dummy_command(p_command_buffer, buffer_size);
     }
     else
     {
         // Send AT+CESQ command
-        p_command      = p_info->p_command;
-        command_length = p_info->command_length;
+        return send_command(p_command_buffer,
+                            buffer_size,
+                            p_info->p_command,
+                            p_info->command_length,
+                            p_info->type,
+                            p_info->p_set_value);
     }
-
-    return send_command(p_command_buffer,
-                        buffer_size,
-                        p_command,
-                        command_length,
-                        p_info->type,
-                        p_info->p_set_value);
 }
 
 /**
@@ -2477,8 +2632,8 @@ static wHalErrorCode set_http_server_port(char *   p_command_buffer,
 }
 
 /**
- * @brief Send command to the ublox module over UART to set http authentication
- * username
+ * @brief Send command to the ublox module over UART to set http
+ * authentication username
  *
  * @param p_command_buffer command write buffer
  * @param buffer_size size of command buffer in bytes
@@ -2501,8 +2656,8 @@ static wHalErrorCode set_http_username(char *   p_command_buffer,
 }
 
 /**
- * @brief Send command to the ublox module over UART to set http authentication
- * password
+ * @brief Send command to the ublox module over UART to set http
+ * authentication password
  *
  * @param p_command_buffer command write buffer
  * @param buffer_size size of command buffer in bytes
@@ -2525,8 +2680,8 @@ static wHalErrorCode set_http_password(char *   p_command_buffer,
 }
 
 /**
- * @brief Send command to the ublox module over UART to write data to the ublox
- * filesystem
+ * @brief Send command to the ublox module over UART to write data to the
+ * ublox filesystem
  *
  * @param p_command_buffer command write buffer
  * @param buffer_size size of command buffer in bytes
@@ -2608,6 +2763,41 @@ static wHalErrorCode send_post_command(char *   p_command_buffer,
  * NO_ERROR otherwise
  */
 static wHalErrorCode
+send_init_delete_file_command(char *                       p_command_buffer,
+                              uint32_t                     buffer_size,
+                              const ublox_command_info_st *p_info)
+{
+
+    if (init_tracker.has_files_to_delete)
+    {
+        // Send AT+UDELFILE command
+        printf("Deleting file %s\n", scratch_buffer);
+        return send_command(p_command_buffer,
+                            buffer_size,
+                            p_info->p_command,
+                            p_info->command_length,
+                            p_info->type,
+                            p_info->p_set_value,
+                            scratch_buffer);
+    }
+    else
+    {
+        // No file to delete. Send dummy AT command
+        return send_dummy_command(p_command_buffer, buffer_size);
+    }
+}
+
+/**
+ * @brief Send delete file command data to the ublox filesystem
+ *
+ * @param p_command_buffer command write buffer
+ * @param buffer_size size of command buffer in bytes
+ * @param p_info command information to prepare into write buffer
+ * @return wHalErrorCode UART_WRITE_FAILED if failed to write, BUSY if
+ * another write is occurring, UART_WRITE_COMPLETE if write completed,
+ * NO_ERROR otherwise
+ */
+static wHalErrorCode
 send_delete_file_command(char *                       p_command_buffer,
                          uint32_t                     buffer_size,
                          const ublox_command_info_st *p_info)
@@ -2646,8 +2836,8 @@ static void send_sequence(const ublox_command_info_st *p_sequence,
         {
             case command_state_t::NOT_ACTIVE:
             {
-                // Always read max length and abort when last line of response
-                // has been received
+                // Always read max length and abort when last line of
+                // response has been received
                 error = w_hal_uart_read_data(
                     GSM_UART_CHANNEL,
                     reinterpret_cast<uint8_t *>(response_buffer),
@@ -2761,13 +2951,18 @@ wHalErrorCode w_hal_gsm_init()
         request_tracker.current_handle[index] = INVALID_GSM_HANDLE;
     }
 
-    request_tracker.deleting_handle = INVALID_GSM_HANDLE;
-    request_tracker.closing_handle  = INVALID_GSM_HANDLE;
-    request_tracker.upload_handle   = INVALID_GSM_HANDLE;
-    request_tracker.p_upload_buffer = nullptr;
-    request_tracker.upload_size     = 0;
+    request_tracker.deleting_handle  = INVALID_GSM_HANDLE;
+    request_tracker.closing_handle   = INVALID_GSM_HANDLE;
+    request_tracker.upload_handle    = INVALID_GSM_HANDLE;
+    request_tracker.p_upload_buffer  = nullptr;
+    request_tracker.upload_size      = 0;
+
+    init_tracker.has_files_to_delete = false;
 
     memset(&ublox_info, 0, sizeof(ublox_info));
+    memset(command_buffer, 0, sizeof(command_buffer));
+    memset(response_buffer, 0, sizeof(response_buffer));
+    memset(scratch_buffer, 0, sizeof(scratch_buffer));
 
     // Reset the ublox module
     w_hal_gsm_reset();
@@ -2801,6 +2996,19 @@ wHalErrorCode w_hal_gsm_init()
     send_sequence(command_sequence_tracker.p_sequence,
                   command_sequence_tracker.count,
                   true);
+
+    // Run cleanup sequence until files are deleted
+    init_tracker.has_files_to_delete = true;
+    while (init_tracker.has_files_to_delete)
+    {
+        w_hal_gsm_setup_sequence(init_file_cleanup_sequence,
+                                 sizeof(init_file_cleanup_sequence) /
+                                     sizeof(ublox_command_info_st));
+
+        send_sequence(command_sequence_tracker.p_sequence,
+                      command_sequence_tracker.count,
+                      true);
+    }
 
     return wHalErrorCode::NO_ERROR;
 }
@@ -2910,7 +3118,8 @@ wHalErrorCode w_hal_gsm_open_post_request(wGsmTransferHandle &handle)
  * @param size size of buffer data
  * @param handle handle for open post request
  * @return wHalErrorCode BUSY if request cannot be serviced now,
- * GSM_INVALID_HANDLE if handle is not open or is invalid, NO_ERROR otherwise
+ * GSM_INVALID_HANDLE if handle is not open or is invalid, NO_ERROR
+ * otherwise
  */
 wHalErrorCode
 w_hal_gsm_upload(uint8_t *p_buffer, uint32_t size, wGsmTransferHandle handle)
@@ -3017,7 +3226,8 @@ bool w_hal_gsm_check_post_request_closed(wGsmTransferHandle handle)
 /**
  * @brief Run background activities for GSM HAL
  *
- * @return wHalErrorCode BUSY if there is work to be done, NO_ERROR otherwise
+ * @return wHalErrorCode BUSY if there is work to be done, NO_ERROR
+ * otherwise
  */
 wHalErrorCode w_hal_gsm_handler()
 {
@@ -3051,7 +3261,7 @@ wHalErrorCode w_hal_gsm_handler()
 void w_hal_gsm_print_info()
 {
     printf("\nGSM Initialization Information:\n\n");
-    printf("Operator Name: %s\n", ublox_info.manufacturer_name);
+    printf("Manufacturer Name: %s\n", ublox_info.manufacturer_name);
     printf("Model Name: %s\n", ublox_info.model_name);
     printf("FW Version: %s\n", ublox_info.fw_version);
     printf("Modem and Application Version: %s\n",
