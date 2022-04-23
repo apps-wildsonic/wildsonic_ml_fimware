@@ -2929,6 +2929,61 @@ void w_hal_gsm_setup_sequence(const ublox_command_info_st *p_sequence,
 }
 
 /**
+ * @brief Keep sending AT command until device responds with OK
+ *
+ * @return wHalErrorCode NO_ERROR
+ */
+static wHalErrorCode w_hal_gsm_wait_for_modem_ready()
+{
+    static char   init_command[] = "AT\r";
+    wHalErrorCode error;
+
+    error = w_hal_uart_read_data(GSM_UART_CHANNEL,
+                                 reinterpret_cast<uint8_t *>(response_buffer),
+                                 BUFF_SIZE);
+    SYSTEM_ASSERT_EQUAL(error, wHalErrorCode::UART_READ_IN_PROGRESS);
+
+    while (true)
+    {
+        error = w_hal_uart_write_data(GSM_UART_CHANNEL,
+                                      reinterpret_cast<uint8_t *>(init_command),
+                                      sizeof(init_command) - 1);
+        SYSTEM_ASSERT_NOT_EQUAL(error, wHalErrorCode::UART_WRITE_FAILED);
+        SYSTEM_ASSERT_NOT_EQUAL(error, wHalErrorCode::BUSY);
+
+        // This should be enough time for command to go out and get a response
+        w_hal_system_delay_ms(100);
+
+        error = w_hal_uart_check_write_status(GSM_UART_CHANNEL);
+        SYSTEM_ASSERT_NOT_EQUAL(error, wHalErrorCode::UART_WRITE_IN_PROGRESS);
+
+        // Got some response?
+        if (response_buffer[0] != NULL_TERMINATOR)
+        {
+            bool done = is_response_OK(response_buffer, BUFF_SIZE);
+
+            error     = w_hal_uart_stop_read(GSM_UART_CHANNEL);
+            SYSTEM_ASSERT_EQUAL(error, wHalErrorCode::UART_READ_STOPPED);
+            memset(response_buffer, 0, sizeof(response_buffer));
+
+            if (done)
+            {
+                break;
+            }
+
+            // restart read
+            error = w_hal_uart_read_data(
+                GSM_UART_CHANNEL,
+                reinterpret_cast<uint8_t *>(response_buffer),
+                BUFF_SIZE);
+            SYSTEM_ASSERT_EQUAL(error, wHalErrorCode::UART_READ_IN_PROGRESS);
+        }
+    }
+
+    return wHalErrorCode::NO_ERROR;
+}
+
+/**
  * @brief Initialize GSM module
  *
  * @return wHalErrorCode NO_ERROR if successful, error code otherwise
@@ -2987,6 +3042,9 @@ wHalErrorCode w_hal_gsm_init()
     SYSTEM_ASSERT_EQUAL(error, wHalErrorCode::NO_ERROR);
     error = w_hal_uart_flush(GSM_UART_CHANNEL);
     SYSTEM_ASSERT_EQUAL(error, wHalErrorCode::NO_ERROR);
+
+    // Wait for gsm ready
+    w_hal_gsm_wait_for_modem_ready();
 
     // Setup sequence tracker
     w_hal_gsm_setup_sequence(init_sequence,
