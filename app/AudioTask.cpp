@@ -154,7 +154,12 @@ bool AudioTask::handle_detect_response()
                 }
 
                 comm_msg.initialize(buffer_id, last);
+#if COMM_CORE == INVALID_CORE_NUM
+                // Fake response
+                m_p_comm_response_queue->push(comm_request_id);
+#else
                 m_p_comm_request_queue->push(comm_request_id);
+#endif
             }
             else
             {
@@ -332,8 +337,12 @@ bool AudioTask::process_audio_samples()
 
                 // Setup and send storage message
                 storage_msg.initialize(m_buffer_tracker.buffer_id);
+#if STORAGE_CORE == INVALID_CORE_NUM
+                // Fake response
+                m_p_storage_response_queue->push(storage_request_id);
+#else
                 m_p_storage_request_queue->push(storage_request_id);
-
+#endif
                 // Expecting a response for each message
                 // Buffer cannot be released back to pool until
                 // responses have come back
