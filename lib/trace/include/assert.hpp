@@ -1,6 +1,8 @@
 #ifndef LIB_TRACE_INCLUDE_ASSERT_HPP
 #define LIB_TRACE_INCLUDE_ASSERT_HPP
 
+#include "w_hal_system.hpp"
+
 #include <stdint.h>
 #include <stdio.h>
 
@@ -78,6 +80,8 @@ inline void _assert(const char *           comparator,
                     const char *           file,
                     int                    line)
 {
+    w_hal_system_set_error_led(true);
+
     printf("ASSERT %s #%d: %s (Value:0x%llx) %s %s (Value:0x%llx)\n",
            file,
            line,
@@ -181,6 +185,8 @@ inline void _assert_in_set(const char * expr,
             return;
         }
     }
+
+    w_hal_system_set_error_led(true);
 
     printf("ASSERT %s #%d: %s (Value:0x%llx) not in set of %lu values\n",
            file,

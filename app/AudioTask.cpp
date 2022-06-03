@@ -23,6 +23,8 @@ void AudioTask::initialize(queues_info_t &queues_info)
         m_buffer_active_count[buffer_id] = 0;
     }
     m_num_active_buffers        = 0;
+    m_activity_counter          = 0;
+    m_activity_led              = false;
 
     m_num_requests_after_detect = 0;
     m_num_requests_since_last   = 0;
@@ -355,6 +357,15 @@ bool AudioTask::process_audio_samples()
 
                 // Can now clear buffer tracker
                 m_buffer_tracker.buffer_id = INVALID_BUFFER_ID;
+
+                m_activity_counter += (BUFFER_SIZE / BYTES_PER_AUDIO_SAMPLE);
+                if (m_activity_counter >= AUDIO_SAMPLE_RATE)
+                {
+                    m_activity_counter -= AUDIO_SAMPLE_RATE;
+
+                    m_activity_led = !m_activity_led;
+                    w_hal_system_set_activity_led(m_activity_led);
+                }
             }
         }
 

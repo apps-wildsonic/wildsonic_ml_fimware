@@ -7,11 +7,11 @@
 #include "fcr_regs.h"
 #include "gcr_regs.h"
 #include "icc.h"
+#include "led.h"
 #include "mxc_assert.h"
 #include "mxc_delay.h"
 #include "mxc_device.h"
 #include "mxc_sys.h"
-
 #include <stdio.h>
 #include <time.h>
 
@@ -48,6 +48,7 @@ extern "C" void __attribute__((interrupt("machine"))) DMA3_IRQHandler(void)
  */
 wHalErrorCode w_hal_system_init(time_t *p_time)
 {
+    w_hal_system_set_power_led(true);
 
 #if defined(BOARD_FTHR_REVA) && (__CORE__ == CORE_0)
     // Wait for PMIC 1.8V to become available, about 180ms after power up.
@@ -162,4 +163,62 @@ void w_hal_system_delay_ms(uint32_t ms)
 void w_hal_system_delay(uint32_t sec)
 {
     MXC_Delay(SEC(sec));
+}
+
+/**
+ * @brief Set error led
+ *
+ * @param on true if on, false if off
+ */
+void w_hal_system_set_error_led(bool on)
+{
+    if (on)
+    {
+        // Other led need to be off for red to show
+        LED_On(LED_RED);
+        LED_Off(LED_BLUE);
+        LED_Off(LED_GREEN);
+    }
+    else
+    {
+        LED_Off(LED_RED);
+        LED_On(LED_BLUE);
+    }
+}
+
+/**
+ * @brief Set activity led
+ *
+ * @param on true if on, false if off
+ */
+void w_hal_system_set_activity_led(bool on)
+{
+    if (on)
+    {
+        // Other led need to be off for green to show
+        LED_Off(LED_BLUE);
+        LED_On(LED_GREEN);
+    }
+    else
+    {
+        LED_On(LED_BLUE);
+        LED_Off(LED_GREEN);
+    }
+}
+
+/**
+ * @brief Set power led
+ *
+ * @param on true if on, false if off
+ */
+void w_hal_system_set_power_led(bool on)
+{
+    if (on)
+    {
+        LED_On(LED_BLUE);
+    }
+    else
+    {
+        LED_Off(LED_BLUE);
+    }
 }

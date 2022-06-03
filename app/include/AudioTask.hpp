@@ -82,6 +82,9 @@ class AudioTask :
     uint8_t  m_buffer_active_count[NUM_BUFFERS]; // Number of modules using each
                                                  // buffer
 
+    uint32_t m_activity_counter; // Activity counter
+    bool     m_activity_led;     // State of activity led
+
     buffer_tracker_st
         m_buffer_tracker; // Tracker information for managing a buffer
 

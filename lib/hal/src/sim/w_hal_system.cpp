@@ -25,3 +25,30 @@ wHalErrorCode w_hal_system_post_init()
 {
     return wHalErrorCode::NO_ERROR;
 }
+
+/**
+ * @brief Set error led
+ *
+ * @param on true if on, false if off
+ */
+void w_hal_system_set_error_led(bool on)
+{
+}
+
+/**
+ * @brief Set activity led
+ *
+ * @param on true if on, false if off
+ */
+void w_hal_system_set_activity_led(bool on)
+{
+}
+
+/**
+ * @brief Set power led
+ *
+ * @param on true if on, false if off
+ */
+void w_hal_system_set_power_led(bool on)
+{
+}
