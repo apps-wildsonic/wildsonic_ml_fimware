@@ -7,6 +7,16 @@
 #include "WAVFile.hpp"
 #include "constants.hpp"
 
+#include <bits/stdc++.h>
+#include <dirent.h>
+#include <iostream>
+#include <string>
+#include <sys/stat.h>
+#include <sys/types.h>
+#include <unistd.h>
+
+using namespace std;
+
 // Structure to store the file pointer and whether the file is closed or opened
 struct file_t
 {
@@ -22,6 +32,9 @@ static file_t   file;         // Variable to store the
 static uint16_t data_counter; // Counter to use to check
                               // sample value against
 
+const uint32_t  DIR_LENGTH = 2048;
+static char     root_folder[DIR_LENGTH];
+
 /**
  * @brief : Initialises the SD card, Mounts the SD card and formats if
  * filesystem doesn't match
@@ -33,6 +46,26 @@ wHalErrorCode   w_hal_sd_card_init()
     file.remainingExpectedBytes = 0;
 
     data_counter                = 0;
+
+    getcwd(root_folder, DIR_LENGTH);
+
+    int length = strlen(root_folder);
+
+    umask(0);
+
+    int err;
+    if ((length >= 3) && (strcmp(&root_folder[length - 3], "app") == 0))
+    {
+        err = chdir("../build/out/SIM/");
+    }
+    else
+    {
+        err = chdir("../../../../build/out/SIM/");
+    }
+    SYSTEM_ASSERT_EQUAL(err, 0);
+
+    getcwd(root_folder, DIR_LENGTH);
+    printf("Current working directory: %s\n", root_folder);
 
     return (wHalErrorCode::NO_ERROR);
 }
@@ -93,14 +126,104 @@ bool w_hal_sd_card_check_space()
 wHalErrorCode w_hal_sd_card_create_folder(const char *p_folder_name,
                                           uint32_t    folder_name_length)
 {
-    return (wHalErrorCode::NO_ERROR);
+    int err = mkdir((std::string("./") + p_folder_name).c_str(),
+                    S_IRWXU | S_IRWXG | S_IRWXO);
+
+    if (err == -1)
+    {
+        int errsv = errno;
+        if (errsv == EEXIST)
+        {
+            return wHalErrorCode::SD_CARD_FOLDER_EXIST;
+        }
+        else
+        {
+            return wHalErrorCode::SD_CARD_FOLDER_CREATE_FAILED;
+        }
+    }
+    else
+    {
+        return wHalErrorCode::NO_ERROR;
+    }
+}
+
+/**
+ * @brief : Function to get the last folder or file created
+ *
+ * @param p_found_name : Pointer to file or folder name
+ * @param found_name_length : Length of the file or folder name string
+ * @param is_file_folder_valid_func : function to tell if file/folder is valid
+ * @param compare_file_folder_func : function to compare files/folders
+ * @param find_folder : If the value is true then find the 'folder' or else
+ * find the 'file' created
+ * @return wHalErrorCode : return enum type error code value
+ */
+static wHalErrorCode
+w_hal_sd_card_last_folder_file(char *                p_found_name,
+                               uint32_t              found_name_length,
+                               sd_is_file_valid_func is_file_folder_valid_func,
+                               sd_compare_files_func compare_file_folder_func,
+                               bool                  find_folder)
+{
+    bool              found = false;
+    w_hal_file_info_t whal_found_info;
+
+    struct dirent *   d;
+    DIR *             dr;
+    dr = opendir(".");
+    if (dr != nullptr)
+    {
+        for (d = readdir(dr); d != nullptr; d = readdir(dr))
+        {
+            uint32_t          fname_length = strlen(d->d_name);
+
+            w_hal_file_info_t whal_file_info;
+            whal_file_info.p_file_name      = d->d_name;
+            whal_file_info.file_name_length = strlen(d->d_name) + 1;
+            whal_file_info.date             = 0;
+            whal_file_info.time             = 0;
+            whal_file_info.size             = 1;
+
+            if (!is_file_folder_valid_func(&whal_file_info))
+            {
+                continue;
+            }
+
+            if (!found ||
+                compare_file_folder_func(&whal_file_info, &whal_found_info))
+            {
+                bool is_folder = (d->d_type == DT_DIR);
+                if ((find_folder && is_folder) || (!find_folder && !is_folder))
+                {
+                    // Account for nullptr when checking length
+                    SYSTEM_ASSERT_LT(fname_length, found_name_length);
+
+                    // save found information
+                    strcpy(p_found_name, d->d_name);
+                    memcpy(&whal_found_info,
+                           &whal_file_info,
+                           sizeof(whal_file_info));
+                    whal_found_info.p_file_name = p_found_name;
+                    found                       = true;
+                }
+            }
+        }
+        closedir(dr);
+    }
+
+    if (found)
+    {
+        return wHalErrorCode::NO_ERROR;
+    }
+    else
+    {
+        return wHalErrorCode::SD_CARD_FOLDER_EMPTY;
+    }
 }
 
 /**
  * @brief : Find the last folder created
  *
- * @param p_search_folder_name : Pointer to path of the folder
- * @param search_folder_name_length : Length of the folder path string
  * @param p_folder_name : Pointer to store folder name
  * @param folder_name_length : Length of the folder name string
  * @param is_file_valid_func : function to tell if folder is valid
@@ -108,14 +231,47 @@ wHalErrorCode w_hal_sd_card_create_folder(const char *p_folder_name,
  * @return wHalErrorCode : return enum type error code value
  */
 wHalErrorCode
-w_hal_sd_card_last_folder_created(const char *p_search_folder_name,
-                                  uint32_t    search_folder_name_length,
-                                  char *      p_folder_name,
-                                  uint32_t    folder_name_length,
+w_hal_sd_card_last_folder_created(char *                p_folder_name,
+                                  uint32_t              folder_name_length,
                                   sd_is_file_valid_func is_folder_valid_func,
                                   sd_compare_files_func compare_folder_func)
 {
-    return wHalErrorCode::SD_CARD_FOLDER_EMPTY;
+    wHalErrorCode error_code; // Variable to store the
+                              // w_hal_error_code enum type
+    bool find_folder = true;  // Flag to identify to get last folder created
+    // Store the last folder created
+    error_code       = w_hal_sd_card_last_folder_file(p_folder_name,
+                                                folder_name_length,
+                                                is_folder_valid_func,
+                                                compare_folder_func,
+                                                find_folder);
+
+    return (error_code);
+}
+
+/**
+ * @brief : Checks if file or directory exists
+ *
+ * @param p_name : Pointer to file or directory name
+ * @param name_length : Length of the name string
+ * @return wHalErrorCode : NO_ERROR if file or folder exists,
+ * SD_CARD_FOLDER_DOES_NOT_EXIST or SD_CARD_FILE_DOES_NOT_EXIST otherwise
+ */
+wHalErrorCode w_hal_sd_card_check_exists(const char *p_name,
+                                         uint32_t    name_length)
+{
+    struct stat buf;
+
+    int         err = stat(p_name, &buf);
+
+    if (err != 0)
+    {
+        return wHalErrorCode::SD_CARD_FOLDER_DOES_NOT_EXIST;
+    }
+    else
+    {
+        return wHalErrorCode::NO_ERROR;
+    }
 }
 
 /**
@@ -129,7 +285,24 @@ w_hal_sd_card_last_folder_created(const char *p_search_folder_name,
 wHalErrorCode w_hal_sd_card_goto_folder(const char *p_folder_name,
                                         uint32_t    folder_name_length)
 {
-    return (wHalErrorCode::NO_ERROR);
+    int err;
+    if (strcmp(p_folder_name, "/") == 0)
+    {
+        err = chdir(root_folder);
+    }
+    else
+    {
+        err = chdir(p_folder_name);
+    }
+
+    if (err != 0)
+    {
+        return (wHalErrorCode::SD_CARD_FOLDER_CHANGE_FAILED);
+    }
+    else
+    {
+        return wHalErrorCode::NO_ERROR;
+    }
 }
 
 /**
@@ -142,22 +315,18 @@ wHalErrorCode w_hal_sd_card_goto_folder(const char *p_folder_name,
 wHalErrorCode w_hal_sd_card_delete_folder(const char *p_folder_name,
                                           uint32_t    folder_name_length)
 {
-    return (wHalErrorCode::NO_ERROR);
+    return (wHalErrorCode::NOT_IMPLEMENTED);
 }
 
 /**
  * @brief : creates and opens file.
  *
- * @param p_folder_name : Pointer to folder name
- * @param folder_name_length : Length of the folder name string
  * @param p_file_name : Pointer to file name
  * @param file_name_length : Length of the file name string
  * @param file_handle [out] : Stores the file handle
  * @return wHalErrorCode : return enum type error code value
  */
-wHalErrorCode w_hal_sd_card_create_file(const char * p_folder_name,
-                                        uint32_t     folder_name_length,
-                                        const char * p_file_name,
+wHalErrorCode w_hal_sd_card_create_file(const char * p_file_name,
                                         uint32_t     file_name_length,
                                         wFileHandle &file_handle)
 {
@@ -175,16 +344,12 @@ wHalErrorCode w_hal_sd_card_create_file(const char * p_folder_name,
 /**
  * @brief : opens file.
  *
- * @param p_folder_name : Pointer to folder name
- * @param folder_name_length : Length of the folder name string
  * @param p_file_name : Pointer to file name
  * @param file_name_length : Length of the file name string
  * @param file_handle [out] : Stores the file handle
  * @return wHalErrorCode : return enum type error code value
  */
-wHalErrorCode w_hal_sd_card_open_file(const char * p_folder_name,
-                                      uint32_t     folder_name_length,
-                                      const char * p_file_name,
+wHalErrorCode w_hal_sd_card_open_file(const char * p_file_name,
                                       uint32_t     file_name_length,
                                       wFileHandle &file_handle)
 {
@@ -194,8 +359,6 @@ wHalErrorCode w_hal_sd_card_open_file(const char * p_folder_name,
 /**
  * @brief : Get the last file created
  *
- * @param p_search_folder_name : Pointer to name of the folder name
- * @param search_folder_name_length : Length of the folder name string
  * @param p_file_name : Pointer to store file name
  * @param file_name_length : Length of the file name string
  * @param is_file_valid_func : function to tell if file is valid
@@ -203,14 +366,22 @@ wHalErrorCode w_hal_sd_card_open_file(const char * p_folder_name,
  * @return wHalErrorCode : return enum type error code value
  */
 wHalErrorCode
-w_hal_sd_card_last_file_created(const char *          p_search_folder_name,
-                                uint32_t              search_folder_name_length,
-                                char *                p_file_name,
+w_hal_sd_card_last_file_created(char *                p_file_name,
                                 uint32_t              file_name_length,
                                 sd_is_file_valid_func is_file_valid_func,
                                 sd_compare_files_func compare_files_func)
 {
-    return (wHalErrorCode::SD_CARD_FOLDER_EMPTY);
+    wHalErrorCode error_code; // Variable to store the
+                              // w_hal_error_code enum type
+    bool find_folder = false; // Flag to identify to get last file created
+    // Store the last file created
+    error_code       = w_hal_sd_card_last_folder_file(p_file_name,
+                                                file_name_length,
+                                                is_file_valid_func,
+                                                compare_files_func,
+                                                find_folder);
+
+    return (error_code);
 }
 
 /**
@@ -313,15 +484,11 @@ wHalErrorCode w_hal_sd_card_read_from_file(void *      p_buffer,
 /**
  * @brief : Delete particular file in the given the absolute path.
  *
- * @param p_folder_name : Pointer to folder name
- * @param folder_name_length : Length of the folder name string
  * @param p_file_name : Pointer to file name
  * @param file_name_length : Length of the file name string
  * @return wHalErrorCode : return enum type error code value
  */
-wHalErrorCode w_hal_sd_card_delete_file(const char *p_folder_name,
-                                        uint32_t    folder_name_length,
-                                        const char *p_file_name,
+wHalErrorCode w_hal_sd_card_delete_file(const char *p_file_name,
                                         uint32_t    file_name_length)
 {
     return (wHalErrorCode::NOT_IMPLEMENTED);

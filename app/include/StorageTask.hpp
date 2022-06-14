@@ -27,9 +27,9 @@ class StorageTask :
 
   private:
     static const uint32_t TOTAL_WAV_FILE_SIZE =
-        sizeof(wav_header_t) +
-        TOTAL_WAV_FILE_SAMPLE_DATA_SIZE; // WAV file size in bytes
-                                         // to be written
+        sizeof(wav_header_t) + TOTAL_WAV_FILE_SAMPLE_DATA_SIZE; // WAV file size
+                                                                // in bytes
+                                                                // to be written
 
     static const uint32_t WRITE_CHUNK_SIZE = SECTOR_SIZE_4K; // Assumed to be
                                                              // multiple of
@@ -41,14 +41,25 @@ class StorageTask :
 
     static const char     DEVICE_NAME[]; // Device name string
 
-    static const char     ROOT_DIR[];             // Path to root
-                                                  // directory of sd card
-    static const char     FOLDER_FORMAT_STRING[]; // Folder name format string
-    static const char     FILE_FORMAT_STRING[];   // File name format string
+    static const char     ROOT_DIR[];           // Path to root
+                                                // directory of sd card
+    static const char     FILE_FORMAT_STRING[]; // File name format string
 
     static const char     FILE_FOLDER_SEARCH_PREFIX[]; // File or folder
                                                        // search prefix
     static const char     WAV_FILE_SEARCH_SUFFIX[];    // File search suffix
+
+    static const char     MINUTE_FOLDER_FORMAT_STRING[]; // Minute folder name
+                                                         // format string
+    static const char     HOUR_FOLDER_FORMAT_STRING[];   // Hour folder name
+                                                         // format string
+    static const char     DAY_IN_MONTH_FOLDER_FORMAT_STRING[]; // Day in month
+                                                               // folder name
+                                                               // format string
+    static const char     MONTH_FOLDER_FORMAT_STRING[]; // Month folder name
+                                                        // format string
+    static const char     YEAR_FOLDER_FORMAT_STRING[];  // Year folder name
+                                                        // format string
 
     /**
      * @brief State of execution in Storage Task
@@ -69,6 +80,21 @@ class StorageTask :
         SEND_RESPONSE,         // Send response for request
         CLOSE_FILE,            // Close file
         WAIT_FOR_CLOSE_FILE,   // Wait for file to be closed
+    };
+
+    /**
+     * @brief
+     * Folder level starting with deepest folder
+     */
+    enum folder_level_t : uint8_t
+    {
+        FIRST,
+        MINUTE = FIRST,
+        HOUR,
+        DAY_IN_MONTH,
+        MONTH,
+        YEAR,
+        NUM_LEVELS,
     };
 
     /**
@@ -97,44 +123,72 @@ class StorageTask :
                                                        // of current request
     };
 
-    // Check if file on file system a valid wav file written by device
-    static bool        is_folder_valid(w_hal_file_info_t *p_folder_info);
+    // Check if year folder on file system a valid wav file written by device
+    static bool is_year_folder_valid(w_hal_file_info_t *p_folder_info);
+
+    // Check if month folder on file system a valid wav file written by device
+    static bool is_month_folder_valid(w_hal_file_info_t *p_folder_info);
+
+    // Check if day in month folder on file system a valid wav file written by
+    // device
+    static bool is_day_in_month_folder_valid(w_hal_file_info_t *p_folder_info);
+
+    // Check if hour folder on file system a valid wav file written by device
+    static bool is_hour_folder_valid(w_hal_file_info_t *p_folder_info);
+
+    // Check if minute folder on file system a valid wav file written by device
+    static bool is_minute_folder_valid(w_hal_file_info_t *p_folder_info);
 
     // Check if folder on file system a valid wav file written by device
-    static bool        is_wav_file_valid(w_hal_file_info_t *p_file_info);
+    static bool is_wav_file_valid(w_hal_file_info_t *p_file_info);
 
     // Compare wav files to see which one is newer
-    static bool        compare_wav_files(w_hal_file_info_t *p_file_info_1,
-                                         w_hal_file_info_t *p_file_info_2);
+    static bool compare_wav_files(w_hal_file_info_t *p_file_info_1,
+                                  w_hal_file_info_t *p_file_info_2);
 
     // Compare folders to see which one is newer
-    static bool        compare_folders(w_hal_file_info_t *p_folder_info_1,
-                                       w_hal_file_info_t *p_folder_info_2);
+    static bool compare_folders(w_hal_file_info_t *p_folder_info_1,
+                                w_hal_file_info_t *p_folder_info_2);
 
     // Setup current timestamp
-    void               setup_current_time();
+    void        setup_current_time();
+
+    // Check if new folder is needed and create one.
+    void        check_new_folder(tm &tm_struct, folder_level_t folder_level);
 
     // Check if wav file is opened and being tracked.
     // If not, then create one and setup tracker.
-    void               check_file_tracker();
+    void        check_file_tracker();
 
     // Check if a buffer has been fully processed.
     // If so, send response for request.
-    void               check_send_request_response();
+    void        check_send_request_response();
 
     file_tracker_st    m_file_tracker;    // File tracker
     request_tracker_st m_request_tracker; // Request tracker
 
     wav_header_t       m_wav_header; // Header for WAV file
 
-    char    m_folder_name[FOLDER_NAME_MAX_LENGTH + 1]; // Folder name string
-    char    m_file_name[FILE_NAME_MAX_LENGTH + 1];     // File name string
+    char     m_folder_name[FOLDER_NAME_MAX_LENGTH + 1]; // Folder name string
+    char     m_file_name[FILE_NAME_MAX_LENGTH + 1];     // File name string
 
-    time_t  m_current_time; // Current time to use to
-                            // populate file and folder name
-    uint8_t m_current_hour; // Last seen hour of time.
-                            // Used to compare against hour of
-                            // current time after update.
+    time_t   m_current_time;       // Current time to use to
+                                   // populate file and folder name
+    uint8_t  m_current_minute;     // Last seen minute of time.
+                                   // Used to compare against hour of
+                                   // current time after update.
+    uint8_t  m_current_hour;       // Last seen hour of time.
+                                   // Used to compare against hour of
+                                   // current time after update.
+    uint8_t  m_current_dayInMonth; // Last seen day of time.
+                                   // Used to compare against hour of
+                                   // current time after update.
+    uint8_t  m_current_month;      // Last seen month of time.
+                                   // Used to compare against hour of
+                                   // current time after update.
+    uint16_t m_current_year;       // Last seen year of time.
+                                   // Used to compare against hour of
+                                   // current time after update.
 
     // Array of storage request messages
     StorageRequestMsg *m_p_storage_msgs;

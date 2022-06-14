@@ -109,7 +109,7 @@ sudo apt-get install gcc-arm-none-eabi
 On Linux, to install RISCV GNU tools:
 ```
 sudo apt install npm
-sudo npm install --global xpm@latest
+sudo npm install --global xpm@0.10.8
 xpm install --global @xpack-dev-tools/riscv-none-embed-gcc@10.1.0-1.1.1 --verbose
 ```
 
