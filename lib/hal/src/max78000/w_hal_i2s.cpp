@@ -64,8 +64,8 @@ wHalErrorCode                  w_hal_i2s_init()
 
     memset(i2s_rx_buffer, 0, sizeof(i2s_rx_buffer));
 
-    SYSTEM_ASSERT_EQUAL(BITS_PER_AUDIO_SAMPLE, BITS_PER_AUDIO_SAMPLE_16);
-    SYSTEM_ASSERT_EQUAL(AUDIO_SAMPLE_RATE, AUDIO_SAMPLE_RATE_16KHz);
+    static_assert(BITS_PER_AUDIO_SAMPLE == BITS_PER_AUDIO_SAMPLE_16,
+                  "Only support 16-bit samples here");
 
     // Configure I2S interface parameters
     i2s_instance.wordSize    = MXC_I2S_DATASIZE_WORD;
@@ -78,13 +78,43 @@ wHalErrorCode                  w_hal_i2s_init()
     i2s_instance.stereoMode  = MXC_I2S_MONO_LEFT_CH;
     i2s_instance.bitOrder    = MXC_I2S_MSB_FIRST;
 
-    // I2S clock = 12.288MHz / (2*(5 + 1)) = 1.024 MHz
-    // I2S sample rate = 1.024 MHz / 64 = 16kHz
-    i2s_instance.clkdiv      = 5;
-    i2s_instance.rawData     = NULL;
-    i2s_instance.txData      = NULL;
-    i2s_instance.rxData      = i2s_rx_buffer;
-    i2s_instance.length      = I2S_RX_BUFFER_SIZE;
+    // I2S clock = 12.288MHz / (2*(clkdiv + 1))
+    // Oversampling rate = 64
+    // I2S sample rate = I2S clock / (Oversampling rate)
+    switch (AUDIO_SAMPLE_RATE)
+    {
+        case AUDIO_SAMPLE_RATE_16KHz:
+        {
+            // I2S clock = 12.288MHz / (2*(5 + 1)) = 1.024 MHz
+            // I2S sample rate = 1.024 MHz / 64 = 16kHz
+            i2s_instance.clkdiv = 5;
+            break;
+        }
+        case AUDIO_SAMPLE_RATE_32KHz:
+        {
+            // I2S clock = 12.288MHz / (2*(2 + 1)) = 2.048 MHz
+            // I2S sample rate = 2.048 MHz / 64 = 32kHz
+            i2s_instance.clkdiv = 2;
+            break;
+        }
+        case AUDIO_SAMPLE_RATE_48KHz:
+        {
+            // I2S clock = 12.288MHz / (2*(1 + 1)) = 3.072 MHz
+            // I2S sample rate = 3.072 MHz / 64 = 48kHz
+            i2s_instance.clkdiv = 1;
+            break;
+        }
+        default:
+        {
+            // Unsupported sample rate
+            SYSTEM_ASSERT_TRUE(false);
+        }
+    }
+
+    i2s_instance.rawData = NULL;
+    i2s_instance.txData  = NULL;
+    i2s_instance.rxData  = i2s_rx_buffer;
+    i2s_instance.length  = I2S_RX_BUFFER_SIZE;
 
     if ((err = MXC_I2S_Init(&i2s_instance)) != E_NO_ERROR)
     {
