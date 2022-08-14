@@ -119,14 +119,17 @@ class CommRequestMsg :
     CommRequestMsg() = default;
 
     // Initialize the request message
-    void initialize(buffer_id_t buffer_id, bool last);
+    void     initialize(buffer_id_t buffer_id, uint32_t remaining_buffers);
 
     // Is this message indicates the last in series of comm request
-    bool is_last() const;
+    bool     is_last() const;
+
+    // Get remaining buffers after this one in comm request series
+    uint32_t get_remaining_buffers() const;
 
   private:
-    bool m_last; // Comm Request can come in multiple messages.
-                 // This indicates the last message
+    uint32_t m_remaining_buffers; // remaining buffers after this one in comm
+                                  // request series
 };
 
 /**
@@ -134,11 +137,14 @@ class CommRequestMsg :
  * Initialize the request message
  *
  * @param buffer_id id of the data buffer
+ * @param remaining_buffers remaining buffers after this one in comm request
+ * series
  */
-inline void CommRequestMsg::initialize(buffer_id_t buffer_id, bool last)
+inline void CommRequestMsg::initialize(buffer_id_t buffer_id,
+                                       uint32_t    remaining_buffers)
 {
     RequestMsg::initialize(buffer_id);
-    m_last = last;
+    m_remaining_buffers = remaining_buffers;
 }
 
 /**
@@ -149,7 +155,17 @@ inline void CommRequestMsg::initialize(buffer_id_t buffer_id, bool last)
  */
 inline bool CommRequestMsg::is_last() const
 {
-    return m_last;
+    return (m_remaining_buffers == 0);
+}
+
+/**
+ * @brief Get remaining buffers after this one in comm request series
+ *
+ * @return uint32_t remaining buffers after this one in comm request series
+ */
+inline uint32_t CommRequestMsg::get_remaining_buffers() const
+{
+    return m_remaining_buffers;
 }
 
 // Expand these to be derived classes if specific implementations are needed

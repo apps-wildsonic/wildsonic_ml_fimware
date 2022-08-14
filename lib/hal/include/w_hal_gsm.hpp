@@ -4,8 +4,9 @@
 #include "w_hal_error_code.hpp"
 #include <time.h>
 
-using wGsmTransferHandle                    = time_t;
-const wGsmTransferHandle INVALID_GSM_HANDLE = 0; // Invalid GSM handle
+using wGsmTransferHandle                         = time_t;
+const wGsmTransferHandle INVALID_GSM_HANDLE      = 0; // Invalid GSM handle
+const int                INVALID_GSM_UPLOAD_SIZE = -1;
 
 /**
  * @brief Initialize GSM module
@@ -24,11 +25,16 @@ time_t                   w_hal_gsm_get_init_time();
 /**
  * @brief Open a post request to be performed
  *
+ * @param p_file_name : file name for post request
  * @param handle [out] : handle for open post request
+ * @param total_size : total size of all the transfers (optional)
  * @return wHalErrorCode GSM_TRANSFER_NO_HANDLE_AVAILABLE if no handle
  * available. NO_ERROR otherwise.
  */
-wHalErrorCode w_hal_gsm_open_post_request(wGsmTransferHandle &handle);
+wHalErrorCode
+              w_hal_gsm_open_post_request(const char *        p_file_name,
+                                          wGsmTransferHandle &handle,
+                                          int total_size = INVALID_GSM_UPLOAD_SIZE);
 
 /**
  * @brief Add data to post request
@@ -39,8 +45,9 @@ wHalErrorCode w_hal_gsm_open_post_request(wGsmTransferHandle &handle);
  * @return wHalErrorCode BUSY if request cannot be serviced now,
  * GSM_INVALID_HANDLE if handle is not open or is invalid, NO_ERROR otherwise
  */
-wHalErrorCode
-w_hal_gsm_upload(uint8_t *p_buffer, uint32_t size, wGsmTransferHandle handle);
+wHalErrorCode w_hal_gsm_upload(const uint8_t *    p_buffer,
+                               uint32_t           size,
+                               wGsmTransferHandle handle);
 
 /**
  * @brief Check if post request for handle is actively uploading

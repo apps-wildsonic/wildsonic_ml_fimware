@@ -6,6 +6,8 @@
 
 #include "w_hal_i2s.hpp"
 
+#include <algorithm>
+
 /**
  * @brief
  * Set up and initialization for Audio Task
@@ -137,25 +139,36 @@ bool AudioTask::handle_detect_response()
             // Try to send a request to upload audio buffer data
             if (m_comm_request_pool.pop(comm_request_id))
             {
+                uint32_t remaining_requests =
+                    MAX_CONNECTED_COMM_REQUESTS - 1 -
+                    std::max(m_num_requests_after_detect,
+                             m_num_requests_since_last);
+
                 SYSTEM_ASSERT_NOT_EQUAL(comm_request_id, INVALID_COMM_MSG_ID);
                 CommRequestMsg &comm_msg = m_p_comm_msgs[comm_request_id];
                 bool            last     = false;
 
-                if (++m_num_requests_after_detect >=
+                SYSTEM_ASSERT_LT(m_num_requests_after_detect,
+                                 MAX_CONNECTED_COMM_REQUESTS);
+
+                if (++m_num_requests_after_detect ==
                     MAX_CONNECTED_COMM_REQUESTS)
                 {
                     m_num_requests_after_detect = 0;
                     last                        = true;
                 }
 
-                if (last || (++m_num_requests_since_last >=
+                SYSTEM_ASSERT_LT(m_num_requests_since_last,
+                                 MAX_CONNECTED_COMM_REQUESTS);
+
+                if (last || (++m_num_requests_since_last ==
                              MAX_CONNECTED_COMM_REQUESTS))
                 {
                     m_num_requests_since_last = 0;
                     last                      = true;
                 }
 
-                comm_msg.initialize(buffer_id, last);
+                comm_msg.initialize(buffer_id, remaining_requests);
 #if COMM_CORE == INVALID_CORE_NUM
                 // Fake response
                 m_p_comm_response_queue->push(comm_request_id);

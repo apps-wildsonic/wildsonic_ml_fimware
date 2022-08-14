@@ -51,7 +51,8 @@ const mxc_gpio_cfg_t gpio_cfg_uart2_flow_disable = {
  */
 struct uart_channel_tracker_t
 {
-    mxc_uart_req_t     req;                // request structure to MXC HAL
+    mxc_uart_req_t     read_req;           // read request structure to MXC HAL
+    mxc_uart_req_t     write_req;          // write request structure to MXC HAL
     uart_read_state_t  read_state;         // state of read operation
     uart_write_state_t write_state;        // state of write operation
     uint16_t           read_buffer_length; // read buffer size
@@ -420,25 +421,26 @@ w_hal_uart_write_data(uint8_t channel, const uint8_t *p_data, uint32_t length)
     SYSTEM_ASSERT_EQUAL(uart_channel[channel].write_state,
                         uart_write_state_t::NONE);
 
-    static mxc_uart_req_t req;
-    req.uart                          = MXC_UART_GET_UART(channel);
-    req.txData                        = p_data;
-    req.txLen                         = length;
-    req.rxLen                         = 0;
-    req.callback                      = write_callback_function;
+    mxc_uart_req_t *p_req             = &uart_channel[channel].write_req;
+    p_req->uart                       = MXC_UART_GET_UART(channel);
+    p_req->txData                     = p_data;
+    p_req->txLen                      = length;
+    p_req->rxLen                      = 0;
+    p_req->callback                   = write_callback_function;
 
     uart_channel[channel].write_state = uart_write_state_t::WRITE_IN_PROGRESS;
 
 #ifdef USE_DMA
-    int error = MXC_UART_TransactionDMA(&req);
+    int error = MXC_UART_TransactionDMA(p_req);
 #elif defined(USE_ASYNC)
-    int error = MXC_UART_TransactionAsync(&req);
+    int error = MXC_UART_TransactionAsync(p_req);
 #else
-    int error = MXC_UART_Transaction(&req);
+    int error = MXC_UART_Transaction(p_req);
 #endif
 
     if (error)
     {
+        printf("UART Write Transaction failed with error %d\n", error);
         return wHalErrorCode::UART_WRITE_FAILED;
     }
     else
@@ -467,7 +469,6 @@ wHalErrorCode w_hal_uart_check_write_status(uint8_t channel)
     {
         case uart_write_state_t::WRITE_DONE:
         {
-            uart_channel[channel].write_state = uart_write_state_t::NONE;
             error = wHalErrorCode::UART_WRITE_COMPLETE;
             break;
         }
@@ -489,6 +490,21 @@ wHalErrorCode w_hal_uart_check_write_status(uint8_t channel)
 }
 
 /**
+ * @brief Clear write completion status for channel
+ *
+ * @param channel UART channel, must be less than max channels
+ * @return wHalErrorCode NO_ERROR
+ */
+wHalErrorCode w_hal_uart_clear_write_completion_status(uint8_t channel)
+{
+    SYSTEM_ASSERT_EQUAL(uart_channel[channel].write_state,
+                        uart_write_state_t::WRITE_DONE);
+    uart_channel[channel].write_state = uart_write_state_t::NONE;
+
+    return wHalErrorCode::NO_ERROR;
+}
+
+/**
  * @brief Call back function for UART read completion
  *
  * @param req UART request information
@@ -507,8 +523,8 @@ static void read_callback_function(mxc_uart_req_t *p_req, int error)
  * @brief Receive data from UART to data buffer
  *
  * @param channel UART channel, must be less than max channels
- * @param p_data data buffer to write
- * @param length length of data buffer in bytes
+ * @param p_data data buffer to read into
+ * @param length length of data to read in bytes
  * @return wHalErrorCode UART_READ_FAILED if failed to issue read, BUSY if
  * another read is occurring, UART_READ_COMPLETE if read complete, NO_ERROR
  * otherwise
@@ -516,7 +532,7 @@ static void read_callback_function(mxc_uart_req_t *p_req, int error)
 wHalErrorCode
 w_hal_uart_read_data(uint8_t channel, uint8_t *p_data, uint32_t length)
 {
-    if (uart_channel[channel].read_state == uart_read_state_t::READ_IN_PROGRESS)
+    if (uart_channel[channel].read_state != uart_read_state_t::NONE)
     {
         return wHalErrorCode::BUSY;
     }
@@ -524,7 +540,7 @@ w_hal_uart_read_data(uint8_t channel, uint8_t *p_data, uint32_t length)
     SYSTEM_ASSERT_EQUAL(uart_channel[channel].read_state,
                         uart_read_state_t::NONE);
 
-    mxc_uart_req_t *p_req            = &uart_channel[channel].req;
+    mxc_uart_req_t *p_req            = &uart_channel[channel].read_req;
     p_req->uart                      = MXC_UART_GET_UART(channel);
     p_req->rxData                    = p_data;
     p_req->txLen                     = 0;
@@ -543,6 +559,7 @@ w_hal_uart_read_data(uint8_t channel, uint8_t *p_data, uint32_t length)
 
     if (error)
     {
+        printf("UART Read Transaction failed with error %d\n", error);
         return wHalErrorCode::UART_READ_FAILED;
     }
     else
@@ -566,7 +583,6 @@ wHalErrorCode w_hal_uart_check_read_status(uint8_t channel)
     {
         case uart_read_state_t::READ_DONE:
         {
-            uart_channel[channel].read_state = uart_read_state_t::NONE;
             error = wHalErrorCode::UART_READ_COMPLETE;
             break;
         }
@@ -586,6 +602,21 @@ wHalErrorCode w_hal_uart_check_read_status(uint8_t channel)
 }
 
 /**
+ * @brief Clear read completion status for channel
+ *
+ * @param channel UART channel, must be less than max channels
+ * @return wHalErrorCode NO_ERROR
+ */
+wHalErrorCode w_hal_uart_clear_read_completion_status(uint8_t channel)
+{
+    SYSTEM_ASSERT_EQUAL(uart_channel[channel].read_state,
+                        uart_read_state_t::READ_DONE);
+    uart_channel[channel].read_state = uart_read_state_t::NONE;
+
+    return wHalErrorCode::NO_ERROR;
+}
+
+/**
  * @brief Stop current outstanding read
  *
  * @param channel UART channel, must be less than max channels
@@ -596,11 +627,11 @@ wHalErrorCode w_hal_uart_stop_read(uint8_t channel)
 {
     wHalErrorCode error_code;
 
+    __disable_irq();
     switch (uart_channel[channel].read_state)
     {
         case uart_read_state_t::READ_DONE:
         {
-
             uart_channel[channel].read_state = uart_read_state_t::NONE;
             error_code = wHalErrorCode::UART_READ_COMPLETE;
             break;
@@ -625,6 +656,7 @@ wHalErrorCode w_hal_uart_stop_read(uint8_t channel)
             break;
         }
     }
+    __enable_irq();
 
     return error_code;
 }

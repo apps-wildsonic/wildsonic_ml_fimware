@@ -145,11 +145,19 @@ w_hal_uart_write_data(uint8_t channel, const uint8_t *p_data, uint32_t length);
 wHalErrorCode w_hal_uart_check_write_status(uint8_t channel);
 
 /**
+ * @brief Clear write completion status for channel
+ *
+ * @param channel UART channel, must be less than max channels
+ * @return wHalErrorCode NO_ERROR
+ */
+wHalErrorCode w_hal_uart_clear_write_completion_status(uint8_t channel);
+
+/**
  * @brief Receive data from UART to data buffer
  *
  * @param channel UART channel, must be less than max channels
- * @param p_data data buffer to write
- * @param length length of data buffer in bytes
+ * @param p_data data buffer to read into
+ * @param length length of data to read in bytes
  * @return wHalErrorCode UART_READ_FAILED if failed to issue read, BUSY if
  * another read is occurring, UART_READ_COMPLETE if read complete, NO_ERROR
  * otherwise
@@ -165,6 +173,14 @@ w_hal_uart_read_data(uint8_t channel, uint8_t *p_data, uint32_t length);
  * UART_READ_IN_PROGRESS if read in progress, UART_NO_ACTIVE_READ otherwise
  */
 wHalErrorCode w_hal_uart_check_read_status(uint8_t channel);
+
+/**
+ * @brief Clear read completion status for channel
+ *
+ * @param channel UART channel, must be less than max channels
+ * @return wHalErrorCode NO_ERROR
+ */
+wHalErrorCode w_hal_uart_clear_read_completion_status(uint8_t channel);
 
 /**
  * @brief Stop current outstanding read

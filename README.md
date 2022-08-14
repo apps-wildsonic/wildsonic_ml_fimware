@@ -122,6 +122,7 @@ export PATH="/home/$USER/.local/xPacks/@xpack-dev-tools/riscv-none-embed-gcc/10.
 Other tools:
 ```
 sudo apt install srecord
+sudo apt install libboost-all-dev
 ```
 
 For more information, check out the [Install Developer Tools Guide](https://github.com/MaximIntegratedAI/MaximAI_Documentation/blob/master/MAX78000_Evaluation_Kit/README.md#installing-the-developer-tools-linux).

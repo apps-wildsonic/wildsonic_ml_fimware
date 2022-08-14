@@ -1,8 +1,13 @@
 #include "w_hal_gsm.hpp"
 
+#include "WAVFile.hpp"
 #include "assert.hpp"
+#include "binpack.hpp"
+#include "constants.hpp"
 
+#include <algorithm>
 #include <stdio.h>
+#include <string.h>
 #include <time.h>
 
 const uint32_t            MAX_OPEN_HANDLES = 2;
@@ -16,6 +21,9 @@ static uint16_t           data_counter;
 
 // List of open handles
 static wGsmTransferHandle open_handles[MAX_OPEN_HANDLES];
+
+// Expected size of data coming in
+static int                remaining_bytes[MAX_OPEN_HANDLES];
 
 /**
  * @brief Initialize GSM module
@@ -48,11 +56,15 @@ time_t w_hal_gsm_get_init_time()
 /**
  * @brief Open a post request to be performed
  *
+ * @param p_file_name : file name for post request
  * @param handle [out] : handle for open post request
+ * @param total_size : total size of all the transfers (optional)
  * @return wHalErrorCode GSM_TRANSFER_NO_HANDLE_AVAILABLE if no handle
  * available. NO_ERROR otherwise.
  */
-wHalErrorCode w_hal_gsm_open_post_request(wGsmTransferHandle &handle)
+wHalErrorCode w_hal_gsm_open_post_request(const char *        p_file_name,
+                                          wGsmTransferHandle &handle,
+                                          int                 total_size)
 {
     uint32_t index;
 
@@ -70,8 +82,9 @@ wHalErrorCode w_hal_gsm_open_post_request(wGsmTransferHandle &handle)
         return wHalErrorCode::GSM_TRANSFER_NO_HANDLE_AVAILABLE;
     }
 
-    handle              = ++handle_counter;
-    open_handles[index] = handle;
+    handle                 = ++handle_counter;
+    open_handles[index]    = handle;
+    remaining_bytes[index] = total_size;
 
     return wHalErrorCode::NO_ERROR;
 }
@@ -85,10 +98,14 @@ wHalErrorCode w_hal_gsm_open_post_request(wGsmTransferHandle &handle)
  * @return wHalErrorCode BUSY if request cannot be serviced now,
  * GSM_INVALID_HANDLE if handle is not open or is invalid, NO_ERROR otherwise
  */
-wHalErrorCode
-w_hal_gsm_upload(uint8_t *p_buffer, uint32_t size, wGsmTransferHandle handle)
+wHalErrorCode w_hal_gsm_upload(const uint8_t *    p_buffer,
+                               uint32_t           size,
+                               wGsmTransferHandle handle)
 {
-    uint32_t index;
+    const uint32_t  MAX_BIN_SIZE = 32 * 1024 * 1024;
+    static uint8_t  receive_buffer[MAX_BIN_SIZE];
+    static uint32_t bytes_received = 0;
+    uint32_t        index;
 
     // Check if handle is open
     for (index = 0; index < MAX_OPEN_HANDLES; index++)
@@ -104,13 +121,85 @@ w_hal_gsm_upload(uint8_t *p_buffer, uint32_t size, wGsmTransferHandle handle)
         return wHalErrorCode::GSM_INVALID_HANDLE;
     }
 
-    uint16_t *p_sample = reinterpret_cast<uint16_t *>(p_buffer);
-    for (uint32_t offset = 0; offset < size; offset += sizeof(uint16_t))
-    {
-        SYSTEM_ASSERT_EQUAL(*p_sample, data_counter);
+    memcpy(&receive_buffer[bytes_received], p_buffer, size);
+    bytes_received += size;
 
-        p_sample++;
-        data_counter++;
+    if (remaining_bytes[index] != INVALID_GSM_UPLOAD_SIZE)
+    {
+        SYSTEM_ASSERT_LTEQ(static_cast<int>(size), remaining_bytes[index]);
+        remaining_bytes[index] -= static_cast<int>(size);
+    }
+
+    if (bytes_received >= sizeof(binpack::main_header_t))
+    {
+        binpack::main_header_t *p_header =
+            reinterpret_cast<binpack::main_header_t *>(
+                const_cast<uint8_t *>(receive_buffer));
+
+        if (bytes_received >= p_header->header_size)
+        {
+            binpack::section_header_t *p_section_header = reinterpret_cast<
+                binpack::section_header_t *>(const_cast<uint8_t *>(
+                &receive_buffer[p_header->section_header_table_offset]));
+
+            // Last section is wav file
+            uint32_t wav_header_end =
+                p_section_header[p_header->num_sections - 1].data_offset +
+                sizeof(wav_header_t);
+
+            if (bytes_received >= wav_header_end)
+            {
+                wav_header_t *p_wav_header = reinterpret_cast<
+                    wav_header_t *>(const_cast<uint8_t *>(
+                    &receive_buffer[p_section_header[p_header->num_sections - 1]
+                                        .data_offset]));
+
+                bool result = wav_file_verify_header(*p_wav_header,
+                                                     NUM_AUDIO_CHANNELS,
+                                                     AUDIO_SAMPLE_RATE,
+                                                     BITS_PER_AUDIO_SAMPLE);
+
+                SYSTEM_ASSERT_TRUE(result);
+
+                uint32_t wav_data_end =
+                    p_section_header[p_header->num_sections - 1].data_offset +
+                    p_section_header[p_header->num_sections - 1].data_size;
+                SYSTEM_ASSERT_LTEQ(bytes_received, wav_data_end);
+
+                const uint32_t wav_data_size =
+                    p_wav_header->data_subchunk_header.size;
+
+                SYSTEM_ASSERT_EQUAL(
+                    wav_data_end,
+                    sizeof(wav_header_t) + wav_data_size +
+                        p_section_header[p_header->num_sections - 1]
+                            .data_offset);
+
+                uint32_t wav_data_start =
+                    sizeof(wav_header_t) +
+                    p_section_header[p_header->num_sections - 1].data_offset;
+                wav_data_start =
+                    std::max(wav_data_start, bytes_received - size);
+
+                const uint16_t *p_sample = reinterpret_cast<const uint16_t *>(
+                    &receive_buffer[wav_data_start]);
+                for (uint32_t byte_index = wav_data_start;
+                     byte_index < bytes_received;
+                     byte_index += sizeof(uint16_t))
+                {
+                    SYSTEM_ASSERT_EQUAL(*p_sample, data_counter);
+
+                    p_sample++;
+                    data_counter++;
+                }
+
+                if (bytes_received == wav_data_end)
+                {
+                    memset(receive_buffer, 0, bytes_received);
+                    bytes_received = 0;
+                }
+            }
+        }
     }
 
     return wHalErrorCode::NO_ERROR;
@@ -144,6 +233,11 @@ wHalErrorCode w_hal_gsm_close_post_request(wGsmTransferHandle handle)
     {
         if (open_handles[index] == handle)
         {
+            if (remaining_bytes[index] != INVALID_GSM_UPLOAD_SIZE)
+            {
+                SYSTEM_ASSERT_EQUAL(remaining_bytes[index], 0);
+            }
+
             // clear from list
             open_handles[index] = INVALID_GSM_HANDLE;
         }
@@ -176,7 +270,8 @@ bool w_hal_gsm_check_post_request_closed(wGsmTransferHandle handle)
 /**
  * @brief Run background activities for GSM HAL
  *
- * @return wHalErrorCode BUSY if there is work to be done, NO_ERROR otherwise
+ * @return wHalErrorCode BUSY if there is work to be done, NO_ERROR
+ * otherwise
  */
 wHalErrorCode w_hal_gsm_handler()
 {
