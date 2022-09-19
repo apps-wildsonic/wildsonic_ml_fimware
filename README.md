@@ -128,7 +128,12 @@ sudo apt install libboost-all-dev
 For more information, check out the [Install Developer Tools Guide](https://github.com/MaximIntegratedAI/MaximAI_Documentation/blob/master/MAX78000_Evaluation_Kit/README.md#installing-the-developer-tools-linux).
 **Make sure to run the Windows installer as administrator**
 
-Also check out the [Install RISCV Tools Guide](https://xpack.github.io/riscv-none-embed-gcc/install/)
+Also check out:
+* [Install RISCV Tools Guide](https://xpack.github.io/riscv-none-embed-gcc/install/)
+* [RISCV Debugging Guide](https://github.com/Analog-Devices-MSDK/VSCode-Maxim/wiki/RISC-V-Debugging-Guide)
+* [RISCV Debugger Limitations](https://github.com/Analog-Devices-MSDK/VSCode-Maxim#debugger-limitations)
+* [PICO board firmware images](https://github.com/MaximIntegratedMicros/max32625pico-firmware-images)
+* [Installation and startup instructions for the Maxim SDK with VSCode](https://github.com/Analog-Devices-MSDK/VSCode-Maxim)
 
 <br>
 
@@ -221,6 +226,13 @@ code .
 
 You need to build the binary first. But then hit the play button in VS code to start the SIM debug with gdb.
 
+#### 3.1.3 Running Firmware
+
+This debug mode is currently not configured in the repository. Use Eclipse for now.
+
+For reference:
+[Installation and startup instructions for the Maxim SDK with VSCode](https://github.com/Analog-Devices-MSDK/VSCode-Maxim)
+
 ### 3.2 Eclipse
 
 To be used on Windows via Maxim SDK Software. Make sure to open the **Eclipse MaximSDK** application instead of the standard Eclipse. Otherwise, the environment variables for debug will not be set up properly.
@@ -231,4 +243,16 @@ Build is not supported on Windows and Eclipse is only used for launching the deb
 
 #### 3.2.2 Running on Max78000 Fthr Board
 
-Just hit the debug button for target **WLF** in Eclipse MaximSDK.
+Just hit the debug button for target **WLF** in Eclipse MaximSDK. By default, this will load the executable into the Flash and jump to init. In this view, only the ARM core can be stepped.
+
+After programming the executable, the device will boot on it's own on the next power-up with the programmed executable file.
+
+If the desire is to just break into the ARM core without programming or jumping to init, then under **Debug Configurations** for **WLF**, uncheck **Initial Reset** and **Load Executable** before hitting the debug button.
+
+At this point, RISC-V debugging is also available. Make sure to connect the debugger to the swd port on the board. Also copy the max78000_riscv.cfg file (Download from the RISCV Debugging Guide or [Download Here](https://github.com/Analog-Devices-MSDK/VSCode-Maxim/files/9587266/max78000_riscv.zip)) to your MaximSDK/Tools/OpenOCD/scripts/target directory. Hit the debug button for target **WLF RISCV** in Eclipse MaximSDK and the core is now visible for debug.
+
+Note: The binary must be compiled with **ENABLE_RISCV_DEBUG** set to 1. I2S must be disabled as it shares the same pins as the JTAG.
+
+Also check out:
+* [RISCV Debugging Guide](https://github.com/Analog-Devices-MSDK/VSCode-Maxim/wiki/RISC-V-Debugging-Guide)
+* [RISCV Debugger Limitations](https://github.com/Analog-Devices-MSDK/VSCode-Maxim#debugger-limitations)
