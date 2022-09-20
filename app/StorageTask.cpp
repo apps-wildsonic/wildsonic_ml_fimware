@@ -9,6 +9,8 @@
 #include "w_hal_rtc.hpp"
 #include "w_hal_sd_card.hpp"
 
+#include "re.h"
+
 #include <algorithm>
 #include <chrono>
 #include <stdint.h>
@@ -30,6 +32,13 @@ const char StorageTask::HOUR_FOLDER_FORMAT_STRING[]         = "HOUR_%02d";
 const char StorageTask::DAY_IN_MONTH_FOLDER_FORMAT_STRING[] = "DAYINMONTH_%02d";
 const char StorageTask::MONTH_FOLDER_FORMAT_STRING[]        = "MONTH_%02d";
 const char StorageTask::YEAR_FOLDER_FORMAT_STRING[]         = "YEAR_%04d";
+
+const char StorageTask::MINUTE_FOLDER_REGEX_FORMAT_STRING[] = "MINUTE_\\d+";
+const char StorageTask::HOUR_FOLDER_REGEX_FORMAT_STRING[]   = "HOUR_\\d+";
+const char StorageTask::DAY_IN_MONTH_FOLDER_REGEX_FORMAT_STRING[] =
+    "DAYINMONTH_\\d+";
+const char StorageTask::MONTH_FOLDER_REGEX_FORMAT_STRING[] = "MONTH_\\d+";
+const char StorageTask::YEAR_FOLDER_REGEX_FORMAT_STRING[]  = "YEAR_\\d+";
 
 /**
  * @brief
@@ -187,13 +196,34 @@ bool StorageTask::compare_folders(w_hal_file_info_t *p_folder_info_1,
 }
 
 /**
+ * @brief Extract first N digits from string buffer and return value
+ *
+ * @param p_buffer string buffer
+ * @param num_digits number of digits to look up to
+ * @return int value from first N digits
+ */
+static int extract_first_digits(char *p_buffer, uint32_t num_digits)
+{
+    char prev_char;
+
+    prev_char            = p_buffer[num_digits];
+    p_buffer[num_digits] = 0;
+
+    int num              = atoi(p_buffer);
+
+    // Restore previous character
+    p_buffer[num_digits] = prev_char;
+
+    return num;
+}
+
+/**
  * @brief
  * Setup current timestamp
  */
 void StorageTask::setup_current_time()
 {
     static tm      last_tm;
-    static char    dev_name_tmp[sizeof(DEVICE_NAME)];
 
     folder_level_t folder_level =
         static_cast<folder_level_t>(folder_level_t::NUM_LEVELS - 1);
@@ -262,45 +292,67 @@ void StorageTask::setup_current_time()
 
             switch (folder_level)
             {
+                int match_length;
+                int match_index;
                 case folder_level_t::YEAR:
                 {
+                    match_index = re_match(YEAR_FOLDER_REGEX_FORMAT_STRING,
+                                           m_folder_name,
+                                           sizeof(m_folder_name),
+                                           &match_length);
+                    SYSTEM_ASSERT_NOT_EQUAL(match_index, RE_NO_MATCH_INDEX);
 
-                    int num_matches = sscanf(m_folder_name,
-                                             YEAR_FOLDER_FORMAT_STRING,
-                                             &last_tm.tm_year);
-                    SYSTEM_ASSERT_EQUAL(num_matches, 1);
+                    last_tm.tm_year = atoi(&m_folder_name[match_index]);
+
                     break;
                 }
                 case folder_level_t::MONTH:
                 {
-                    int num_matches = sscanf(m_folder_name,
-                                             MONTH_FOLDER_FORMAT_STRING,
-                                             &last_tm.tm_mon);
-                    SYSTEM_ASSERT_EQUAL(num_matches, 1);
+                    match_index = re_match(MONTH_FOLDER_REGEX_FORMAT_STRING,
+                                           m_folder_name,
+                                           sizeof(m_folder_name),
+                                           &match_length);
+                    SYSTEM_ASSERT_NOT_EQUAL(match_index, RE_NO_MATCH_INDEX);
+
+                    last_tm.tm_mon = atoi(&m_folder_name[match_index]);
+
                     break;
                 }
                 case folder_level_t::DAY_IN_MONTH:
                 {
-                    int num_matches = sscanf(m_folder_name,
-                                             DAY_IN_MONTH_FOLDER_FORMAT_STRING,
-                                             &last_tm.tm_mday);
-                    SYSTEM_ASSERT_EQUAL(num_matches, 1);
+                    match_index =
+                        re_match(DAY_IN_MONTH_FOLDER_REGEX_FORMAT_STRING,
+                                 m_folder_name,
+                                 sizeof(m_folder_name),
+                                 &match_length);
+                    SYSTEM_ASSERT_NOT_EQUAL(match_index, RE_NO_MATCH_INDEX);
+
+                    last_tm.tm_mday = atoi(&m_folder_name[match_index]);
+
                     break;
                 }
                 case folder_level_t::HOUR:
                 {
-                    int num_matches = sscanf(m_folder_name,
-                                             HOUR_FOLDER_FORMAT_STRING,
-                                             &last_tm.tm_hour);
-                    SYSTEM_ASSERT_EQUAL(num_matches, 1);
+                    match_index = re_match(HOUR_FOLDER_REGEX_FORMAT_STRING,
+                                           m_folder_name,
+                                           sizeof(m_folder_name),
+                                           &match_length);
+                    SYSTEM_ASSERT_NOT_EQUAL(match_index, RE_NO_MATCH_INDEX);
+
+                    last_tm.tm_hour = atoi(&m_folder_name[match_index]);
+
                     break;
                 }
                 case folder_level_t::MINUTE:
                 {
-                    int num_matches = sscanf(m_folder_name,
-                                             MINUTE_FOLDER_FORMAT_STRING,
-                                             &last_tm.tm_min);
-                    SYSTEM_ASSERT_EQUAL(num_matches, 1);
+                    match_index = re_match(MINUTE_FOLDER_REGEX_FORMAT_STRING,
+                                           m_folder_name,
+                                           sizeof(m_folder_name),
+                                           &match_length);
+                    SYSTEM_ASSERT_NOT_EQUAL(match_index, RE_NO_MATCH_INDEX);
+
+                    last_tm.tm_min = atoi(&m_folder_name[match_index]);
+
                     break;
                 }
                 default:
@@ -448,17 +500,36 @@ void StorageTask::setup_current_time()
 
             printf("Last file detected in folder: %s\n", m_file_name);
 
-            int num_matches = sscanf(m_file_name,
-                                     FILE_FORMAT_STRING,
-                                     dev_name_tmp,
-                                     &last_tm.tm_year,
-                                     &last_tm.tm_mon,
-                                     &last_tm.tm_mday,
-                                     &last_tm.tm_hour,
-                                     &last_tm.tm_min,
-                                     &last_tm.tm_sec);
+            SYSTEM_ASSERT_EQUAL(strlen(m_file_name), AUDIO_FILE_NAME_LENGTH);
 
-            SYSTEM_ASSERT_EQUAL(num_matches, 7);
+            int match_index = sizeof(DEVICE_NAME) - 1;
+
+            last_tm.tm_year =
+                extract_first_digits(&m_file_name[match_index], 4);
+            // Skip over year
+            match_index += 4;
+
+            last_tm.tm_mon = extract_first_digits(&m_file_name[match_index], 2);
+            // Skip over month
+            match_index += 2;
+
+            last_tm.tm_mday =
+                extract_first_digits(&m_file_name[match_index], 2);
+            // Skip over day in month and underscore
+            match_index += 3;
+
+            last_tm.tm_hour =
+                extract_first_digits(&m_file_name[match_index], 2);
+            // Skip over hour
+            match_index += 2;
+
+            last_tm.tm_min = extract_first_digits(&m_file_name[match_index], 2);
+            // Skip over minute
+            match_index += 2;
+
+            last_tm.tm_sec = extract_first_digits(&m_file_name[match_index], 2);
+            // Skip over second
+            match_index += 2;
         }
 
         last_tm.tm_year -= static_cast<int>(TIME_BASE_YEAR);

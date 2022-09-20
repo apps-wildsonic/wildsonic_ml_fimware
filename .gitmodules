@@ -4,3 +4,6 @@
 [submodule "externals/tiny-regex-c"]
 	path = externals/tiny-regex-c
 	url = git@github.com:wildsonictech/tiny-regex-c.git
+[submodule "externals/printf"]
+	path = externals/printf
+	url = git@github.com:wildsonictech/printf.git

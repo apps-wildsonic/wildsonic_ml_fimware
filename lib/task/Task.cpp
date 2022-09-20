@@ -1,5 +1,5 @@
 #include "Task.hpp"
-#include <assert.h>
+#include "assert.hpp"
 
 /**
  * @brief
@@ -18,7 +18,7 @@ void Task::initialize()
  */
 void Task::run_for_count(uint32_t weight)
 {
-    assert(is_awake());
+    SYSTEM_ASSERT_TRUE(is_awake());
 
     // capture the function pointer once to avoid going through the vtable FIXME
     TaskErrorCode (Task::*task_func)() = &Task::run;
@@ -37,7 +37,7 @@ void Task::run_for_count(uint32_t weight)
             case TaskErrorCode::Yield:
                 return;
             default:
-                assert(false);
+                SYSTEM_ASSERT_TRUE(false);
                 break;
         }
     }

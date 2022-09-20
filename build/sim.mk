@@ -16,7 +16,7 @@ DEFINES+=-DSTORAGE_CORE=$(STORAGE_CORE)
 CC=gcc
 CXX=g++
 
-COMMON_FLAGS=-g
+COMMON_FLAGS=-g -fno-builtin-printf
 COMMON_FLAGS+=-pedantic -Wall -Wextra -Wcast-align -Wcast-qual -Wdisabled-optimization
 COMMON_FLAGS+=-Wformat=2 -Winit-self -Wlogical-op -Wmissing-declarations
 COMMON_FLAGS+=-Wmissing-include-dirs -Wredundant-decls -Wshadow -Wsign-conversion

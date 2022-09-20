@@ -1,5 +1,5 @@
 #include "TaskManager.hpp"
-#include <assert.h>
+#include "assert.hpp"
 
 /**
  * @brief
@@ -20,9 +20,9 @@ void TaskManager::initialize()
  */
 void TaskManager::add_task(Task &task, uint32_t weight)
 {
-    assert(num_tasks < MAX_TASKS);
-    assert(registration_completed == false);
-    assert(weight > 0);
+    SYSTEM_ASSERT_LT(num_tasks, MAX_TASKS);
+    SYSTEM_ASSERT_FALSE(registration_completed);
+    SYSTEM_ASSERT_GT(weight, 0);
 
     task_weights[num_tasks] = weight;
     pTasks[num_tasks]       = &task;

@@ -38,6 +38,7 @@ class StorageTask :
 
     static const uint32_t FOLDER_NAME_MAX_LENGTH = 40;
     static const uint32_t FILE_NAME_MAX_LENGTH   = 40;
+    static const uint32_t AUDIO_FILE_NAME_LENGTH = 29;
 
     static const char     DEVICE_NAME[]; // Device name string
 
@@ -60,6 +61,21 @@ class StorageTask :
                                                         // format string
     static const char     YEAR_FOLDER_FORMAT_STRING[];  // Year folder name
                                                         // format string
+
+    static const char     MINUTE_FOLDER_REGEX_FORMAT_STRING[]; // Minute folder
+                                                               // name regex
+                                                               // format string
+    static const char     HOUR_FOLDER_REGEX_FORMAT_STRING[];   // Hour folder
+                                                               // name regex
+                                                               // format string
+    static const char DAY_IN_MONTH_FOLDER_REGEX_FORMAT_STRING[]; // Day in month
+                                                                 // folder name
+                                                                 // regex format
+                                                                 // string
+    static const char MONTH_FOLDER_REGEX_FORMAT_STRING[]; // Month folder name
+                                                          // regex format string
+    static const char YEAR_FOLDER_REGEX_FORMAT_STRING[];  // Year folder name
+                                                          // regex format string
 
     /**
      * @brief State of execution in Storage Task

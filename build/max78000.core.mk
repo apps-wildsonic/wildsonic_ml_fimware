@@ -63,6 +63,8 @@ IPATH=$(PROJ_INCLUDES:-I%=%)
 # Enable debug
 PROJ_CFLAGS+=-g
 
+PROJ_CFLAGS+=-fno-builtin-printf
+
 # Enable assertion checking for development
 PROJ_CFLAGS+=-DMXC_ASSERT_ENABLE
 ifeq "$(RISCV_CORE)" ""
