@@ -35,4 +35,16 @@ inline uint8_t *        get_buffer_address(buffer_id_t buffer_id)
     return shared_buffers_glbl.audio_buffer + (buffer_id << BUFFER_SIZE_LOG2);
 }
 
+/**
+ * @brief
+ * Get the buffer id
+ *
+ * @param p_buffer buffer address
+ * @return buffer_id_t buffer id value
+ */
+inline buffer_id_t get_buffer_id(uint8_t *p_buffer)
+{
+    return (p_buffer - shared_buffers_glbl.audio_buffer) >> BUFFER_SIZE_LOG2;
+}
+
 #endif // _SHARED_HPP

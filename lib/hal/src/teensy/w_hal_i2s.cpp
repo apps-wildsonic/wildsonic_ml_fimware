@@ -36,7 +36,19 @@ struct tmclk
     uint16_t div;
 };
 
-static const int     samplefreqs[NUMBER_OF_FREQUENCIES] = {8000,
+/**
+ * @brief I2S Buffer information
+ */
+struct i2s_buffer_state_st
+{
+    void *   p_buffer; // Buffer pointer
+    uint32_t size;     // Size of buffer in bytes
+    uint32_t filled;   // Number of bytes filled in buffer
+};
+
+static i2s_buffer_state_st i2s_buffer_state;
+
+static const int           samplefreqs[NUMBER_OF_FREQUENCIES] = {8000,
                                                        11025,
                                                        16000,
                                                        22050,
@@ -55,7 +67,7 @@ static const int     samplefreqs[NUMBER_OF_FREQUENCIES] = {8000,
  * @brief : This function sets the I2S sampling frequency
  *
  */
-static wHalErrorCode w_hal_i2s_set_sample_rate(int freq)
+static wHalErrorCode       w_hal_i2s_set_sample_rate(int freq)
 {
     for (int f = 0; f < NUMBER_OF_FREQUENCIES; f++)
     {
@@ -242,6 +254,10 @@ static wHalErrorCode w_hal_i2s_set_PLLs()
 wHalErrorCode w_hal_i2s_init()
 {
 
+    i2s_buffer_state.p_buffer = nullptr;
+    i2s_buffer_state.size     = 0;
+    i2s_buffer_state.filled   = 0;
+
     AudioMemory(
         AUDIO_QUEUE_SIZE); // Set the maximum queue size to allocate memory
 
@@ -262,56 +278,78 @@ wHalErrorCode w_hal_i2s_init()
 }
 
 /**
- * @brief This function copies the audio samples from the queue
- * to the buffer and returns the number of audio samples stored in the
- * buffer
+ * @brief Add empty buffer to receive audio data
  *
  * @param p_buffer : Pointer to the buffer which stores the audio sample
- * @param size : size of the buffer in bytes
- * @param samples_read [out] : number of samples stored in the buffer
- *
- * @return uint32_t : returns the number of bytes stored in the buffer
+ * @param size : size of the buffer
+ * @return wHalErrorCode BUSY if cannot add buffer, NO_ERROR otherwise
  */
-uint32_t w_hal_i2s_get_audio_sample(void *    p_buffer,
-                                    uint32_t  size,
-                                    uint32_t &samples_read)
-
+wHalErrorCode w_hal_i2s_add_rx_buffer(void *p_buffer, uint32_t size)
 {
-    samples_read     = 0;
-    num_byte_samples = 0;
-
-    while (queue1.available() && (num_byte_samples < size))
+    if (i2s_buffer_state.p_buffer == nullptr)
     {
-        memcpy(p_buffer, queue1.readBuffer(), BYTES_PER_QUEUE_SLOT);
+        i2s_buffer_state.p_buffer = p_buffer;
+        i2s_buffer_state.size     = size;
+        i2s_buffer_state.filled   = 0;
 
-        // Handle alignment
-        SYSTEM_ASSERT_LT(num_byte_samples + AUDIO_BLOCK_SAMPLES, size);
-        samples_read += AUDIO_BLOCK_SAMPLES;
-        num_byte_samples += BYTES_PER_QUEUE_SLOT;
-        p_buffer = (uint8_t *)p_buffer + BYTES_PER_QUEUE_SLOT;
-
-        queue1.freeBuffer();
+        return wHalErrorCode::NO_ERROR;
     }
-
-    return num_byte_samples;
+    else
+    {
+        return wHalErrorCode::BUSY;
+    }
 }
 
 /**
- * @brief : Check whether there is audio sample available and returns
- * boolean value
+ * @brief Get filled audio buffer with data
  *
- * @return true : If the Audio sample is available
- * @return false  If the Audio sample is not available
+ * @param p_buffer [out] : Pointer to the buffer which stores the audio sample
+ * @param size [out] : size of the buffer
+ * @return wHalErrorCode I2S_NO_BUFFER_AVAILABLE if no buffer in system, BUSY if
+ * working on something, NO_ERROR otherwise
  */
-bool w_hal_i2s_check_audio_samples()
+wHalErrorCode w_hal_i2s_get_filled_rx_buffer(void *&p_buffer, uint32_t &size)
 {
-
-    if (queue1.available() != 0)
+    if (i2s_buffer_state.p_buffer == nullptr)
     {
-        return true;
+        return wHalErrorCode::I2S_NO_BUFFER_AVAILABLE;
     }
+    else
+    {
+        uint32_t filled      = i2s_buffer_state.filled;
+        uint32_t buffer_size = i2s_buffer_state.size;
 
-    return false;
+        while (queue1.available() && (filled < buffer_size))
+        {
+            memcpy(static_cast<uint8_t>(i2s_buffer_state.p_buffer) + filled,
+                   queue1.readBuffer(),
+                   BYTES_PER_QUEUE_SLOT);
+
+            // Handle alignment
+            SYSTEM_ASSERT_LT(filled + AUDIO_BLOCK_SAMPLES, buffer_size);
+            filled += BYTES_PER_QUEUE_SLOT;
+
+            queue1.freeBuffer();
+        }
+
+        i2s_buffer_state.filled = filled;
+
+        if (i2s_buffer_state.filled == i2s_buffer_state.size)
+        {
+            p_buffer                  = i2s_buffer_state.p_buffer;
+            size                      = i2s_buffer_state.size;
+
+            i2s_buffer_state.p_buffer = nullptr;
+            i2s_buffer_state.size     = 0;
+            i2s_buffer_state.filled   = 0;
+
+            return wHalErrorCode::NO_ERROR;
+        }
+        else
+        {
+            return wHalErrorCode::BUSY;
+        }
+    }
 }
 
 /**

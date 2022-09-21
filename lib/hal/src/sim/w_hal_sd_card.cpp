@@ -53,15 +53,7 @@ wHalErrorCode   w_hal_sd_card_init()
 
     umask(0);
 
-    int err;
-    if ((length >= 3) && (strcmp(&root_folder[length - 3], "app") == 0))
-    {
-        err = chdir("../build/out/SIM/");
-    }
-    else
-    {
-        err = chdir("../../../../build/out/SIM/");
-    }
+    int err = chdir("build/out/SIM/");
     SYSTEM_ASSERT_EQUAL(err, 0);
 
     getcwd(root_folder, DIR_LENGTH);

@@ -66,11 +66,10 @@ void AudioTask::initialize(queues_info_t &queues_info)
     }
 
     // Tracker info default values
-    m_buffer_tracker.buffer_id = INVALID_BUFFER_ID;
-    m_buffer_tracker.offset    = 0;
-    m_buffer_tracker.remaining = 0;
+    m_buffer_tracker.buffer_id          = INVALID_BUFFER_ID;
+    m_buffer_tracker.num_buffers_in_hal = 0;
 
-    m_current_detect_resp_id   = INVALID_DETECT_MSG_ID;
+    m_current_detect_resp_id            = INVALID_DETECT_MSG_ID;
 }
 
 /**
@@ -276,6 +275,37 @@ void AudioTask::handle_responses(bool &hadResponse, bool &waitingForResponse)
 }
 
 /**
+ * @brief Allocate buffers for HAL
+ */
+void AudioTask::allocate_buffers_to_hal()
+{
+    while (m_buffer_tracker.num_buffers_in_hal < MAX_BUFFERS_IN_HAL)
+    {
+        buffer_id_t buffer_id;
+        if (!m_buffer_pool.allocate(buffer_id))
+        {
+            // No buffers available
+            break;
+        }
+
+        wHalErrorCode error =
+            w_hal_i2s_add_rx_buffer(get_buffer_address(buffer_id), BUFFER_SIZE);
+        if (error == wHalErrorCode::BUSY)
+        {
+            // HAL has enough buffers
+            bool result = m_buffer_pool.free(buffer_id);
+            SYSTEM_ASSERT_TRUE(result);
+            break;
+        }
+        else
+        {
+            SYSTEM_ASSERT_EQUAL(error, wHalErrorCode::NO_ERROR);
+            ++m_buffer_tracker.num_buffers_in_hal;
+        }
+    }
+}
+
+/**
  * @brief
  * Acquire audio samples from I2S. Once buffer is full, push buffer
  * for save to SD and transmission
@@ -285,104 +315,86 @@ void AudioTask::handle_responses(bool &hadResponse, bool &waitingForResponse)
  */
 bool AudioTask::process_audio_samples()
 {
-    bool     hasWork = false;
-    uint32_t samples_read;
+    bool hasWork = true;
 
-    if (w_hal_i2s_check_audio_samples())
+    // TODO: Based on configuration, we may have to drop samples for down
+    // periods
+
+    allocate_buffers_to_hal();
+
+    if (m_buffer_tracker.buffer_id == INVALID_BUFFER_ID)
     {
-        // TODO: Based on configuration, we may have to drop samples for down
-        // periods
+        // read samples from buffer
+        void *        p_buffer;
+        uint32_t      size;
+        wHalErrorCode error = w_hal_i2s_get_filled_rx_buffer(p_buffer, size);
 
-        // Check if we have a buffer
-        if (m_buffer_tracker.buffer_id == INVALID_BUFFER_ID)
+        // If current buffer is full then send SaveRequest and DetectRequest
+        if (error == wHalErrorCode::NO_ERROR)
         {
-            if (m_buffer_pool.allocate(m_buffer_tracker.buffer_id))
-            {
-                // set up rest of tracker member variables
-                m_buffer_tracker.offset    = 0;
-                m_buffer_tracker.remaining = BUFFER_SIZE;
-            }
+            m_buffer_tracker.buffer_id =
+                get_buffer_id(static_cast<uint8_t *>(p_buffer));
+            SYSTEM_ASSERT_LT(m_buffer_tracker.buffer_id, NUM_BUFFERS);
+
+            --m_buffer_tracker.num_buffers_in_hal;
+
+            // Add another buffer back to HAL
+            allocate_buffers_to_hal();
         }
+    }
 
-        // Check if buffer was acquired
-        // Make sure there is a storage and detect request message
-        // available in case the buffer becomes full
-        if ((m_buffer_tracker.buffer_id != INVALID_BUFFER_ID) &&
-            !m_detect_request_pool.isEmpty() &&
-            !m_storage_request_pool.isEmpty())
-        {
-            uint8_t *p_buffer = get_buffer_address(m_buffer_tracker.buffer_id);
+    // Check if buffer was acquired
+    // Make sure there is a storage and detect request message
+    // available in case the buffer becomes full
+    if ((m_buffer_tracker.buffer_id != INVALID_BUFFER_ID) &&
+        !m_detect_request_pool.isEmpty() && !m_storage_request_pool.isEmpty())
+    {
+        // Get a detect message
+        detect_request_id_t detect_request_id = INVALID_DETECT_MSG_ID;
+        bool result = m_detect_request_pool.pop(detect_request_id);
+        SYSTEM_ASSERT_TRUE(result);
+        SYSTEM_ASSERT_NOT_EQUAL(detect_request_id, INVALID_DETECT_MSG_ID);
+        DetectRequestMsg &detect_msg = m_p_detect_msgs[detect_request_id];
 
-            // read samples from buffer
-            uint32_t bytes_read =
-                w_hal_i2s_get_audio_sample(p_buffer + m_buffer_tracker.offset,
-                                           m_buffer_tracker.remaining,
-                                           samples_read);
+        // Setup and send detect message
+        detect_msg.initialize(m_buffer_tracker.buffer_id);
+        m_p_detect_request_queue->push(detect_request_id);
 
-            SYSTEM_ASSERT_GTEQ(m_buffer_tracker.remaining, bytes_read);
+        // Get a storage message
+        storage_request_id_t storage_request_id = INVALID_STORAGE_MSG_ID;
+        result = m_storage_request_pool.pop(storage_request_id);
+        SYSTEM_ASSERT_TRUE(result);
+        SYSTEM_ASSERT_NOT_EQUAL(storage_request_id, INVALID_STORAGE_MSG_ID);
+        StorageRequestMsg &storage_msg = m_p_storage_msgs[storage_request_id];
 
-            m_buffer_tracker.offset += bytes_read;
-            m_buffer_tracker.remaining -= bytes_read;
-
-            // If current buffer is full then send SaveRequest and DetectRequest
-            if (m_buffer_tracker.remaining == 0)
-            {
-                // Get a detect message
-                detect_request_id_t detect_request_id = INVALID_DETECT_MSG_ID;
-                bool result = m_detect_request_pool.pop(detect_request_id);
-                SYSTEM_ASSERT_TRUE(result);
-                SYSTEM_ASSERT_NOT_EQUAL(detect_request_id,
-                                        INVALID_DETECT_MSG_ID);
-                DetectRequestMsg &detect_msg =
-                    m_p_detect_msgs[detect_request_id];
-
-                // Setup and send detect message
-                detect_msg.initialize(m_buffer_tracker.buffer_id);
-                m_p_detect_request_queue->push(detect_request_id);
-
-                // Get a storage message
-                storage_request_id_t storage_request_id =
-                    INVALID_STORAGE_MSG_ID;
-                result = m_storage_request_pool.pop(storage_request_id);
-                SYSTEM_ASSERT_TRUE(result);
-                SYSTEM_ASSERT_NOT_EQUAL(storage_request_id,
-                                        INVALID_STORAGE_MSG_ID);
-                StorageRequestMsg &storage_msg =
-                    m_p_storage_msgs[storage_request_id];
-
-                // Setup and send storage message
-                storage_msg.initialize(m_buffer_tracker.buffer_id);
+        // Setup and send storage message
+        storage_msg.initialize(m_buffer_tracker.buffer_id);
 #if STORAGE_CORE == INVALID_CORE_NUM
-                // Fake response
-                m_p_storage_response_queue->push(storage_request_id);
+        // Fake response
+        m_p_storage_response_queue->push(storage_request_id);
 #else
-                m_p_storage_request_queue->push(storage_request_id);
+        m_p_storage_request_queue->push(storage_request_id);
 #endif
-                // Expecting a response for each message
-                // Buffer cannot be released back to pool until
-                // responses have come back
-                SYSTEM_ASSERT_EQUAL(
-                    m_buffer_active_count[m_buffer_tracker.buffer_id],
-                    0);
-                m_buffer_active_count[m_buffer_tracker.buffer_id] =
-                    NUM_EXPECTED_RESPONSES;
-                ++m_num_active_buffers;
+        // Expecting a response for each message
+        // Buffer cannot be released back to pool until
+        // responses have come back
+        SYSTEM_ASSERT_EQUAL(m_buffer_active_count[m_buffer_tracker.buffer_id],
+                            0);
+        m_buffer_active_count[m_buffer_tracker.buffer_id] =
+            NUM_EXPECTED_RESPONSES;
+        ++m_num_active_buffers;
 
-                // Can now clear buffer tracker
-                m_buffer_tracker.buffer_id = INVALID_BUFFER_ID;
+        // Can now clear buffer tracker
+        m_buffer_tracker.buffer_id = INVALID_BUFFER_ID;
 
-                m_activity_counter += (BUFFER_SIZE / BYTES_PER_AUDIO_SAMPLE);
-                if (m_activity_counter >= AUDIO_SAMPLE_RATE)
-                {
-                    m_activity_counter -= AUDIO_SAMPLE_RATE;
+        m_activity_counter += (BUFFER_SIZE / BYTES_PER_AUDIO_SAMPLE);
+        if (m_activity_counter >= AUDIO_SAMPLE_RATE)
+        {
+            m_activity_counter -= AUDIO_SAMPLE_RATE;
 
-                    m_activity_led = !m_activity_led;
-                    w_hal_system_set_activity_led(m_activity_led);
-                }
-            }
+            m_activity_led = !m_activity_led;
+            w_hal_system_set_activity_led(m_activity_led);
         }
-
-        hasWork = true;
     }
 
     return hasWork;

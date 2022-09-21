@@ -3,10 +3,6 @@
 
 #include "Task.hpp"
 
-#if __CORE__ == AUDIO_CORE
-class AudioTask;
-#endif
-
 /**
  * @brief
  * Task responsible for all system level operations.
@@ -21,19 +17,9 @@ class AdminTask :
     AdminTask() = default;
 
     // Initialization of member variables
-    void initialize();
-
-#if __CORE__ == AUDIO_CORE
-    // Initialization of member variables
-    void initialize(AudioTask &p_audio_task);
-#endif
+    void          initialize();
 
     TaskErrorCode run() override;
-
-  private:
-#if __CORE__ == AUDIO_CORE
-    AudioTask *m_p_audio_task; // audio task to wake
-#endif
 };
 
 #endif // _ADMIN_TASK_HPP

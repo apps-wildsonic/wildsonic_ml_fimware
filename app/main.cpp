@@ -34,11 +34,6 @@ static void                    hal_init()
     error_code = w_hal_system_init(&shared_glbl.time);
     SYSTEM_ASSERT_EQUAL(error_code, wHalErrorCode::NO_ERROR);
 
-#if __CORE__ == AUDIO_CORE
-    error_code = w_hal_i2s_init();
-    SYSTEM_ASSERT_EQUAL(error_code, wHalErrorCode::NO_ERROR);
-#endif // __CORE__ == AUDIO_CORE
-
 #if __CORE__ == COMM_CORE
     error_code = w_hal_gsm_init();
     SYSTEM_ASSERT_EQUAL(error_code, wHalErrorCode::NO_ERROR);
@@ -58,6 +53,11 @@ static void                    hal_init()
     error_code = w_hal_sd_card_init();
     SYSTEM_ASSERT_EQUAL(error_code, wHalErrorCode::NO_ERROR);
 #endif // __CORE__ == STORAGE_CORE
+
+#if __CORE__ == AUDIO_CORE
+    error_code = w_hal_i2s_init();
+    SYSTEM_ASSERT_EQUAL(error_code, wHalErrorCode::NO_ERROR);
+#endif // __CORE__ == AUDIO_CORE
 }
 
 /**
@@ -97,11 +97,10 @@ static void initialize()
 #endif
 
     glbl.task_manager.initialize();
-#if __CORE__ == AUDIO_CORE
-    glbl.admin_task.initialize(glbl.audio_task);
-    glbl.audio_task.initialize(shared_glbl.queues_info);
-#else
+
     glbl.admin_task.initialize();
+#if __CORE__ == AUDIO_CORE
+    glbl.audio_task.initialize(shared_glbl.queues_info);
 #endif
 #if __CORE__ == COMM_CORE
     glbl.comm_task.initialize(shared_glbl.queues_info);

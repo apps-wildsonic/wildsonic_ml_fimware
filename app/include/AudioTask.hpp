@@ -35,6 +35,8 @@ class AudioTask :
         TOTAL_WAV_FILE_SAMPLE_DATA_SIZE / BUFFER_SIZE +
         ((TOTAL_WAV_FILE_SAMPLE_DATA_SIZE % BUFFER_SIZE) != 0);
 
+    static const uint32_t MAX_BUFFERS_IN_HAL = 2;
+
     /**
      * @brief
      * Tracker information for managing
@@ -43,8 +45,7 @@ class AudioTask :
     struct buffer_tracker_st
     {
         uint8_t  buffer_id; // buffer id number
-        uint32_t offset;    // current fill offset in buffer
-        uint32_t remaining; // remaining unfilled bytes in buffer
+        uint32_t num_buffers_in_hal;
     };
 
     // Decrement active count for buffer
@@ -61,6 +62,9 @@ class AudioTask :
 
     // Handle all incoming responses from other tasks
     void handle_responses(bool &hadResponse, bool &waitingForResponse);
+
+    // Allocate buffers for HAL
+    void allocate_buffers_to_hal();
 
     // Acquire audio samples from I2S
     bool process_audio_samples();

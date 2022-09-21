@@ -41,7 +41,9 @@ extern "C" void __attribute__((interrupt("machine"))) RTC_IRQHandler(void)
     }
 
     NVIC_ClearPendingIRQ(RTC_IRQn);
+#ifdef __riscv
     NVIC_ClearPendingEVENT(RTC_IRQn);
+#endif
 }
 #endif // __CORE__ == RTC_CORE
 
@@ -89,7 +91,9 @@ wHalErrorCode w_hal_rtc_init(time_t *p_time)
 
     // Enable RTC interrupt and resume all interrupts
     NVIC_EnableIRQ(RTC_IRQn);
+#ifdef __riscv
     NVIC_EnableEVENT(RTC_IRQn);
+#endif
     __enable_irq();
 
     if (MXC_RTC_Start() != E_NO_ERROR)

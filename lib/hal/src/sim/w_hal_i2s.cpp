@@ -1,49 +1,85 @@
 #include "w_hal_i2s.hpp"
 
 /**
+ * @brief I2S Buffer information
+ */
+struct i2s_buffer_state_st
+{
+    void *   p_buffer; // Buffer pointer
+    uint32_t size;     // Size of buffer in bytes
+};
+
+static i2s_buffer_state_st i2s_buffer_state;
+
+/**
  * @brief : This function initialises the I2S of the MCU
  *
  */
-wHalErrorCode w_hal_i2s_init()
+wHalErrorCode              w_hal_i2s_init()
 {
     // TODO: Replace with real SIM implementation
+
+    i2s_buffer_state.p_buffer = nullptr;
+    i2s_buffer_state.size     = 0;
+
     return wHalErrorCode::NO_ERROR;
 }
 
 /**
- * @brief This function stores the audio which is in the queue of the audio
- * device to the buffer and returns the number of audio samples stored into the
- * buffer
+ * @brief Add empty buffer to receive audio data
  *
  * @param p_buffer : Pointer to the buffer which stores the audio sample
  * @param size : size of the buffer
- * @param samples_read [out] : number of samples stored into the buffer
- *
- * @return uint32_t : returns the number of bytes stored into the buffer
+ * @return wHalErrorCode BUSY if cannot add buffer, NO_ERROR otherwise
  */
-uint32_t w_hal_i2s_get_audio_sample(void *    p_buffer,
-                                    uint32_t  size,
-                                    uint32_t &samples_read)
+wHalErrorCode w_hal_i2s_add_rx_buffer(void *p_buffer, uint32_t size)
 {
-    // TODO: Replace with real SIM implementation
-    static uint16_t count                = 0;
-    static_cast<uint16_t *>(p_buffer)[0] = count++;
-    samples_read                         = 1;
-    return sizeof(uint16_t);
+    if (i2s_buffer_state.p_buffer == nullptr)
+    {
+        i2s_buffer_state.p_buffer = p_buffer;
+        i2s_buffer_state.size     = size;
+
+        return wHalErrorCode::NO_ERROR;
+    }
+    else
+    {
+        return wHalErrorCode::BUSY;
+    }
 }
 
 /**
- * @brief : Check whether there is audio sample available and returns
- * boolean value
+ * @brief Get filled audio buffer with data
  *
- * @return true : If the Audio sample is available
- * @return false  If the Audio sample is not available
+ * @param p_buffer [out] : Pointer to the buffer which stores the audio sample
+ * @param size [out] : size of the buffer
+ * @return wHalErrorCode I2S_NO_BUFFER_AVAILABLE if no buffer in system, BUSY if
+ * working on something, NO_ERROR otherwise
  */
-
-bool w_hal_i2s_check_audio_samples()
+wHalErrorCode w_hal_i2s_get_filled_rx_buffer(void *&p_buffer, uint32_t &size)
 {
     // TODO: Replace with real SIM implementation
-    return true;
+    static uint16_t count = 0;
+
+    if (i2s_buffer_state.p_buffer == nullptr)
+    {
+        return wHalErrorCode::I2S_NO_BUFFER_AVAILABLE;
+    }
+    else
+    {
+        p_buffer = i2s_buffer_state.p_buffer;
+        size     = i2s_buffer_state.size;
+
+        for (uint32_t index = 0;
+             index < (i2s_buffer_state.size / sizeof(uint16_t));
+             index++)
+        {
+            static_cast<uint16_t *>(p_buffer)[index] = count++;
+        }
+
+        i2s_buffer_state.p_buffer = nullptr;
+
+        return wHalErrorCode::NO_ERROR;
+    }
 }
 
 /**
