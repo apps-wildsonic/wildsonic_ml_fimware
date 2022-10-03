@@ -1,4 +1,4 @@
-# Wildly Listen Firmware 2.0
+# WildSonic Firmware
 
 Firmware is designed to support different platforms (e.g. Simulation, Teensy, and MAX78000)
 
@@ -25,22 +25,22 @@ Note : The VCC needs to be connected between MAXIM and MIKROE since the voltage 
 Guide: [Add SSH key to GitHub](https://docs.github.com/en/github/authenticating-to-github/generating-a-new-ssh-key-and-adding-it-to-the-ssh-agent)
 
 ```
-git clone --recurse-submodules git@github.com:wildsonictech/wildly_listen_firmware_2.git
+git clone --recurse-submodules git@github.com:wildsonictech/WildSonic_Firmware.git
 ```
 OR
 ```
-git clone git@github.com:wildsonictech/wildly_listen_firmware_2.git
+git clone git@github.com:wildsonictech/WildSonic_Firmware.git
 git submodule update --init --recursive
 ```
 
 **For specific branch**:
 ```
-git clone --recurse-submodules -b <branch_name> git@github.com:wildsonictech/wildly_listen_firmware_2.git
+git clone --recurse-submodules -b <branch_name> git@github.com:wildsonictech/WildSonic_Firmware.git
 ```
 
 **Cloning your fork**: Same procedure as above but make sure git path matches your fork, which is of format:
 ```
-git@github.com:<YOUR GITHUB ID>/wildly_listen_firmware_2.git
+git@github.com:<YOUR GITHUB ID>/WildSonic_Firmware.git
 ```
 
 On Windows, make sure to clone the repo to a directory somewhere below C: drive, not under WSL home directory.
@@ -61,7 +61,7 @@ When cloning a forked repository, it is recommended that an **upstream** remote 
 
 To add **upstream** remote repository:
 ```
-git remote add upstream git@github.com:wildsonictech/wildly_listen_firmware_2.git
+git remote add upstream git@github.com:wildsonictech/WildSonic_Firmware.git
 ```
 
 You should now have **origin** and **upstream** remote repositories for your cloned code.

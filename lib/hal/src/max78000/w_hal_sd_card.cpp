@@ -615,7 +615,7 @@ wHalErrorCode w_hal_sd_card_format()
     w_hal_sd_card_init();
 
     // Set the label for the SD card
-    f_setlabel("WILDLY");
+    f_setlabel("WILDSONIC");
 
     // Unmount the SD card
     w_hal_sd_card_tear_down();

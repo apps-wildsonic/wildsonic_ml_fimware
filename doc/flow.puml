@@ -10,7 +10,7 @@ queue "Storage Request\nand Response Queues" as storQ
 participant "Storage Task" as stor
 participant HAL
 
-title Wildly Firmware Flow with conditional transmission
+title WildSonic Firmware Flow with conditional transmission
 
 admin <-> HAL : Check if I2S has data
 alt I2S has data

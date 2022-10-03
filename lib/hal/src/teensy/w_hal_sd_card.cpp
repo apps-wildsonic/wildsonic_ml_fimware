@@ -711,8 +711,8 @@ w_hal_sd_card_last_folder_file(char *                p_found_name,
             break;
         }
 
-        // FIXME : Need to create wildly fork of FAT library to expose dirEntry
-        // function
+        // FIXME : Need to create wildsonic fork of FAT library to expose
+        // dirEntry function
 
         // if (!dirEntry(&dir))
         // {
