@@ -37,6 +37,8 @@ enum class whal_voltage_select
     VOLTAGE_5V0, // 5V
 };
 
+using whal_uart_new_character_cb          = void (*)(char c);
+
 constexpr uint32_t DEFAULT_UART_BAUD_RATE = 115200;
 
 /**
@@ -49,6 +51,15 @@ constexpr uint32_t DEFAULT_UART_BAUD_RATE = 115200;
  */
 wHalErrorCode      w_hal_uart_init(uint8_t  channel,
                                    uint32_t baud_rate = DEFAULT_UART_BAUD_RATE);
+
+/**
+ * @brief Initialize UART and register a new input character callback function
+ * to pass along to app layer
+ *
+ * @param callback callback function in app layer
+ * @return wHalErrorCode NO_ERROR
+ */
+wHalErrorCode      w_hal_uart_console_init(whal_uart_new_character_cb callback);
 
 /**
  * @brief Set the voltage to be used for the UART channel

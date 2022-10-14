@@ -1,4 +1,5 @@
 #include "assert.hpp"
+#include "console.hpp"
 #include "globals.hpp"
 #include "shared.hpp"
 
@@ -87,6 +88,8 @@ static void initialize()
     hal_init();
 
 #if __CORE__ == CORE_0
+    console_init();
+
     shared_glbl.queues_info.detect_request_queue.initialize();
     shared_glbl.queues_info.storage_request_queue.initialize();
     shared_glbl.queues_info.comm_request_queue.initialize();

@@ -34,7 +34,7 @@ SRCS+=$(wildcard ../lib/hal/src/sim/*.cpp)
 
 INCLUDES=$(PROJ_INCLUDES)
 
-LIBS=-lm
+LIBS=-lm -lboost_thread -lpthread
 
 _OBJ_1 = $(SRCS:.cpp=.o)
 _OBJ_2 = $(_OBJ_1:.c=.o)

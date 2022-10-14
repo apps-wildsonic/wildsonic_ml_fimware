@@ -58,26 +58,83 @@ struct uart_channel_tracker_t
     uint16_t           read_buffer_length; // read buffer size
 };
 
-static uart_channel_tracker_t uart_channel[MXC_UART_INSTANCES];
+static uart_channel_tracker_t     uart_channel[MXC_UART_INSTANCES];
+static whal_uart_new_character_cb uart_console_cb_function = nullptr;
+
+/**
+ * @brief Handler for console input
+ */
+static void                       console_handler()
+{
+    mxc_uart_regs_t *p_uart     = MXC_UART_GET_UART(CONSOLE_UART);
+    unsigned int     uart_flags = MXC_UART_GetFlags(p_uart);
+    int              retval     = 0;
+
+    MXC_UART_ClearFlags(p_uart, uart_flags);
+
+    if (uart_flags & MXC_F_UART_INT_FL_RX_THD)
+    {
+        // RX FIFO getting full, drain into buffer
+        while (true)
+        {
+            // Read out any available chars
+            retval = MXC_UART_ReadCharacterRaw(p_uart);
+
+            if (retval >= 0)
+            {
+
+                if (uart_console_cb_function != nullptr)
+                {
+                    uart_console_cb_function(static_cast<char>(retval));
+                }
+                else
+                {
+                    printf("\n Null CB Func");
+                }
+            }
+            else
+            {
+                // Otherwise nothing available
+                break;
+            }
+        }
+    }
+}
 
 extern "C" void __attribute__((interrupt("machine"))) UART0_IRQHandler(void)
 {
+#if CONSOLE_UART == 0
+    console_handler();
+#else
     MXC_UART_AsyncHandler(MXC_UART_GET_UART(0));
+#endif
 }
 
 extern "C" void __attribute__((interrupt("machine"))) UART1_IRQHandler(void)
 {
+#if CONSOLE_UART == 1
+    console_handler();
+#else
     MXC_UART_AsyncHandler(MXC_UART_GET_UART(1));
+#endif
 }
 
 extern "C" void __attribute__((interrupt("machine"))) UART2_IRQHandler(void)
 {
+#if CONSOLE_UART == 2
+    console_handler();
+#else
     MXC_UART_AsyncHandler(MXC_UART_GET_UART(2));
+#endif
 }
 
 extern "C" void __attribute__((interrupt("machine"))) UART3_IRQHandler(void)
 {
+#if CONSOLE_UART == 3
+    console_handler();
+#else
     MXC_UART_AsyncHandler(MXC_UART_GET_UART(3));
+#endif
 }
 
 /**
@@ -115,6 +172,28 @@ wHalErrorCode w_hal_uart_init(uint8_t channel, uint32_t baud_rate)
 
     printf("UART channel %d Initialized\n", channel);
 
+    return wHalErrorCode::NO_ERROR;
+}
+
+/**
+ * @brief Initialize UART and register a new input character callback function
+ * to pass along to app layer
+ *
+ * @param callback callback function in app layer
+ * @return wHalErrorCode NO_ERROR
+ */
+wHalErrorCode w_hal_uart_console_init(whal_uart_new_character_cb callback)
+{
+    uart_console_cb_function = callback;
+
+    NVIC_DisableIRQ(MXC_UART_GET_IRQ(CONSOLE_UART));
+    NVIC_ClearPendingIRQ(MXC_UART_GET_IRQ(CONSOLE_UART));
+    MXC_UART_EnableInt(MXC_UART_GET_UART(CONSOLE_UART),
+                       MXC_F_UART_INT_EN_RX_THD);
+    NVIC_EnableIRQ(MXC_UART_GET_IRQ(CONSOLE_UART));
+
+    // No need to call uart initialization function here since it has already
+    // been called earlier
     return wHalErrorCode::NO_ERROR;
 }
 

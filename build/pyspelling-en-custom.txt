@@ -14,6 +14,7 @@ cgmm
 cgmr
 clck
 clkdiv
+cmd
 cme
 cmee
 cmux
