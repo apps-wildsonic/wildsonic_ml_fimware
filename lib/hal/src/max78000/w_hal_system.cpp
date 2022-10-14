@@ -2,6 +2,8 @@
 #include "w_hal_error_code.hpp"
 #include "w_hal_rtc.hpp"
 
+#include "trace.hpp"
+
 #include "board.h"
 #include "dma.h"
 #include "fcr_regs.h"
@@ -12,7 +14,8 @@
 #include "mxc_delay.h"
 #include "mxc_device.h"
 #include "mxc_sys.h"
-#include <stdio.h>
+#include "sema.h"
+
 #include <time.h>
 
 extern volatile void const *__FlashStart_; // Defined in linker file
@@ -56,6 +59,9 @@ wHalErrorCode w_hal_system_init(time_t *p_time)
 #endif
 
 #if __CORE__ == CORE_0
+
+    MXC_SEMA_Init();
+
     // Enable cache
     MXC_ICC_Enable(MXC_ICC0);
 
@@ -112,7 +118,7 @@ wHalErrorCode w_hal_system_init(time_t *p_time)
         return error;
     }
 
-    printf("Core %d Basic System Init Done\n", __CORE__);
+    LOG_MSG(TraceFile::W_HAL_SYSTEM_CPP, "Basic System Init Done\n");
 
     return error;
 }
@@ -130,7 +136,7 @@ wHalErrorCode w_hal_system_post_init()
     MXC_GCR->pclkdis1 &= ~MXC_F_GCR_PCLKDIS1_CPU1;   // Enable RISC-V clock
 #endif
 
-    printf("Core %d Post System Init Done\n", __CORE__);
+    LOG_MSG(TraceFile::W_HAL_SYSTEM_CPP, "Post System Init Done\n");
 
     return wHalErrorCode::NO_ERROR;
 }
@@ -163,6 +169,37 @@ void w_hal_system_delay_ms(uint32_t ms)
 void w_hal_system_delay(uint32_t sec)
 {
     MXC_Delay(SEC(sec));
+}
+
+/**
+ * @brief Attempts to get the semaphore
+ *
+ * @param index index of semaphore
+ * @return wHalErrorCode NO_ERROR if successful, BUSY otherwise
+ */
+wHalErrorCode w_hal_system_get_semaphore(uint16_t index)
+{
+
+    int retVal = MXC_SEMA_GetSema(index);
+
+    if (retVal == E_NO_ERROR)
+    {
+        return wHalErrorCode::NO_ERROR;
+    }
+    else
+    {
+        return wHalErrorCode::BUSY;
+    }
+}
+
+/**
+ * @brief Free the semaphore
+ *
+ * @param index index of semaphore
+ */
+void w_hal_system_free_semaphore(uint16_t index)
+{
+    MXC_SEMA_FreeSema(index);
 }
 
 /**

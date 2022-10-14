@@ -8,6 +8,7 @@
 #include "HPF.hpp"
 #include "assert.hpp"
 #include "constants.hpp"
+#include "trace.hpp"
 
 #include "board.h"    //To get the board configurations
 #include "i2s.h"      //I2S header for MAX78000
@@ -156,15 +157,16 @@ wHalErrorCode w_hal_i2s_init()
     // Enable microphone power on Feather board
     if ((err = Microphone_Power(POWER_ON)) != E_NO_ERROR)
     {
-        printf("Unable to power on microphone. "
-               "Got error 0x%x\n",
-               err);
+        LOG_MSG_WITH_ARGS(TraceFile::W_HAL_I2S_CPP,
+                          "Unable to power on microphone. "
+                          "Got error 0x%x\n",
+                          err);
         return (wHalErrorCode::I2S_INITIALISATION_FAILED);
     }
 
     MXC_Delay(MXC_DELAY_MSEC(200));
 
-    printf("\nMicrophone enabled!\n");
+    LOG_MSG(TraceFile::W_HAL_I2S_CPP, "Microphone enabled!\n");
 #endif
 
     memset(i2s_rx_buffer, 0, sizeof(i2s_rx_buffer));
@@ -241,7 +243,9 @@ wHalErrorCode w_hal_i2s_init()
 
     if ((err = MXC_I2S_Init(&i2s_instance)) != E_NO_ERROR)
     {
-        printf("\nError in I2S_Init: %d\n", err);
+        LOG_MSG_WITH_ARGS(TraceFile::W_HAL_I2S_CPP,
+                          "Error in I2S_Init: %d\n",
+                          err);
 
         return (wHalErrorCode::I2S_INITIALISATION_FAILED);
     }
@@ -261,7 +265,7 @@ wHalErrorCode w_hal_i2s_init()
     MXC_I2S_RXEnable();
     __enable_irq();
 
-    printf("I2S Init Done\n");
+    LOG_MSG(TraceFile::W_HAL_I2S_CPP, "I2S Init Done\n");
 
     hpf.initialize();
 
@@ -323,7 +327,10 @@ wHalErrorCode w_hal_i2s_get_filled_rx_buffer(void *&p_buffer, uint32_t &size)
             dropped_samples         = 0;
             NVIC_EnableIRQ(I2S_IRQn);
 
-            printf("Dropped %d samples\n", captured_drops);
+            LOG_MSG_WITH_ARGS(TraceFile::W_HAL_I2S_CPP,
+                              "Dropped %d samples\n",
+                              captured_drops);
+
             last_dropped_print_time = current_time;
         }
     }

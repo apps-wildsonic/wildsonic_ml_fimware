@@ -40,5 +40,10 @@ time_t w_hal_rtc_get_time()
 {
     // TODO: Replace with better implementation
     // For now, just increment second counter every call to this function
+    if (p_current_time == nullptr)
+    {
+        return static_cast<time_t>(0);
+    }
+
     return (*p_current_time)++;
 }

@@ -3,12 +3,14 @@
 
 #include "WAVFile.hpp"
 #include "assert.hpp"
+#include "trace.hpp"
 
 #include "WAVFile.hpp"
 #include "constants.hpp"
 
 #include <bits/stdc++.h>
 #include <dirent.h>
+#include <fstream>
 #include <iostream>
 #include <string>
 #include <sys/stat.h>
@@ -27,6 +29,9 @@ struct file_t
 
 /***** Globals *****/
 
+static ofstream trace_ofstream; // Variable to store the
+// trace file pointer
+static file_t   trace_file;
 static file_t   file;         // Variable to store the
                               // file pointer
 static uint16_t data_counter; // Counter to use to check
@@ -42,10 +47,13 @@ static char     root_folder[DIR_LENGTH];
  */
 wHalErrorCode   w_hal_sd_card_init()
 {
-    file.open                   = false;
-    file.remainingExpectedBytes = 0;
+    file.open                         = false;
+    file.remainingExpectedBytes       = 0;
 
-    data_counter                = 0;
+    trace_file.open                   = false;
+    trace_file.remainingExpectedBytes = static_cast<uint32_t>(-1);
+
+    data_counter                      = 0;
 
     getcwd(root_folder, DIR_LENGTH);
 
@@ -57,7 +65,9 @@ wHalErrorCode   w_hal_sd_card_init()
     SYSTEM_ASSERT_EQUAL(err, 0);
 
     getcwd(root_folder, DIR_LENGTH);
-    printf("Current working directory: %s\n", root_folder);
+    LOG_MSG_WITH_ARGS(TraceFile::W_HAL_SD_CARD_CPP,
+                      "Current working directory: %s\n",
+                      root_folder);
 
     return (wHalErrorCode::NO_ERROR);
 }
@@ -247,7 +257,7 @@ w_hal_sd_card_last_folder_created(char *                p_folder_name,
  * @param p_name : Pointer to file or directory name
  * @param name_length : Length of the name string
  * @return wHalErrorCode : NO_ERROR if file or folder exists,
- * SD_CARD_FOLDER_DOES_NOT_EXIST or SD_CARD_FILE_DOES_NOT_EXIST otherwise
+ * SD_CARD_FILE_OR_FOLDER_DOES_NOT_EXIST otherwise
  */
 wHalErrorCode w_hal_sd_card_check_exists(const char *p_name,
                                          uint32_t    name_length)
@@ -258,7 +268,7 @@ wHalErrorCode w_hal_sd_card_check_exists(const char *p_name,
 
     if (err != 0)
     {
-        return wHalErrorCode::SD_CARD_FOLDER_DOES_NOT_EXIST;
+        return wHalErrorCode::SD_CARD_FILE_OR_FOLDER_DOES_NOT_EXIST;
     }
     else
     {
@@ -322,13 +332,40 @@ wHalErrorCode w_hal_sd_card_create_file(const char * p_file_name,
                                         uint32_t     file_name_length,
                                         wFileHandle &file_handle)
 {
-    SYSTEM_ASSERT_FALSE(file.open);
-    SYSTEM_ASSERT_EQUAL(file.remainingExpectedBytes, 0);
+    if (strstr(p_file_name, "_log.bin"))
+    {
+        SYSTEM_ASSERT_FALSE(trace_file.open);
+        SYSTEM_ASSERT_EQUAL(trace_file.remainingExpectedBytes,
+                            static_cast<uint32_t>(-1));
 
-    file.open   = true;
+        ifstream ifile;
+        ifile.open(p_file_name, ios::binary | ios::in);
+        if (ifile)
+        {
+            ifile.close();
+            return wHalErrorCode::SD_CARD_FILE_EXIST;
+        }
 
-    // setup file handle
-    file_handle = &file;
+        trace_ofstream.open(p_file_name, ios::binary | ios::out | ios::ate);
+
+        if (!trace_ofstream.is_open())
+        {
+            return wHalErrorCode::SD_CARD_FILE_NOT_CREATED;
+        }
+
+        trace_file.open = true;
+        file_handle     = &trace_file;
+    }
+    else
+    {
+        SYSTEM_ASSERT_FALSE(file.open);
+        SYSTEM_ASSERT_EQUAL(file.remainingExpectedBytes, 0);
+
+        file.open   = true;
+
+        // setup file handle
+        file_handle = &file;
+    }
 
     return wHalErrorCode::NO_ERROR;
 }
@@ -345,7 +382,37 @@ wHalErrorCode w_hal_sd_card_open_file(const char * p_file_name,
                                       uint32_t     file_name_length,
                                       wFileHandle &file_handle)
 {
-    return wHalErrorCode::NOT_IMPLEMENTED;
+    if (strstr(p_file_name, "_log.bin"))
+    {
+        SYSTEM_ASSERT_FALSE(trace_file.open);
+        SYSTEM_ASSERT_EQUAL(trace_file.remainingExpectedBytes,
+                            static_cast<uint32_t>(-1));
+
+        ifstream ifile;
+        ifile.open(p_file_name, ios::binary | ios::in);
+        if (!ifile)
+        {
+            ifile.close();
+            return wHalErrorCode::SD_CARD_FILE_DOES_NOT_EXIST;
+        }
+
+        trace_ofstream.open(p_file_name, ios::binary | ios::out | ios::app);
+
+        if (!trace_ofstream.is_open())
+        {
+            return wHalErrorCode::SD_CARD_FILE_NOT_OPEN;
+        }
+        else
+        {
+            trace_file.open = true;
+            file_handle     = &trace_file;
+            return wHalErrorCode::NO_ERROR;
+        }
+    }
+    else
+    {
+        return wHalErrorCode::NOT_IMPLEMENTED;
+    }
 }
 
 /**
@@ -415,51 +482,81 @@ wHalErrorCode w_hal_sd_card_write_to_file(void *      p_buffer,
                                           uint32_t    buffer_size,
                                           wFileHandle file_handle)
 {
-    SYSTEM_ASSERT_EQUAL(file_handle, static_cast<wFileHandle>(&file));
-    SYSTEM_ASSERT_TRUE(file.open);
 
-    uint32_t data_offset = 0; // start of data in buffer
-
-    if (file.remainingExpectedBytes == 0)
+    if (file_handle == &trace_file)
     {
-        wav_header_t *p_wav_header = static_cast<wav_header_t *>(p_buffer);
+        SYSTEM_ASSERT_TRUE(trace_file.open);
 
-        bool          result       = wav_file_verify_header(*p_wav_header,
-                                             NUM_AUDIO_CHANNELS,
-                                             AUDIO_SAMPLE_RATE,
-                                             BITS_PER_AUDIO_SAMPLE);
-
-        SYSTEM_ASSERT_TRUE(result);
-
-        result = wav_file_verify_data_size(*p_wav_header,
-                                           TOTAL_WAV_FILE_SAMPLE_DATA_SIZE);
-
-        SYSTEM_ASSERT_TRUE(result);
-
-        file.remainingExpectedBytes = TOTAL_WAV_FILE_SAMPLE_DATA_SIZE;
-
-        data_offset += sizeof(wav_header_t);
+        trace_ofstream.write(reinterpret_cast<char *>(p_buffer), buffer_size);
     }
-
-    file.remainingExpectedBytes -= buffer_size - data_offset;
-
-    uint16_t *p_sample = reinterpret_cast<uint16_t *>(
-        static_cast<uint8_t *>(p_buffer) + data_offset);
-
-    for (; data_offset < buffer_size; data_offset += sizeof(uint16_t))
+    else
     {
-        SYSTEM_ASSERT_EQUAL(*p_sample, data_counter);
+        SYSTEM_ASSERT_EQUAL(file_handle, static_cast<wFileHandle>(&file));
+        SYSTEM_ASSERT_TRUE(file.open);
 
-        p_sample++;
-        data_counter++;
+        uint32_t data_offset = 0; // start of data in buffer
+
+        if (file.remainingExpectedBytes == 0)
+        {
+            wav_header_t *p_wav_header = static_cast<wav_header_t *>(p_buffer);
+
+            bool          result       = wav_file_verify_header(*p_wav_header,
+                                                 NUM_AUDIO_CHANNELS,
+                                                 AUDIO_SAMPLE_RATE,
+                                                 BITS_PER_AUDIO_SAMPLE);
+
+            SYSTEM_ASSERT_TRUE(result);
+
+            result = wav_file_verify_data_size(*p_wav_header,
+                                               TOTAL_WAV_FILE_SAMPLE_DATA_SIZE);
+
+            SYSTEM_ASSERT_TRUE(result);
+
+            file.remainingExpectedBytes = TOTAL_WAV_FILE_SAMPLE_DATA_SIZE;
+
+            data_offset += sizeof(wav_header_t);
+        }
+
+        file.remainingExpectedBytes -= buffer_size - data_offset;
+
+        uint16_t *p_sample = reinterpret_cast<uint16_t *>(
+            static_cast<uint8_t *>(p_buffer) + data_offset);
+
+        for (; data_offset < buffer_size; data_offset += sizeof(uint16_t))
+        {
+            SYSTEM_ASSERT_EQUAL(*p_sample, data_counter);
+
+            p_sample++;
+            data_counter++;
+        }
     }
 
     return (wHalErrorCode::NO_ERROR);
 }
 
 /**
- * @brief : Function to read the data of the file and send the pointer of the
- * buffer
+ * @brief : Sync the data of the buffer into the file
+ *
+ * @param p_buffer : Pointer to data buffer
+ * @param buffer_size : Size of the data buffer
+ * @param file_handle : Pointer to file object
+ * @return wHalErrorCode : return enum type error code value
+ */
+wHalErrorCode w_hal_sd_card_sync_file(wFileHandle file_handle)
+{
+    if (file_handle == &trace_file)
+    {
+        SYSTEM_ASSERT_TRUE(trace_file.open);
+
+        trace_ofstream.flush();
+    }
+
+    return wHalErrorCode::NO_ERROR;
+}
+
+/**
+ * @brief : Function to read the data of the file and send the pointer of
+ * the buffer
  *
  * @param p_buffer : Pointer to data buffer
  * @param buffer_size : Size of the data buffer

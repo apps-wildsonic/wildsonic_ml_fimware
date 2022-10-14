@@ -1,8 +1,6 @@
 #include "w_hal_system.hpp"
 #include "w_hal_rtc.hpp"
 
-#include <stdio.h>
-
 /**
  * @brief
  * General system-wide initialization
@@ -24,6 +22,26 @@ wHalErrorCode w_hal_system_init(time_t *p_time)
 wHalErrorCode w_hal_system_post_init()
 {
     return wHalErrorCode::NO_ERROR;
+}
+
+/**
+ * @brief Attempts to get the semaphore
+ *
+ * @param index index of semaphore
+ * @return wHalErrorCode NO_ERROR if successful, BUSY otherwise
+ */
+wHalErrorCode w_hal_system_get_semaphore(uint16_t index)
+{
+    return wHalErrorCode::NO_ERROR;
+}
+
+/**
+ * @brief Free the semaphore
+ *
+ * @param index index of semaphore
+ */
+void w_hal_system_free_semaphore(uint16_t index)
+{
 }
 
 /**

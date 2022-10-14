@@ -3,11 +3,11 @@
 
 #include "assert.hpp"
 
+#include "trace.hpp"
+
 #include "mxc.h"
 #include "mxc_device.h"
 #include "uart.h"
-
-#include <stdio.h>
 
 /**
  * @brief Operational read state of uart channel
@@ -89,7 +89,7 @@ static void                       console_handler()
                 }
                 else
                 {
-                    printf("\n Null CB Func");
+                    LOG_MSG(TraceFile::W_HAL_UART_CPP, "Null CB Func\n");
                 }
             }
             else
@@ -166,11 +166,15 @@ wHalErrorCode w_hal_uart_init(uint8_t channel, uint32_t baud_rate)
                                baud_rate,
                                MXC_UART_APB_CLK)) != E_NO_ERROR)
     {
-        printf("Error initializing UART. Got MXC Error %d\n", error);
+        LOG_MSG_WITH_ARGS(TraceFile::W_HAL_UART_CPP,
+                          "Error initializing UART. Got MXC Error %d\n",
+                          error);
         return wHalErrorCode::UART_INITIALISATION_FAILED;
     }
 
-    printf("UART channel %d Initialized\n", channel);
+    LOG_MSG_WITH_ARGS(TraceFile::W_HAL_UART_CPP,
+                      "UART channel %d Initialized\n",
+                      channel);
 
     return wHalErrorCode::NO_ERROR;
 }
@@ -252,7 +256,9 @@ wHalErrorCode w_hal_uart_set_voltage(uint32_t            channel,
                                    vssel,
                                    p_mxc_gpio_cfg->mask)) != E_NO_ERROR)
     {
-        printf("Error initializing UART VSSEL. Got MXC Error %d\n", error);
+        LOG_MSG_WITH_ARGS(TraceFile::W_HAL_UART_CPP,
+                          "Error initializing UART VSSEL. Got MXC Error %d\n",
+                          error);
         return wHalErrorCode::UART_VOLTAGE_SELECT_FAILED;
     }
 
@@ -261,7 +267,9 @@ wHalErrorCode w_hal_uart_set_voltage(uint32_t            channel,
                                    p_mxc_gpio_cfg_uart_flow->mask)) !=
         E_NO_ERROR)
     {
-        printf("Error initializing UART VSSEL. Got MXC Error %d\n", error);
+        LOG_MSG_WITH_ARGS(TraceFile::W_HAL_UART_CPP,
+                          "Error initializing UART VSSEL. Got MXC Error %d\n",
+                          error);
         return wHalErrorCode::UART_VOLTAGE_SELECT_FAILED;
     }
 
@@ -270,7 +278,9 @@ wHalErrorCode w_hal_uart_set_voltage(uint32_t            channel,
                                    p_mxc_gpio_cfg_uart_flow_disable->mask)) !=
         E_NO_ERROR)
     {
-        printf("Error initializing UART VSSEL. Got MXC Error %d\n", error);
+        LOG_MSG_WITH_ARGS(TraceFile::W_HAL_UART_CPP,
+                          "Error initializing UART VSSEL. Got MXC Error %d\n",
+                          error);
         return wHalErrorCode::UART_VOLTAGE_SELECT_FAILED;
     }
 
@@ -344,7 +354,9 @@ wHalErrorCode w_hal_uart_set_data_bits(uint8_t channel, uint32_t data_size)
 
     if (err)
     {
-        printf("Failed to set UART Data Bits. Got MXC Error %d", err);
+        LOG_MSG_WITH_ARGS(TraceFile::W_HAL_UART_CPP,
+                          "Failed to set UART Data Bits. Got MXC Error %d",
+                          err);
         return wHalErrorCode::UART_INITIALISATION_FAILED;
     }
 
@@ -382,7 +394,9 @@ wHalErrorCode w_hal_uart_set_stop_bits(uint8_t             channel,
 
     if (err)
     {
-        printf("Failed to set UART Stop Bits. Got MXC Error %d", err);
+        LOG_MSG_WITH_ARGS(TraceFile::W_HAL_UART_CPP,
+                          "Failed to set UART Stop Bits. Got MXC Error %d",
+                          err);
         return wHalErrorCode::UART_INITIALISATION_FAILED;
     }
 
@@ -429,7 +443,9 @@ wHalErrorCode w_hal_uart_set_parity_bits(uint8_t          channel,
 
     if (err)
     {
-        printf("Failed to set UART Parity Bits. Got MXC Error %d", err);
+        LOG_MSG_WITH_ARGS(TraceFile::W_HAL_UART_CPP,
+                          "Failed to set UART Parity Bits. Got MXC Error %d",
+                          err);
         return wHalErrorCode::UART_INITIALISATION_FAILED;
     }
 
@@ -456,7 +472,9 @@ wHalErrorCode w_hal_uart_set_flow_control(uint8_t channel, bool enable)
 
     if (err)
     {
-        printf("Failed to Set UART Flow Control. Got MXC Error %d", err);
+        LOG_MSG_WITH_ARGS(TraceFile::W_HAL_UART_CPP,
+                          "Failed to Set UART Flow Control. Got MXC Error %d",
+                          err);
         return wHalErrorCode::UART_INITIALISATION_FAILED;
     }
 
@@ -519,7 +537,9 @@ w_hal_uart_write_data(uint8_t channel, const uint8_t *p_data, uint32_t length)
 
     if (error)
     {
-        printf("UART Write Transaction failed with error %d\n", error);
+        LOG_MSG_WITH_ARGS(TraceFile::W_HAL_UART_CPP,
+                          "UART Write Transaction failed with error %d\n",
+                          error);
         return wHalErrorCode::UART_WRITE_FAILED;
     }
     else
@@ -638,7 +658,9 @@ w_hal_uart_read_data(uint8_t channel, uint8_t *p_data, uint32_t length)
 
     if (error)
     {
-        printf("UART Read Transaction failed with error %d\n", error);
+        LOG_MSG_WITH_ARGS(TraceFile::W_HAL_UART_CPP,
+                          "UART Read Transaction failed with error %d\n",
+                          error);
         return wHalErrorCode::UART_READ_FAILED;
     }
     else

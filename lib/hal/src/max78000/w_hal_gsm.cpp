@@ -9,27 +9,33 @@
 
 #include "assert.hpp"
 #include "constants.hpp"
+#include "trace.hpp"
 
 #include "re.h"
 
 #include <algorithm>
-#include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 #include <time.h>
 
-static const uint32_t INITIAL_BAUD_RATE  = 115200;  // Baud rate to the
-                                                    // ublox module
-static const uint32_t SARA_MAX_BAUD_RATE = 921600;  // Baud rate to use only
-                                                    // for SARA ublox module
-static const uint32_t BAUD_RATE          = 3000000; // Baud rate to the
-                                                    // ublox module
-static const uint32_t BAUD_MARGIN_FACTOR = 2;       // Factor specifying
-                                                    // how much margin is
-                                                    // needed to keep up
-                                                    // with rate of data
-                                                    // that needs to be
-                                                    // transferred.
+static const uint32_t INITIAL_BAUD_RATE   = 115200;  // Baud rate to the
+                                                     // ublox module
+static const uint32_t SARA_MAX_BAUD_RATE  = 921600;  // Baud rate to use only
+                                                     // for SARA ublox module
+static const uint32_t BAUD_RATE           = 3000000; // Baud rate to the
+                                                     // ublox module
+static const uint32_t BAUD_MARGIN_FACTOR  = 18;      // Factor specifying
+                                                     // how much margin is
+                                                     // needed to keep up
+                                                     // with rate of data
+                                                     // that needs to be
+                                                     // transferred.
+static const uint32_t BAUD_MARGIN_DIVISOR = 5;       // Divisor specifying
+                                                     // how much margin is
+                                                     // needed to keep up
+                                                     // with rate of data
+                                                     // that needs to be
+                                                     // transferred.
 static const uint32_t MAX_FILENAME_LENGTH =
     64; // Self-imposed restriction for space saving. Ublox allows 248.
 static const uint32_t BUFF_SIZE = 256; // Max internal TX and RX buffer size
@@ -1612,7 +1618,8 @@ static bool is_http_response(char *p_response_buffer, uint32_t response_length)
             }
             else
             {
-                printf(
+                LOG_MSG_WITH_ARGS(
+                    TraceFile::W_HAL_GSM_CPP,
                     "Failed to perform HTTP request for file %s. Retrying...\n",
                     request_tracker.handle_trackers[closing_index].filename);
                 // TODO : Send +UHTTPER to check error status
@@ -1730,7 +1737,7 @@ static bool response_precheck(char *         p_response_buffer,
             memcpy(temp_buffer, p_response_buffer, copy_length);
             temp_buffer[copy_length] = NULL_TERMINATOR;
 
-            printf("%s", &temp_buffer[0]);
+            LOG_MSG_WITH_ARGS(TraceFile::W_HAL_GSM_CPP, "%s", &temp_buffer[0]);
 
             error_code       = wHalErrorCode::GSM_ERROR;
             error_code_valid = true;
@@ -3205,9 +3212,15 @@ static wHalErrorCode check_for_response(ublox_response_func_t response_handler)
         }
         else
         {
-            printf("Response error code: %u\n", response_error);
-            printf("Command buffer:\n%s\n", command_buffer);
-            printf("Response buffer:\n%s\n", response_buffer);
+            LOG_MSG_WITH_ARGS(TraceFile::W_HAL_GSM_CPP,
+                              "Response error code: %u\n",
+                              response_error);
+            LOG_MSG_WITH_ARGS(TraceFile::W_HAL_GSM_CPP,
+                              "Command buffer:\n%s\n",
+                              command_buffer);
+            LOG_MSG_WITH_ARGS(TraceFile::W_HAL_GSM_CPP,
+                              "Response buffer:\n%s\n",
+                              response_buffer);
         }
         command_tracker.response_error           = wHalErrorCode::NO_ERROR;
         command_tracker.received_response        = false;
@@ -3388,6 +3401,11 @@ static wHalErrorCode send_uart_baud_setup(char *   p_command_buffer,
                                           const ublox_command_info_st *p_info)
 {
     uint32_t baud_rate = is_sara_module() ? SARA_MAX_BAUD_RATE : BAUD_RATE;
+
+    // Incoming audio data rate plus margin cannot exceed baud rate
+    SYSTEM_ASSERT_LTEQ((AUDIO_DATA_BIT_RATE * BAUD_MARGIN_FACTOR) /
+                           BAUD_MARGIN_DIVISOR,
+                       baud_rate);
 
     return send_command(p_command_buffer,
                         buffer_size,
@@ -3619,7 +3637,9 @@ send_init_delete_file_command(char *                       p_command_buffer,
     if (init_tracker.has_files_to_delete)
     {
         // Send AT+UDELFILE command
-        printf("Deleting file %s\n", scratch_buffer);
+        LOG_MSG_WITH_ARGS(TraceFile::W_HAL_GSM_CPP,
+                          "Deleting file %s\n",
+                          scratch_buffer);
         return send_command(p_command_buffer,
                             buffer_size,
                             p_info->p_command,
@@ -3959,8 +3979,10 @@ static wHalErrorCode w_hal_gsm_wait_for_modem_ready()
  */
 wHalErrorCode w_hal_gsm_init()
 {
-    // Incoming audio data rate plus margin cannot exceed baud rate
-    SYSTEM_ASSERT_LTEQ(AUDIO_DATA_BIT_RATE * BAUD_MARGIN_FACTOR, BAUD_RATE);
+    static_assert(
+        ((AUDIO_DATA_BIT_RATE * BAUD_MARGIN_FACTOR) / BAUD_MARGIN_DIVISOR) <=
+            BAUD_RATE,
+        "Incoming audio data rate plus margin cannot exceed baud rate");
 
     command_tracker.command_state         = command_state_t::NOT_ACTIVE;
     command_tracker.result_code_format    = at_result_code_format_t::DISABLED;
@@ -4703,67 +4725,75 @@ wHalErrorCode w_hal_gsm_handler()
  */
 void w_hal_gsm_print_info()
 {
-    printf("\nGSM Initialization Information:\n\n");
-    printf("Manufacturer Name: %s\n", ublox_info.manufacturer_name);
-    printf("Model Name: %s\n", ublox_info.model_name);
-    printf("FW Version: %s\n", ublox_info.fw_version);
-    printf("Modem and Application Version: %s\n",
-           ublox_info.modem_application_version);
-    printf("IMEI: %s\n", ublox_info.imei);
-    printf("GPRS attachment state: %d\n", ublox_info.gprs_attachment);
-    printf("Operator Mode: %d Format: %d Name: %s\n",
-           ublox_info.operator_mode,
-           ublox_info.operator_format,
-           ublox_info.operator_name);
-    printf("Operator type detected: %d\n", init_tracker.operator_type);
-    printf("Registration URC Configuration: %d\n",
-           ublox_info.network.registration_urc_config);
-    printf("Registration Status: %d\n", ublox_info.network.registration_status);
-    printf("Location Area Code: %s\n", ublox_info.network.location_area_code);
-    printf("Cell ID: %s\n", ublox_info.network.cell_id);
-    printf("Radio Access Technology Status: %d\n",
-           ublox_info.network.radio_access_tech_status);
-    printf("GPRS Registration URC Configuration: %d\n",
-           ublox_info.gprs_network.registration_urc_config);
-    printf("GPRS Registration Status: %d\n",
-           ublox_info.gprs_network.registration_status);
-    printf("GPRS Location Area Code: %s\n",
-           ublox_info.gprs_network.location_area_code);
-    printf("GPRS Cell ID: %s\n", ublox_info.gprs_network.cell_id);
-    printf("GPRS Radio Access Technology Status: %d\n",
-           ublox_info.gprs_network.radio_access_tech_status);
-    printf("EPS Registration URC Configuration: %d\n",
-           ublox_info.eps_network.registration_urc_config);
-    printf("EPS Registration Status: %d\n",
-           ublox_info.eps_network.registration_status);
-    printf("EPS Location Area Code: %s\n",
-           ublox_info.eps_network.location_area_code);
-    printf("EPS Cell ID: %s\n", ublox_info.eps_network.cell_id);
-    printf("EPS Radio Access Technology Status: %d\n",
-           ublox_info.eps_network.radio_access_tech_status);
-    printf("Received Signal Strength Indicator index: %d\n",
-           ublox_info.signal_quality.rxlev);
-    printf("Bit error rate: %d\n", ublox_info.signal_quality.ber);
-    printf("Received Signal Code Power: %d\n", ublox_info.signal_quality.rscp);
-    printf("ECN0 :%d\n", ublox_info.signal_quality.ecn0);
-    printf("Reference Signal Received Quality: %d\n",
-           ublox_info.signal_quality.rsrq);
-    printf("Current Reference Signal Received Power: %d\n",
-           ublox_info.signal_quality.rsrp);
-    printf("Power Saving Mode: %d\n", ublox_info.power_saving_mode);
-    printf("Sim Lock Status: %d\n", ublox_info.sim_lock_status);
+    LOG_MSG_WITH_ARGS(TraceFile::W_HAL_GSM_CPP,
+                      "Modem Manufacturer Name: %s, Model Name: %s\n",
+                      ublox_info.manufacturer_name,
+                      ublox_info.model_name);
+    LOG_MSG_WITH_ARGS(TraceFile::W_HAL_GSM_CPP,
+                      "Modem FW Version: %s, Modem and App Version: %s\n",
+                      ublox_info.fw_version,
+                      ublox_info.modem_application_version);
+    LOG_MSG_WITH_ARGS(TraceFile::W_HAL_GSM_CPP, "IMEI: %s\n", ublox_info.imei);
+    LOG_MSG_WITH_ARGS(TraceFile::W_HAL_GSM_CPP,
+                      "GPRS attachment state: %d\n",
+                      ublox_info.gprs_attachment);
+    LOG_MSG_WITH_ARGS(TraceFile::W_HAL_GSM_CPP,
+                      "Operator Mode: %d, Format: %d, Name: %s, "
+                      "Type detected: %d\n",
+                      ublox_info.operator_mode,
+                      ublox_info.operator_format,
+                      ublox_info.operator_name,
+                      init_tracker.operator_type);
+    LOG_MSG_WITH_ARGS(TraceFile::W_HAL_GSM_CPP,
+                      "Reg URC Cfg: %d, Status: %d, LAC: %s, "
+                      "Cell ID: %s, RAT Status: %d\n",
+                      ublox_info.network.registration_urc_config,
+                      ublox_info.network.registration_status,
+                      ublox_info.network.location_area_code,
+                      ublox_info.network.cell_id,
+                      ublox_info.network.radio_access_tech_status);
+    LOG_MSG_WITH_ARGS(TraceFile::W_HAL_GSM_CPP,
+                      "GPRS Reg URC Cfg: %d, Status: %d, LAC: %s, "
+                      "Cell ID: %s, RAT Status: %d\n",
+                      ublox_info.gprs_network.registration_urc_config,
+                      ublox_info.gprs_network.registration_status,
+                      ublox_info.gprs_network.location_area_code,
+                      ublox_info.gprs_network.cell_id,
+                      ublox_info.gprs_network.radio_access_tech_status);
+    LOG_MSG_WITH_ARGS(TraceFile::W_HAL_GSM_CPP,
+                      "EPS Reg URC Cfg: %d, Status: %d, LAC: %s, "
+                      "Cell ID: %s, RAT Status: %d\n",
+                      ublox_info.eps_network.registration_urc_config,
+                      ublox_info.eps_network.registration_status,
+                      ublox_info.eps_network.location_area_code,
+                      ublox_info.eps_network.cell_id,
+                      ublox_info.eps_network.radio_access_tech_status);
+    LOG_MSG_WITH_ARGS(TraceFile::W_HAL_GSM_CPP,
+                      "RSSI index: %d, BER: %d, RSCP: %d, "
+                      "ECN0 :%d, RSRQ: %d, RSRP: %d\n",
+                      ublox_info.signal_quality.rxlev,
+                      ublox_info.signal_quality.ber,
+                      ublox_info.signal_quality.rscp,
+                      ublox_info.signal_quality.ecn0,
+                      ublox_info.signal_quality.rsrq,
+                      ublox_info.signal_quality.rsrp);
+    LOG_MSG_WITH_ARGS(TraceFile::W_HAL_GSM_CPP,
+                      "Modem Power Saving Mode: %d\n",
+                      ublox_info.power_saving_mode);
+    LOG_MSG_WITH_ARGS(TraceFile::W_HAL_GSM_CPP,
+                      "Sim Lock Status: %d\n",
+                      ublox_info.sim_lock_status);
 
     tm tm_struct;
     gmtime_r(&ublox_info.init_time_value, &tm_struct);
-    printf("Start Time: %04d/%02d/%02d_%02d:%02d:%02d\n",
-           TIME_BASE_YEAR + static_cast<uint32_t>(tm_struct.tm_year),
-           TIME_BASE_MONTH + static_cast<uint32_t>(tm_struct.tm_mon),
-           tm_struct.tm_mday,
-           tm_struct.tm_hour,
-           tm_struct.tm_min,
-           tm_struct.tm_sec);
-
-    printf("\n");
+    LOG_MSG_WITH_ARGS(TraceFile::W_HAL_GSM_CPP,
+                      "Start Time: %04d/%02d/%02d_%02d:%02d:%02d\n",
+                      TIME_BASE_YEAR + static_cast<uint32_t>(tm_struct.tm_year),
+                      TIME_BASE_MONTH + static_cast<uint32_t>(tm_struct.tm_mon),
+                      tm_struct.tm_mday,
+                      tm_struct.tm_hour,
+                      tm_struct.tm_min,
+                      tm_struct.tm_sec);
 }
 
 #endif // __CORE__ == COMM_CORE

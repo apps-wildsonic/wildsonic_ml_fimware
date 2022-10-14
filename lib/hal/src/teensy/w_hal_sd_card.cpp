@@ -4,6 +4,7 @@
 #include "w_hal_error_code.hpp"
 
 #include "constants.hpp"
+#include "trace.hpp"
 
 #include "SdFs.h" //SD card library
 
@@ -89,7 +90,7 @@ wHalErrorCode w_hal_sd_card_init()
     // Mount the sd card with the following configuration
     if (!(sd_card_inst.begin(SD_CONFIG)))
     {
-        printf("Failed to mount!\n");
+        LOG_MSG(TraceFile::W_HAL_SD_CARD_CPP, "Failed to mount!\n");
 
         // Unmount the default drive from its mount point
         w_hal_sd_card_unmount();
@@ -104,7 +105,7 @@ wHalErrorCode w_hal_sd_card_init()
         file_instance[iter].open = false;
     }
 
-    printf("SD Card Init Done\n");
+    LOG_MSG(TraceFile::W_HAL_SD_CARD_CPP, "SD Card Init Done\n");
 
     return (error_code);
 }
@@ -180,7 +181,7 @@ wHalErrorCode w_hal_sd_card_create_folder(const char *p_folder_name,
     // Create folder
     if (!(sd_card_inst.mkdir(p_folder_name)))
     {
-        printf("Failed to make directory\n");
+        LOG_MSG(TraceFile::W_HAL_SD_CARD_CPP, "Failed to make directory\n");
 
         // Unmount the default drive from its mount point
         w_hal_sd_card_unmount();
@@ -225,17 +226,17 @@ w_hal_sd_card_last_folder_created(char *                p_folder_name,
  * @param p_name : Pointer to file or directory name
  * @param name_length : Length of the name string
  * @return wHalErrorCode : NO_ERROR if file or folder exists,
- * SD_CARD_FOLDER_DOES_NOT_EXIST or SD_CARD_FILE_DOES_NOT_EXIST otherwise
+ * SD_CARD_FILE_OR_FOLDER_DOES_NOT_EXIST otherwise
  */
 wHalErrorCode w_hal_sd_card_check_exists(const char *p_name,
                                          uint32_t    name_length)
 {
     FRESULT err; // FFat Result (enum)
 
-    // Return error if folder does not exists
+    // Return error if file nor folder does not exists
     if (!sd_card_inst.exists(p_name))
     {
-        return (wHalErrorCode::SD_CARD_FILE_DOES_NOT_EXIST);
+        return (wHalErrorCode::SD_CARD_FILE_OR_FOLDER_DOES_NOT_EXIST);
     }
 
     return wHalErrorCode::NO_ERROR;
@@ -255,7 +256,7 @@ wHalErrorCode w_hal_sd_card_goto_folder(const char *p_folder_name,
     // Send error if change directory is not successful
     if (!(sd_card_inst.chdir(p_folder_name)))
     {
-        printf("Failed to change directory!\n");
+        LOG_MSG(TraceFile::W_HAL_SD_CARD_CPP, "Failed to change directory!\n");
 
         // Unmount the default drive from its mount point
         w_hal_sd_card_unmount();
@@ -328,14 +329,15 @@ wHalErrorCode w_hal_sd_card_delete_folder(const char *p_folder_name,
     // Return error if folder does not exists
     if (!sd_card_inst.exists(p_folder_name))
     {
-        printf("Cannot remove directory that does not exist!\n");
+        LOG_MSG(TraceFile::W_HAL_SD_CARD_CPP,
+                "Cannot remove directory that does not exist!\n");
 
         return (wHalErrorCode::SD_CARD_FOLDER_DOES_NOT_EXIST);
     }
 
     if (!(sd_card_inst.rmdir(p_folder_name)))
     {
-        printf("Failed to remove directory!\n");
+        LOG_MSG(TraceFile::W_HAL_SD_CARD_CPP, "Failed to remove directory!\n");
 
         return (wHalErrorCode::SD_CARD_FOLDER_DELETE_FAILED);
     }
@@ -435,7 +437,8 @@ wHalErrorCode w_hal_sd_card_close_file(wFileHandle file_handle)
             // Close the file
             if (!(file_instance[iter].file.close()))
             {
-                printf("Failed to close file!\n");
+                LOG_MSG(TraceFile::W_HAL_SD_CARD_CPP,
+                        "Failed to close file!\n");
 
                 return (wHalErrorCode::SD_CARD_FILE_CLOSE_FAILED);
             }
@@ -530,7 +533,8 @@ wHalErrorCode w_hal_sd_card_delete_file(const char *p_file_name,
     // Check file existence
     if (!(sd_card_inst.exists(p_file_name)))
     {
-        printf("Cannot unlink file that does not exist!\n");
+        LOG_MSG(TraceFile::W_HAL_SD_CARD_CPP,
+                "Cannot unlink file that does not exist!\n");
 
         return (wHalErrorCode::SD_CARD_FILE_DOES_NOT_EXIST);
     }
@@ -538,7 +542,7 @@ wHalErrorCode w_hal_sd_card_delete_file(const char *p_file_name,
     // Delete the file
     if (!(sd_card_inst.remove(p_file_name)))
     {
-        printf("Failed to remove file!\n");
+        LOG_MSG(TraceFile::W_HAL_SD_CARD_CPP, "Failed to remove file!\n");
 
         return (wHalErrorCode::SD_CARD_FILE_DELETE_FAILED);
     }
@@ -631,7 +635,8 @@ static wHalErrorCode w_hal_sd_open_file(const char * p_file_name,
     {
         if (exists)
         {
-            printf("Cannot create file that already exists!\n");
+            LOG_MSG(TraceFile::W_HAL_SD_CARD_CPP,
+                    "Cannot create file that already exists!\n");
 
             return (wHalErrorCode::SD_CARD_FILE_EXIST);
         }
@@ -640,7 +645,8 @@ static wHalErrorCode w_hal_sd_open_file(const char * p_file_name,
     {
         if (!exists)
         {
-            printf("Cannot open file that does not exist!\n");
+            LOG_MSG(TraceFile::W_HAL_SD_CARD_CPP,
+                    "Cannot open file that does not exist!\n");
 
             return (wHalErrorCode::SD_CARD_FILE_DOES_NOT_EXIST);
         }
@@ -649,7 +655,7 @@ static wHalErrorCode w_hal_sd_open_file(const char * p_file_name,
     // Open file
     if (!(file_instance[file_iter].file.open(&sd_card_inst, p_file_name, mode)))
     {
-        printf("Failed to open file\n");
+        LOG_MSG(TraceFile::W_HAL_SD_CARD_CPP, "Failed to open file\n");
 
         // Unmount the default drive from its mount point
         w_hal_sd_card_unmount();

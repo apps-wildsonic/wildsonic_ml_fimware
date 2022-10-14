@@ -257,3 +257,41 @@ Note: The binary must be compiled with **ENABLE_RISCV_DEBUG** set to 1. I2S must
 Also check out:
 * [RISCV Debugging Guide](https://github.com/Analog-Devices-MSDK/VSCode-Maxim/wiki/RISC-V-Debugging-Guide)
 * [RISCV Debugger Limitations](https://github.com/Analog-Devices-MSDK/VSCode-Maxim#debugger-limitations)
+
+
+## 4. Trace Log Debugging
+
+The trace log can be useful for debugging long runs where the UART console is not connected or is unresponsive. Nearly all prints to the UART console are added to the trace log. The trace log is persistent across power cycle, which makes it very useful when deployed in field.
+
+### 4.1 Run
+The trace log is saved in binary format (e.g. DEVXXXXXXX_log.bin) in the top-level directory of the sd card. You will need to parse the binary using the trace parser in tools/trace_parse.
+
+Install dependencies:
+```
+sudo apt install libboost-all-dev
+```
+
+First compile the trace parser:
+```
+make
+cd out/
+```
+
+To run the parser:
+```
+./trace_parse DEVXXXXXXX_log.bin > trace_dump.log
+```
+
+### 4.2 Interpretation of Log
+
+The Log entry will be of the format:
+```
+<GMT DATETIME> C:<CORE> [F:(<FILE_NUMBER>), L:<LINE_NUMBER>] WITH ARG DATA (<BYTES> bytes):
+HEX: <ARG1 IN HEX FORMAT>
+ASCII: <ARG1 IN ASCII FORMAT>
+HEX: <ARG2 IN HEX FORMAT>
+ASCII: <ARG2 IN ASCII FORMAT>
+...
+```
+
+The corresponding file name can be obtained by looking up the FILE_NUMBER in the TraceFile enum in lib/trace/include/trace.hpp. With the file name and LINE_NUMBER, the point where the log occurred can be seen. The ARG DATA in the log corresponds to the context arguments provided to the LOG_MSG_WITH_ARGS function. These are the same arguments that are used for console prints.

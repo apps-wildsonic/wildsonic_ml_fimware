@@ -4,6 +4,7 @@
 #include "w_hal_error_code.hpp" //Header file to enum of errors
 
 #include "assert.hpp"
+#include "trace.hpp"
 
 #include "board.h"
 #include "ff.h" //Header file for file handling
@@ -13,7 +14,6 @@
 #include "uart.h"
 
 #include <stdint.h>
-#include <stdio.h>
 #include <string.h>
 #include <string>
 
@@ -47,7 +47,7 @@ static char           volume           = '0';
 static char           cwd[MAXLEN]      = "/";
 static char           prev_wd[MAXLEN]  = "/";
 static const uint32_t MIN_MEMORY_SPACE = 1000000; // In bytes
-static const int      NUMBER_OF_FILES  = 3;
+static const int      NUMBER_OF_FILES  = 2;
 
 static DWORD          clusters_free    = 0; // Variable to store clusters free
 static uint64_t       free_memory      = 0; // Variable to store free memory
@@ -69,7 +69,9 @@ static wHalErrorCode  w_hal_sd_card_unmount()
     // Unmount the default drive from its mount point
     if ((err = f_unmount("")) != FR_OK)
     {
-        printf("Failed to unmount with FRESULT %d\n", err);
+        LOG_MSG_WITH_ARGS(TraceFile::W_HAL_SD_CARD_CPP,
+                          "Failed to unmount with FRESULT %d\n",
+                          err);
 
         return (wHalErrorCode::SD_CARD_UNMOUNT_FAILED);
     }
@@ -94,7 +96,9 @@ wHalErrorCode w_hal_sd_card_init()
     // If mounting failed mount to default or unmount
     if ((err = f_mount(file_system, "", 1)) != FR_OK)
     {
-        printf("Failed to mount with FRESULT %d\n", err);
+        LOG_MSG_WITH_ARGS(TraceFile::W_HAL_SD_CARD_CPP,
+                          "Failed to mount with FRESULT %d\n",
+                          err);
 
         // Unmount the default drive from its mount point
         w_hal_sd_card_unmount();
@@ -106,7 +110,7 @@ wHalErrorCode w_hal_sd_card_init()
 
     memset(file_instance, 0, sizeof(file_instance));
 
-    printf("SD Card Init Done\n");
+    LOG_MSG(TraceFile::W_HAL_SD_CARD_CPP, "SD Card Init Done\n");
 
     return (wHalErrorCode::NO_ERROR);
 }
@@ -153,7 +157,9 @@ uint64_t w_hal_sd_card_get_free_space()
     // Get the free memory
     if ((err = f_getfree(&volume, &clusters_free, &file_system)) != FR_OK)
     {
-        printf("Failed to get free memory with FRESULT %d\n", err);
+        LOG_MSG_WITH_ARGS(TraceFile::W_HAL_SD_CARD_CPP,
+                          "Failed to get free memory with FRESULT %d\n",
+                          err);
 
         return (0);
     }
@@ -191,7 +197,9 @@ wHalErrorCode w_hal_sd_card_create_folder(const char *p_folder_name,
     // Check folder created successfully
     if ((err = f_mkdir(p_folder_name)) != FR_OK)
     {
-        printf("Failed to make directory with FRESULT %d\n", err);
+        LOG_MSG_WITH_ARGS(TraceFile::W_HAL_SD_CARD_CPP,
+                          "Failed to make directory with FRESULT %d\n",
+                          err);
 
         if (err == FR_EXIST)
         {
@@ -241,27 +249,22 @@ w_hal_sd_card_last_folder_created(char *                p_folder_name,
  * @param p_name : Pointer to file or directory name
  * @param name_length : Length of the name string
  * @return wHalErrorCode : NO_ERROR if file or folder exists,
- * SD_CARD_FOLDER_DOES_NOT_EXIST or SD_CARD_FILE_DOES_NOT_EXIST otherwise
+ * SD_CARD_FILE_OR_FOLDER_DOES_NOT_EXIST otherwise
  */
 wHalErrorCode w_hal_sd_card_check_exists(const char *p_name,
                                          uint32_t    name_length)
 {
     FRESULT err; // FFat Result (enum)
 
-    // Check whether folder exists
+    // Check whether file or folder exists
     if ((err = f_stat(p_name, &file_info_object)) == FR_NO_FILE)
     {
-        if (file_info_object.fattrib & AM_DIR)
-        {
-            return wHalErrorCode::SD_CARD_FOLDER_DOES_NOT_EXIST;
-        }
-        else
-        {
-            return wHalErrorCode::SD_CARD_FILE_DOES_NOT_EXIST;
-        }
+        return wHalErrorCode::SD_CARD_FILE_OR_FOLDER_DOES_NOT_EXIST;
     }
-
-    return wHalErrorCode::NO_ERROR;
+    else
+    {
+        return wHalErrorCode::NO_ERROR;
+    }
 }
 
 /**
@@ -280,7 +283,9 @@ wHalErrorCode w_hal_sd_card_goto_folder(const char *p_folder_name,
     // Check change directory is successful
     if ((err = f_chdir(p_folder_name)) != FR_OK)
     {
-        printf("Failed to change directory with FRESULT %d\n", err);
+        LOG_MSG_WITH_ARGS(TraceFile::W_HAL_SD_CARD_CPP,
+                          "Failed to change directory with FRESULT %d\n",
+                          err);
 
         // Unmount the default drive from its mount point
         w_hal_sd_card_unmount();
@@ -355,11 +360,14 @@ wHalErrorCode w_hal_sd_card_delete_folder(const char *p_folder_name,
     // Check detach or delete the folder is successful
     if ((err = f_unlink(p_folder_name)) != FR_OK)
     {
-        printf("Failed to unlink directory with FRESULT %d\n", err);
+        LOG_MSG_WITH_ARGS(TraceFile::W_HAL_SD_CARD_CPP,
+                          "Failed to unlink directory with FRESULT %d\n",
+                          err);
 
         if (err == FR_NO_FILE)
         {
-            printf("Cannot unlink directory that does not exist!\n");
+            LOG_MSG(TraceFile::W_HAL_SD_CARD_CPP,
+                    "Cannot unlink directory that does not exist!\n");
 
             return (wHalErrorCode::SD_CARD_FOLDER_DOES_NOT_EXIST);
         }
@@ -465,7 +473,9 @@ wHalErrorCode w_hal_sd_card_close_file(wFileHandle file_handle)
             // Close the file
             if ((err = f_close(static_cast<FIL *>(file_handle))) != FR_OK)
             {
-                printf("Failed to close file with FRESULT %d\n", err);
+                LOG_MSG_WITH_ARGS(TraceFile::W_HAL_SD_CARD_CPP,
+                                  "Failed to close file with FRESULT %d\n",
+                                  err);
 
                 return (wHalErrorCode::SD_CARD_FILE_CLOSE_FAILED);
             }
@@ -515,9 +525,34 @@ wHalErrorCode w_hal_sd_card_write_to_file(void *      p_buffer,
                        buffer_size,
                        &bytes_written)) != FR_OK)
     {
-        printf("Failed to write file with FRESULT %d\n", err);
+        LOG_MSG_WITH_ARGS(TraceFile::W_HAL_SD_CARD_CPP,
+                          "Failed to write file with FRESULT %d\n",
+                          err);
 
         return (wHalErrorCode::SD_CARD_FILE_WRITE_FAILED);
+    }
+
+    return (wHalErrorCode::NO_ERROR);
+}
+
+/**
+ * @brief : Sync the data of the buffer into the file
+ *
+ * @param p_buffer : Pointer to data buffer
+ * @param buffer_size : Size of the data buffer
+ * @param file_handle : Pointer to file object
+ * @return wHalErrorCode : return enum type error code value
+ */
+wHalErrorCode w_hal_sd_card_sync_file(wFileHandle file_handle)
+{
+    FRESULT err; // FFat Result (enum)
+    if ((err = f_sync(static_cast<FIL *>(file_handle))) != FR_OK)
+    {
+        LOG_MSG_WITH_ARGS(TraceFile::W_HAL_SD_CARD_CPP,
+                          "Failed to sync file with FRESULT %d\n",
+                          err);
+
+        return (wHalErrorCode::SD_CARD_FILE_SYNC_FAILED);
     }
 
     return (wHalErrorCode::NO_ERROR);
@@ -545,7 +580,9 @@ wHalErrorCode w_hal_sd_card_read_from_file(void *      p_buffer,
                       buffer_size,
                       &bytes_read)) != FR_OK)
     {
-        printf("Failed to read file with FRESULT %d\n", err);
+        LOG_MSG_WITH_ARGS(TraceFile::W_HAL_SD_CARD_CPP,
+                          "Failed to read file with FRESULT %d\n",
+                          err);
 
         // Unmount the default drive from its mount point
         w_hal_sd_card_unmount();
@@ -571,11 +608,14 @@ wHalErrorCode w_hal_sd_card_delete_file(const char *p_file_name,
     // Delete or detach the file
     if ((err = f_unlink(p_file_name)) != FR_OK)
     {
-        printf("Failed to unlink file with FRESULT %d\n", err);
+        LOG_MSG_WITH_ARGS(TraceFile::W_HAL_SD_CARD_CPP,
+                          "Failed to unlink file with FRESULT %d\n",
+                          err);
 
         if (err == FR_NO_FILE)
         {
-            printf("Cannot unlink file that does not exist!\n");
+            LOG_MSG(TraceFile::W_HAL_SD_CARD_CPP,
+                    "Cannot unlink file that does not exist!\n");
 
             return (wHalErrorCode::SD_CARD_FILE_DOES_NOT_EXIST);
         }
@@ -607,7 +647,9 @@ wHalErrorCode w_hal_sd_card_format()
     // Format the default drive to FAT32
     if ((err = f_mkfs("", FM_ANY, 0, work, sizeof(work))) != FR_OK)
     {
-        printf("Failed to mkfs with FRESULT %d\n", err);
+        LOG_MSG_WITH_ARGS(TraceFile::W_HAL_SD_CARD_CPP,
+                          "Failed to mkfs with FRESULT %d\n",
+                          err);
 
         return (wHalErrorCode::SD_CARD_FORMAT_FAILED);
     }
@@ -662,16 +704,19 @@ static wHalErrorCode w_hal_sd_open_file(const char * p_file_name,
     if ((err = f_open(&file_instance[file_iter].file, p_file_name, mode)) !=
         FR_OK)
     {
-        printf("Failed to open file with FRESULT %d\n", err);
+        LOG_MSG_WITH_ARGS(TraceFile::W_HAL_SD_CARD_CPP,
+                          "Failed to open file with FRESULT %d\n",
+                          err);
 
         if (mode & (FA_CREATE_ALWAYS | FA_CREATE_NEW))
         {
             if (err == FR_EXIST)
             {
-                printf("Cannot create file %s that already exists!"
-                       " FRESULT %d\n",
-                       p_file_name,
-                       err);
+                LOG_MSG_WITH_ARGS(TraceFile::W_HAL_SD_CARD_CPP,
+                                  "Cannot create file %s that already exists!"
+                                  " FRESULT %d\n",
+                                  p_file_name,
+                                  err);
 
                 return (wHalErrorCode::SD_CARD_FILE_EXIST);
             }
@@ -680,9 +725,10 @@ static wHalErrorCode w_hal_sd_open_file(const char * p_file_name,
         {
             if (err == FR_NO_FILE)
             {
-                printf("Cannot open file that does not exist!"
-                       " FRESULT %d\n",
-                       err);
+                LOG_MSG_WITH_ARGS(TraceFile::W_HAL_SD_CARD_CPP,
+                                  "Cannot open file that does not exist!"
+                                  " FRESULT %d\n",
+                                  err);
 
                 return (wHalErrorCode::SD_CARD_FILE_DOES_NOT_EXIST);
             }

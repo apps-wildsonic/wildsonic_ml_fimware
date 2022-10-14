@@ -4,9 +4,9 @@
 #include "assert.hpp"
 #include "binpack.hpp"
 #include "constants.hpp"
+#include "trace.hpp"
 
 #include <algorithm>
-#include <stdio.h>
 #include <string.h>
 #include <time.h>
 
@@ -283,5 +283,5 @@ wHalErrorCode w_hal_gsm_handler()
  */
 void w_hal_gsm_print_info()
 {
-    printf("\nWHAL GSM INFO : SIM\n");
+    LOG_MSG(TraceFile::W_HAL_GSM_CPP, "WHAL GSM INFO : SIM\n");
 }

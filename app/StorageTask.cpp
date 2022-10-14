@@ -5,6 +5,7 @@
 #include "assert.hpp"
 #include "constants.hpp"
 #include "shared.hpp"
+#include "trace.hpp"
 
 #include "w_hal_rtc.hpp"
 #include "w_hal_sd_card.hpp"
@@ -14,14 +15,14 @@
 #include <algorithm>
 #include <chrono>
 #include <stdint.h>
-#include <stdio.h>
 #include <string.h>
 #include <time.h>
 
-const char StorageTask::DEVICE_NAME[] = "DEVXXXXXXX";
+const char StorageTask::DEVICE_NAME[]              = "DEVXXXXXXX";
 
-const char StorageTask::ROOT_DIR[]    = "/";
+const char StorageTask::ROOT_DIR[]                 = "/";
 
+const char StorageTask::TRACE_FILE_FORMAT_STRING[] = "%10s_log.bin";
 const char StorageTask::FILE_FORMAT_STRING[] =
     "%10s%04d%02d%02d_%02d%02d%02d.wav";
 const char StorageTask::FILE_FOLDER_SEARCH_PREFIX[]         = "DEV";
@@ -219,6 +220,42 @@ static int extract_first_digits(char *p_buffer, uint32_t num_digits)
 
 /**
  * @brief
+ * Setup current trace log file
+ */
+void StorageTask::setup_trace_log_file()
+{
+    // Set up file name and create file
+    int retval = snprintf(m_file_name,
+                          FILE_NAME_MAX_LENGTH,
+                          TRACE_FILE_FORMAT_STRING,
+                          DEVICE_NAME);
+
+    SYSTEM_ASSERT_GT(retval, 0);
+    SYSTEM_ASSERT_LT(static_cast<uint32_t>(retval), FILE_NAME_MAX_LENGTH);
+
+    wHalErrorCode error_code =
+        w_hal_sd_card_open_file(m_file_name,
+                                FILE_NAME_MAX_LENGTH,
+                                m_trace_file_tracker.file_handle);
+
+    wHalErrorCode error_set[] = {wHalErrorCode::NO_ERROR,
+                                 wHalErrorCode::SD_CARD_FILE_DOES_NOT_EXIST};
+    SYSTEM_ASSERT_IN_SET(error_code,
+                         error_set,
+                         sizeof(error_set) / sizeof(error_set[0]));
+
+    if (error_code == wHalErrorCode::SD_CARD_FILE_DOES_NOT_EXIST)
+    {
+        error_code =
+            w_hal_sd_card_create_file(m_file_name,
+                                      FILE_NAME_MAX_LENGTH,
+                                      m_trace_file_tracker.file_handle);
+        SYSTEM_ASSERT_EQUAL(error_code, wHalErrorCode::NO_ERROR);
+    }
+}
+
+/**
+ * @brief
  * Setup current timestamp
  */
 void StorageTask::setup_current_time()
@@ -302,7 +339,7 @@ void StorageTask::setup_current_time()
                                            &match_length);
                     SYSTEM_ASSERT_NOT_EQUAL(match_index, RE_NO_MATCH_INDEX);
 
-                    last_tm.tm_year = atoi(&m_folder_name[match_index]);
+                    last_tm.tm_year = atoi(&m_folder_name[match_index + 5]);
 
                     break;
                 }
@@ -314,7 +351,7 @@ void StorageTask::setup_current_time()
                                            &match_length);
                     SYSTEM_ASSERT_NOT_EQUAL(match_index, RE_NO_MATCH_INDEX);
 
-                    last_tm.tm_mon = atoi(&m_folder_name[match_index]);
+                    last_tm.tm_mon = atoi(&m_folder_name[match_index + 6]);
 
                     break;
                 }
@@ -327,7 +364,7 @@ void StorageTask::setup_current_time()
                                  &match_length);
                     SYSTEM_ASSERT_NOT_EQUAL(match_index, RE_NO_MATCH_INDEX);
 
-                    last_tm.tm_mday = atoi(&m_folder_name[match_index]);
+                    last_tm.tm_mday = atoi(&m_folder_name[match_index + 11]);
 
                     break;
                 }
@@ -339,7 +376,7 @@ void StorageTask::setup_current_time()
                                            &match_length);
                     SYSTEM_ASSERT_NOT_EQUAL(match_index, RE_NO_MATCH_INDEX);
 
-                    last_tm.tm_hour = atoi(&m_folder_name[match_index]);
+                    last_tm.tm_hour = atoi(&m_folder_name[match_index + 5]);
 
                     break;
                 }
@@ -351,7 +388,7 @@ void StorageTask::setup_current_time()
                                            &match_length);
                     SYSTEM_ASSERT_NOT_EQUAL(match_index, RE_NO_MATCH_INDEX);
 
-                    last_tm.tm_min = atoi(&m_folder_name[match_index]);
+                    last_tm.tm_min = atoi(&m_folder_name[match_index + 7]);
 
                     break;
                 }
@@ -456,12 +493,13 @@ void StorageTask::setup_current_time()
 
             wHalErrorCode error_set[] = {
                 wHalErrorCode::NO_ERROR,
-                wHalErrorCode::SD_CARD_FOLDER_DOES_NOT_EXIST};
+                wHalErrorCode::SD_CARD_FILE_OR_FOLDER_DOES_NOT_EXIST};
             SYSTEM_ASSERT_IN_SET(error_code,
                                  error_set,
                                  sizeof(error_set) / sizeof(error_set[0]));
 
-            if (error_code == wHalErrorCode::SD_CARD_FOLDER_DOES_NOT_EXIST)
+            if (error_code ==
+                wHalErrorCode::SD_CARD_FILE_OR_FOLDER_DOES_NOT_EXIST)
             {
                 error_code =
                     w_hal_sd_card_create_folder(m_folder_name,
@@ -485,7 +523,9 @@ void StorageTask::setup_current_time()
     }
     else
     {
-        printf("Last folder detected: %s\n", m_folder_name);
+        LOG_MSG_WITH_ARGS(TraceFile::STORAGE_TASK_CPP,
+                          "Last folder detected: %s\n",
+                          m_folder_name);
 
         error_code =
             w_hal_sd_card_last_file_created(m_file_name,
@@ -498,7 +538,9 @@ void StorageTask::setup_current_time()
         {
             SYSTEM_ASSERT_EQUAL(error_code, wHalErrorCode::NO_ERROR);
 
-            printf("Last file detected in folder: %s\n", m_file_name);
+            LOG_MSG_WITH_ARGS(TraceFile::STORAGE_TASK_CPP,
+                              "Last file detected in folder: %s\n",
+                              m_file_name);
 
             SYSTEM_ASSERT_EQUAL(strlen(m_file_name), AUDIO_FILE_NAME_LENGTH);
 
@@ -565,17 +607,22 @@ void StorageTask::initialize(queues_info_t &queues_info)
 {
     Task::initialize();
 
-    m_file_tracker.file_handle                  = nullptr;
-    m_file_tracker.bytes_written_in_write_chunk = 0;
-    m_file_tracker.bytes_written_in_file        = 0;
+    m_file_tracker.file_handle                        = nullptr;
+    m_file_tracker.bytes_written_in_write_chunk       = 0;
+    m_file_tracker.bytes_written_in_file              = 0;
 
-    m_request_tracker.current_request_id        = INVALID_STORAGE_MSG_ID;
-    m_request_tracker.next_request_id           = INVALID_STORAGE_MSG_ID;
-    m_request_tracker.current_offset_in_buffer  = 0;
-    m_request_tracker.state                     = State::WAIT_FOR_REQUEST;
+    m_trace_file_tracker.file_handle                  = nullptr;
+    m_trace_file_tracker.bytes_written_in_write_chunk = 0;
+    m_trace_file_tracker.bytes_written_in_file        = 0;
+    m_p_current_trace_buffer                          = nullptr;
+
+    m_request_tracker.current_request_id              = INVALID_STORAGE_MSG_ID;
+    m_request_tracker.next_request_id                 = INVALID_STORAGE_MSG_ID;
+    m_request_tracker.current_offset_in_buffer        = 0;
+    m_request_tracker.state                           = State::WAIT_FOR_REQUEST;
 
     // Save pointer to message array
-    m_p_storage_msgs                            = queues_info.storage_msgs;
+    m_p_storage_msgs           = queues_info.storage_msgs;
 
     // Save queue pointers
     m_p_storage_request_queue  = &queues_info.storage_request_queue;
@@ -599,6 +646,9 @@ void StorageTask::initialize(queues_info_t &queues_info)
     m_current_dayInMonth = static_cast<uint8_t>(-1);
     m_current_month      = static_cast<uint8_t>(-1);
     m_current_year       = static_cast<uint16_t>(-1);
+
+    // setup trace file first since current working directory is root now
+    setup_trace_log_file();
 
     setup_current_time();
 }
@@ -784,6 +834,109 @@ void StorageTask::check_send_request_response()
 }
 
 /**
+ * @brief Handle saving of trace log
+ *
+ * @return true if trace log saving is busy
+ * @return false otherwise
+ */
+bool StorageTask::handle_save_trace_log()
+{
+    bool          busy = true;
+    wHalErrorCode error;
+
+    switch (m_trace_state)
+    {
+        case TraceState::CHECK_NEW_TRACE_DATA:
+        {
+            SYSTEM_ASSERT_EQUAL(m_p_current_trace_buffer,
+                                static_cast<uint8_t *>(nullptr));
+
+            m_p_current_trace_buffer =
+                Trace::get_write_trace_buffer(m_trace_buffer_size);
+            if (m_p_current_trace_buffer == nullptr)
+            {
+                busy = false;
+                break;
+            }
+
+            m_trace_state = TraceState::WRITE_FILE;
+        }
+        // FALL-THROUGH
+        case TraceState::WRITE_FILE:
+        {
+            SYSTEM_ASSERT_NOT_EQUAL(m_trace_file_tracker.file_handle,
+                                    static_cast<wFileHandle>(nullptr));
+
+            // Write to sd card
+            error =
+                w_hal_sd_card_write_to_file(m_p_current_trace_buffer,
+                                            m_trace_buffer_size,
+                                            m_trace_file_tracker.file_handle);
+            SYSTEM_ASSERT_EQUAL(error, wHalErrorCode::NO_ERROR);
+
+            m_trace_state = TraceState::WAIT_FOR_WRITE_FILE;
+        }
+        // FALL-THROUGH
+        case TraceState::WAIT_FOR_WRITE_FILE:
+        {
+            // Check if busy
+            error = w_hal_write_handler();
+            if (error == wHalErrorCode::BUSY)
+            {
+                break;
+            }
+
+            SYSTEM_ASSERT_NOT_EQUAL(m_trace_buffer_size, 0);
+
+            // Move on to next buffer
+            Trace::move_write_trace_buffer_pointer(m_trace_buffer_size);
+            m_p_current_trace_buffer = nullptr;
+            m_trace_buffer_size      = 0;
+
+            m_p_current_trace_buffer =
+                Trace::get_write_trace_buffer(m_trace_buffer_size);
+            if (m_p_current_trace_buffer != nullptr)
+            {
+                m_trace_state = TraceState::WRITE_FILE;
+                break;
+            }
+
+            m_trace_state = TraceState::SYNC_FILE;
+        }
+        // FALL-THROUGH
+        case TraceState::SYNC_FILE:
+        {
+            SYSTEM_ASSERT_NOT_EQUAL(m_trace_file_tracker.file_handle,
+                                    static_cast<wFileHandle>(nullptr));
+
+            // Sync file to filesystem
+            error = w_hal_sd_card_sync_file(m_trace_file_tracker.file_handle);
+            SYSTEM_ASSERT_EQUAL(error, wHalErrorCode::NO_ERROR);
+
+            m_trace_state = TraceState::WAIT_FOR_SYNC_FILE;
+        }
+        // FALL-THROUGH
+        case TraceState::WAIT_FOR_SYNC_FILE:
+        {
+            // Check if busy
+            error = w_hal_write_handler();
+            if (error != wHalErrorCode::BUSY)
+            {
+                m_trace_state = TraceState::CHECK_NEW_TRACE_DATA;
+                busy          = false;
+            }
+            break;
+        }
+        default:
+        {
+            SYSTEM_ASSERT_TRUE(false);
+        }
+    }
+
+    return busy;
+}
+
+/**
  * @brief
  * Main routine for Storage Task
  *
@@ -793,6 +946,19 @@ TaskErrorCode StorageTask::run()
 {
     TaskErrorCode task_error = TaskErrorCode::NoError;
     wHalErrorCode error;
+
+    // Handle saving of trace log
+    if (handle_save_trace_log())
+    {
+        // Trace log is busy. Don't do anything else until it is clear.
+        return task_error;
+    }
+
+    error = w_hal_write_handler();
+    if (error == wHalErrorCode::BUSY)
+    {
+        return task_error;
+    }
 
     switch (m_request_tracker.state)
     {

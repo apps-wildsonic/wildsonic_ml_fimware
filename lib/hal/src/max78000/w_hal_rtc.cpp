@@ -1,9 +1,10 @@
 #include "w_hal_rtc.hpp"
 #include "w_hal_error_code.hpp"
 
+#include "trace.hpp"
+
 #include "rtc.h"
 
-#include <stdio.h>
 #include <time.h>
 
 /***** Definitions *****/
@@ -65,7 +66,7 @@ wHalErrorCode w_hal_rtc_init(time_t *p_time)
 
     if (MXC_RTC_Init(0, 0) != E_NO_ERROR)
     {
-        printf("Failed RTC Initialization\n");
+        LOG_MSG(TraceFile::W_HAL_RTC_CPP, "Failed RTC Initialization\n");
 
         return wHalErrorCode::RTC_INITIALISATION_FAILED;
     }
@@ -78,7 +79,7 @@ wHalErrorCode w_hal_rtc_init(time_t *p_time)
 
     if (MXC_RTC_SetSubsecondAlarm(MSEC_TO_RSSA(SUBSECOND_MSEC_0)) != E_NO_ERROR)
     {
-        printf("Failed RTC_SetSubsecondAlarm\n");
+        LOG_MSG(TraceFile::W_HAL_RTC_CPP, "Failed RTC_SetSubsecondAlarm\n");
 
         return wHalErrorCode::RTC_INITIALISATION_FAILED;
     }
@@ -98,7 +99,7 @@ wHalErrorCode w_hal_rtc_init(time_t *p_time)
 
     if (MXC_RTC_Start() != E_NO_ERROR)
     {
-        printf("Failed RTC_Start\n");
+        LOG_MSG(TraceFile::W_HAL_RTC_CPP, "Failed RTC_Start\n");
 
         return wHalErrorCode::RTC_INITIALISATION_FAILED;
     }
@@ -147,5 +148,10 @@ wHalErrorCode w_hal_rtc_set_time(time_t &time)
  */
 time_t w_hal_rtc_get_time()
 {
+    if (p_current_time == nullptr)
+    {
+        return static_cast<time_t>(0);
+    }
+
     return *p_current_time;
 }

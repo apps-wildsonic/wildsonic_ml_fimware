@@ -7,6 +7,7 @@
 
 #define SHARED        __attribute__((section(".mailbox")))
 #define SHARED_BUFFER __attribute__((section(".shared")))
+#define TRACE_SHARED  __attribute__((section(".trace_shared")))
 
 /**
  * @brief
@@ -45,6 +46,21 @@ void          w_hal_system_delay_ms(uint32_t ms);
  * @param sec number of seconds to delay
  */
 void          w_hal_system_delay(uint32_t sec);
+
+/**
+ * @brief Attempts to get the semaphore
+ *
+ * @param index index of semaphore
+ * @return wHalErrorCode NO_ERROR if successful, BUSY otherwise
+ */
+wHalErrorCode w_hal_system_get_semaphore(uint16_t index);
+
+/**
+ * @brief Free the semaphore
+ *
+ * @param index index of semaphore
+ */
+void          w_hal_system_free_semaphore(uint16_t index);
 
 /**
  * @brief Set error led

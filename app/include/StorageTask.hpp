@@ -42,32 +42,33 @@ class StorageTask :
 
     static const char     DEVICE_NAME[]; // Device name string
 
-    static const char     ROOT_DIR[];           // Path to root
-                                                // directory of sd card
-    static const char     FILE_FORMAT_STRING[]; // File name format string
+    static const char     ROOT_DIR[];             // Path to root
+                                                  // directory of sd card
+    static const char TRACE_FILE_FORMAT_STRING[]; // Trace file format string
+    static const char FILE_FORMAT_STRING[];       // File name format string
 
-    static const char     FILE_FOLDER_SEARCH_PREFIX[]; // File or folder
-                                                       // search prefix
-    static const char     WAV_FILE_SEARCH_SUFFIX[];    // File search suffix
+    static const char FILE_FOLDER_SEARCH_PREFIX[]; // File or folder
+                                                   // search prefix
+    static const char WAV_FILE_SEARCH_SUFFIX[];    // File search suffix
 
-    static const char     MINUTE_FOLDER_FORMAT_STRING[]; // Minute folder name
-                                                         // format string
-    static const char     HOUR_FOLDER_FORMAT_STRING[];   // Hour folder name
-                                                         // format string
-    static const char     DAY_IN_MONTH_FOLDER_FORMAT_STRING[]; // Day in month
-                                                               // folder name
-                                                               // format string
-    static const char     MONTH_FOLDER_FORMAT_STRING[]; // Month folder name
-                                                        // format string
-    static const char     YEAR_FOLDER_FORMAT_STRING[];  // Year folder name
-                                                        // format string
+    static const char MINUTE_FOLDER_FORMAT_STRING[];       // Minute folder name
+                                                           // format string
+    static const char HOUR_FOLDER_FORMAT_STRING[];         // Hour folder name
+                                                           // format string
+    static const char DAY_IN_MONTH_FOLDER_FORMAT_STRING[]; // Day in month
+                                                           // folder name
+                                                           // format string
+    static const char MONTH_FOLDER_FORMAT_STRING[];        // Month folder name
+                                                           // format string
+    static const char YEAR_FOLDER_FORMAT_STRING[];         // Year folder name
+                                                           // format string
 
-    static const char     MINUTE_FOLDER_REGEX_FORMAT_STRING[]; // Minute folder
-                                                               // name regex
-                                                               // format string
-    static const char     HOUR_FOLDER_REGEX_FORMAT_STRING[];   // Hour folder
-                                                               // name regex
-                                                               // format string
+    static const char MINUTE_FOLDER_REGEX_FORMAT_STRING[]; // Minute folder
+                                                           // name regex
+                                                           // format string
+    static const char HOUR_FOLDER_REGEX_FORMAT_STRING[];   // Hour folder
+                                                           // name regex
+                                                           // format string
     static const char DAY_IN_MONTH_FOLDER_REGEX_FORMAT_STRING[]; // Day in month
                                                                  // folder name
                                                                  // regex format
@@ -96,6 +97,18 @@ class StorageTask :
         SEND_RESPONSE,         // Send response for request
         CLOSE_FILE,            // Close file
         WAIT_FOR_CLOSE_FILE,   // Wait for file to be closed
+    };
+
+    /**
+     * @brief State of execution in Storage Task
+     */
+    enum class TraceState : uint8_t
+    {
+        CHECK_NEW_TRACE_DATA, // Initial State - waiting for new data to write
+        WRITE_FILE,           // Write data to file
+        WAIT_FOR_WRITE_FILE,  // Wait for data to finish writing
+        SYNC_FILE,            // Sync file system
+        WAIT_FOR_SYNC_FILE,   // Wait for sync file
     };
 
     /**
@@ -166,6 +179,9 @@ class StorageTask :
     static bool compare_folders(w_hal_file_info_t *p_folder_info_1,
                                 w_hal_file_info_t *p_folder_info_2);
 
+    // Setup current trace log file
+    void        setup_trace_log_file();
+
     // Setup current timestamp
     void        setup_current_time();
 
@@ -180,10 +196,18 @@ class StorageTask :
     // If so, send response for request.
     void        check_send_request_response();
 
+    // Handle saving of trace log
+    bool        handle_save_trace_log();
+
     file_tracker_st    m_file_tracker;    // File tracker
     request_tracker_st m_request_tracker; // Request tracker
 
-    wav_header_t       m_wav_header; // Header for WAV file
+    TraceState         m_trace_state;        // Trace save flow state
+    file_tracker_st    m_trace_file_tracker; // File tracker for trace file
+    uint8_t *m_p_current_trace_buffer; // Trace buffer currently being written
+    uint32_t m_trace_buffer_size;      // Trace buffer size
+
+    wav_header_t m_wav_header; // Header for WAV file
 
     char     m_folder_name[FOLDER_NAME_MAX_LENGTH + 1]; // Folder name string
     char     m_file_name[FILE_NAME_MAX_LENGTH + 1];     // File name string

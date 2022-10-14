@@ -2,6 +2,7 @@
 #include "console.hpp"
 #include "globals.hpp"
 #include "shared.hpp"
+#include "trace.hpp"
 
 #if __CORE__ == COMM_CORE
 #include "w_hal_gsm.hpp"
@@ -17,18 +18,17 @@
 #endif
 #include "w_hal_system.hpp"
 
-#include <stdio.h>
-
 globals_t                      glbl;
 
 SHARED shared_t                shared_glbl;
 SHARED_BUFFER shared_buffers_t shared_buffers_glbl;
+TRACE_SHARED Trace::info_st shared_trace_glbl;
 
 /**
  * @brief
  * Initialize hal components
  */
-static void                    hal_init()
+static void                 hal_init()
 {
     wHalErrorCode error_code;
 
@@ -83,6 +83,10 @@ static void initialize()
     // This needs to be done before HAL initialization since RTC needs an
     // initial time value
     shared_glbl.time = 0;
+
+    // HAL initialization will add to the trace log.
+    // Trace must be initialized before here.
+    Trace::initialize();
 #endif
 
     hal_init();
@@ -142,9 +146,8 @@ static void initialize()
 int main()
 {
     // Perform setup
-    printf("\nCore %d Initialization Start\n", __CORE__);
     initialize();
-    printf("\nCore %d Initialization Complete\n", __CORE__);
+    LOG_MSG(TraceFile::MAIN_CPP, "Initialization Complete\n");
 
     // Function will never return
     glbl.task_manager.run_loop();
