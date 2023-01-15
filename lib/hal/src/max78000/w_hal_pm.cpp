@@ -1,0 +1,679 @@
+#if __CORE__ == PM_CORE
+
+#include "w_hal_error_code.hpp"
+#include "w_hal_rtc.hpp"
+#include "w_hal_smbus.hpp"
+#include "w_hal_system.hpp"
+
+#include "assert.hpp"
+
+#include <stdio.h>
+#include <string.h>
+#include <time.h>
+
+#define PMIC_EN                0
+#define FUEL_GAUGE_EN          1
+
+#define PMIC_DEBUG_PRINT       0
+#define FUEL_GAUGE_DEBUG_PRINT 0
+
+#if PMIC_EN
+static const uint8_t PMIC_SMBUS_CHANNEL     = 0x01; // Use I2C1
+static const uint8_t BQ25700A_SLAVE_ADDRESS = 0x09; // (0x12h / 2) is
+                                                    // the slave address
+#endif
+
+#if FUEL_GAUGE_EN
+static const uint8_t  FUEL_GAUGE_I2C_CHANNEL   = 0x01; // Use I2C1
+static const uint16_t BQ34110PWR_SLAVE_ADDRESS = 0x55;
+#endif
+#if PMIC_EN
+static const uint16_t BQ25700A_MANUFACTURER_ID = 0x40; // Manufacturer ID
+static const uint16_t BQ25700A_DEVICE_ID       = 0x79; // Device ID
+#endif
+static const uint32_t I2C_FREQUENCY  = 100000; // Standard frequency
+static const uint32_t WAIT_IDLE_TIME = 60;     // 1 minute
+
+/**
+ * @brief State machine for background pm handling
+ */
+enum class pm_handler_state_t : uint8_t
+{
+    FIRST,
+    PMIC_FIRST = FIRST,
+#if PMIC_EN
+    WRITE_ADC_OPTION = PMIC_FIRST, // Enable ADC options
+    WAIT_WRITE_ADC_OPTION,         // Wait for write to be done
+    WAIT_ADC_CONVERSION,           // Wait for ADC conversion
+    READ_VBAT_VSYS,                // Read VBAT/VSYS register
+    WAIT_READ_VBAT_VSYS,           // Wait for read result
+    READ_ICHG_ADC,                 // Read Input Charge Register
+    WAIT_READ_ICHG_ADC,            // Wait for read result
+    READ_IIN_ADC,                  // Read Input Current register
+    WAIT_READ_IIN_ADC,             // Wait for read result
+    READ_VBUS_ADC,                 // Read VBUS ADC register
+    WAIT_READ_VBUS_ADC,            // Wait for read result
+    PMIC_END,
+#else
+    PMIC_END       = PMIC_FIRST,
+#endif
+    FUEL_GAUGE_FIRST = PMIC_END,
+#if FUEL_GAUGE_EN
+    READ_FUEL_GAUGE_DATA = FUEL_GAUGE_FIRST,
+    WAIT_READ_FUEL_GAUGE_DATA,
+    FUEL_GAUGE_END,
+#else
+    FUEL_GAUGE_END = FUEL_GAUGE_FIRST,
+#endif
+    START_IDLE = FUEL_GAUGE_END, // Start to wait until next time to poll ADC
+    WAIT_IDLE,                   // Wait until next time to poll ADC
+};
+
+#if PMIC_EN
+/**
+ * @brief Register addresses for TI BQ25700A
+ */
+enum class BQ25700A_REG_ADDRESS : uint8_t
+{
+    CHARGE_OPTION_0        = 0x12,
+    CHARGE_CURRENT         = 0x14,
+    MAX_CHARGE_VOLTAGE     = 0x15,
+    CHARGE_STATUS          = 0x20,
+    PROCHOT_STATUS         = 0x21,
+    IIN_DPN                = 0x23,
+    VBUS_PSYS_ADC          = 0x23,
+    ICHG_IDCHG_ADC         = 0x24,
+    IIN_CMPIN_ADC          = 0x25,
+    VSYS_VBAT_ADC          = 0x26,
+    CHARGE_OPTION_1        = 0x30,
+    CHARGE_OPTION_2        = 0x31,
+    CHARGE_OPTION_3        = 0x32,
+    PROCHOT_OPTION_0       = 0x33,
+    PROCHOT_OPTION_1       = 0x34,
+    ADC_OPTION             = 0x35,
+    OTG_VOLTAGE            = 0x3B,
+    OTG_CURRENT            = 0x3C,
+    INPUT_VOLTAGE          = 0x3D,
+    MINIMUM_SYSTEM_VOLTAGE = 0x3E,
+    IIN_HOST               = 0x3F,
+    MANUFACTURER_ID        = 0xFE,
+    DEVICE_ID              = 0xFF,
+};
+#endif
+
+#if FUEL_GAUGE_EN
+/**
+ * @brief Register addresses for TI BQ34110PWR
+ */
+enum class BQ34110_CMD : uint8_t
+{
+    VOLTAGE              = 0x08,
+    CURRENT              = 0x0C,
+    REMAINING_CAPACITY   = 0x10,
+    FULL_CHARGE_CAPACITY = 0x12,
+    AVERAGE_CURRENT      = 0x14,
+    TIME_TO_EMPTY        = 0x16,
+    AVERAGE_POWER        = 0x24,
+    INTERNAL_TEMPERATURE = 0x28,
+};
+#endif
+
+#if PMIC_EN
+/**
+ * @brief PMIC management state
+ */
+struct pmic_state_st
+{
+    uint8_t  vsys_voltage;   // Digital output of system voltage
+    uint8_t  vbat_voltage;   // Digital output of battery voltage
+    uint16_t charge_current; // Charge current register value
+    uint16_t input_current;  // Input current register value
+    uint16_t vbus_voltage;   // Digital output of input voltage
+};
+#endif
+
+#if FUEL_GAUGE_EN
+/**
+ * @brief Fuel Gauge management state
+ */
+struct fuel_gauge_state_st
+{
+    uint16_t voltage;              // mV
+    int16_t  current;              // mA
+    uint16_t remaining_capacity;   // mAH
+    uint16_t full_charge_capacity; // mAH
+    int16_t  average_current;      // mA
+    uint16_t time_to_empty;        // minutes
+    int16_t  average_power;        // 10 mW
+    uint16_t temperature;          // 0.1 Kelvins
+
+    uint8_t  sequence_index; // sequencing index for reading fuel gauge
+};
+#endif
+
+/**
+ * @brief HAL PM management state
+ */
+struct pm_state_st
+{
+    pm_handler_state_t handler_state;   // handler state
+    time_t             idle_start_time; // time when idle started
+#if PMIC_EN
+    pmic_state_st pmic;
+#endif
+#if FUEL_GAUGE_EN
+    fuel_gauge_state_st fuel_gauge;
+#endif
+};
+
+#if FUEL_GAUGE_EN
+/**
+ * @brief Sequence entry for reading values from fuel gauge
+ */
+struct fuel_gauge_sequence_entry_st
+{
+    BQ34110_CMD command; // Command
+    uint16_t *  p_value; // Value to populate
+};
+#endif
+
+pm_state_st pm_state;
+
+#if FUEL_GAUGE_EN
+/**
+ * @brief Sequence index for reading fuel gauge
+ */
+static fuel_gauge_sequence_entry_st sequence[] = {
+    {BQ34110_CMD::VOLTAGE, &pm_state.fuel_gauge.voltage},
+    {BQ34110_CMD::CURRENT,
+     reinterpret_cast<uint16_t *>(&pm_state.fuel_gauge.current)},
+    {BQ34110_CMD::REMAINING_CAPACITY, &pm_state.fuel_gauge.remaining_capacity},
+    {BQ34110_CMD::FULL_CHARGE_CAPACITY,
+     &pm_state.fuel_gauge.full_charge_capacity},
+    {BQ34110_CMD::AVERAGE_CURRENT,
+     reinterpret_cast<uint16_t *>(&pm_state.fuel_gauge.average_current)},
+    {BQ34110_CMD::TIME_TO_EMPTY, &pm_state.fuel_gauge.time_to_empty},
+    {BQ34110_CMD::AVERAGE_POWER,
+     reinterpret_cast<uint16_t *>(&pm_state.fuel_gauge.average_power)},
+    {BQ34110_CMD::INTERNAL_TEMPERATURE, &pm_state.fuel_gauge.temperature}};
+#endif
+
+#if PMIC_EN
+/**
+ * @brief Read register value
+ *
+ * @param reg_address register address
+ * @return uint16_t register value
+ */
+static uint16_t
+w_hal_pm_read_word_data_non_async(BQ25700A_REG_ADDRESS reg_address)
+{
+    wHalErrorCode error =
+        w_hal_smbus_read_word_data(PMIC_SMBUS_CHANNEL,
+                                   BQ25700A_SLAVE_ADDRESS,
+                                   static_cast<uint8_t>(reg_address));
+
+    if (error != wHalErrorCode::I2C_READ_COMPLETE)
+    {
+        while (w_hal_smbus_check_status(PMIC_SMBUS_CHANNEL) !=
+               wHalErrorCode::I2C_READ_COMPLETE)
+        {
+        }
+    }
+
+    uint16_t reg_value = w_hal_smbus_get_read_result(PMIC_SMBUS_CHANNEL);
+
+    w_hal_smbus_clear_completion_status(PMIC_SMBUS_CHANNEL);
+
+#if PMIC_DEBUG_PRINT
+    printf("PMIC Address 0x%08x Value 0x%08x\n", reg_address, reg_value);
+#endif
+
+    return reg_value;
+}
+
+/**
+ * @brief Write register value
+ *
+ * @param reg_address register address
+ * @param reg_value register value
+ */
+static void w_hal_pm_write_word_data_non_async(BQ25700A_REG_ADDRESS reg_address,
+                                               uint16_t             reg_value)
+{
+    wHalErrorCode error =
+        w_hal_smbus_write_word_data(PMIC_SMBUS_CHANNEL,
+                                    BQ25700A_SLAVE_ADDRESS,
+                                    static_cast<uint8_t>(reg_address),
+                                    reg_value);
+
+    if (error != wHalErrorCode::I2C_WRITE_COMPLETE)
+    {
+        while (w_hal_smbus_check_status(PMIC_SMBUS_CHANNEL) !=
+               wHalErrorCode::I2C_WRITE_COMPLETE)
+        {
+        }
+    }
+
+    w_hal_smbus_clear_completion_status(PMIC_SMBUS_CHANNEL);
+
+#if PMIC_DEBUG_PRINT
+    printf("PMIC Wrote Address 0x%08x Value 0x%08x\n", reg_address, reg_value);
+#endif
+}
+#endif
+
+/**
+ * @brief Initialization for Power Management
+ *
+ * @return wHalErrorCode NO_ERROR
+ */
+wHalErrorCode w_hal_pm_init()
+{
+#if PMIC_EN || FUEL_GAUGE_EN
+    wHalErrorCode error;
+#endif
+
+    // REMOVE ME : Hack to allow terminal console to come up
+    w_hal_system_delay(4);
+
+    memset(&pm_state, 0, sizeof(pm_state));
+    pm_state.handler_state = pm_handler_state_t::FIRST;
+#if FUEL_GAUGE_EN
+    pm_state.fuel_gauge.sequence_index = 0;
+#endif
+
+#if PMIC_EN
+    error = w_hal_smbus_init(PMIC_SMBUS_CHANNEL, I2C_FREQUENCY);
+    SYSTEM_ASSERT_EQUAL(error, wHalErrorCode::NO_ERROR);
+#endif
+
+#if FUEL_GAUGE_EN
+#if PMIC_EN
+    if (FUEL_GAUGE_I2C_CHANNEL != PMIC_PMIC_SMBUS_CHANNEL)
+#endif
+    {
+        error = w_hal_i2c_init(FUEL_GAUGE_I2C_CHANNEL,
+                               whal_i2c_mode::MASTER,
+                               I2C_FREQUENCY);
+        SYSTEM_ASSERT_EQUAL(error, wHalErrorCode::NO_ERROR);
+    }
+#endif
+
+#if PMIC_EN
+    uint16_t manufacturer_id = w_hal_pm_read_word_data_non_async(
+        BQ25700A_REG_ADDRESS::MANUFACTURER_ID);
+    SYSTEM_ASSERT_EQUAL(manufacturer_id, BQ25700A_MANUFACTURER_ID);
+
+    uint16_t device_id =
+        w_hal_pm_read_word_data_non_async(BQ25700A_REG_ADDRESS::DEVICE_ID);
+    SYSTEM_ASSERT_EQUAL(device_id, BQ25700A_DEVICE_ID);
+
+    w_hal_pm_write_word_data_non_async(BQ25700A_REG_ADDRESS::IIN_HOST, 0x0100);
+
+    w_hal_pm_write_word_data_non_async(BQ25700A_REG_ADDRESS::IIN_DPN, 0x0100);
+
+    w_hal_pm_write_word_data_non_async(BQ25700A_REG_ADDRESS::ADC_OPTION,
+                                       0xe0ff);
+
+    w_hal_pm_write_word_data_non_async(BQ25700A_REG_ADDRESS::CHARGE_OPTION_0,
+                                       0x020e);
+
+    w_hal_pm_write_word_data_non_async(BQ25700A_REG_ADDRESS::CHARGE_OPTION_1,
+                                       0x1211);
+
+    w_hal_pm_write_word_data_non_async(BQ25700A_REG_ADDRESS::CHARGE_OPTION_2,
+                                       0x0237);
+
+    w_hal_pm_write_word_data_non_async(
+        BQ25700A_REG_ADDRESS::MINIMUM_SYSTEM_VOLTAGE,
+        0x0e00);
+#endif
+
+    return wHalErrorCode::NO_ERROR;
+}
+
+#if PMIC_EN
+/**
+ * @brief Handle an issuing of read for pm handler issue read state
+ *
+ * @param address address of register
+ * @param next_read_state next state to set if read is done
+ * @param wait_state next state to set if read is in progress
+ * @param read_result [out] register value if read is done, unchanged otherwise
+ * @return true if read is done
+ * @return false if read is still in progress
+ */
+static bool w_hal_pm_start_read_state(BQ25700A_REG_ADDRESS address,
+                                      pm_handler_state_t   next_read_state,
+                                      pm_handler_state_t   wait_state,
+                                      uint16_t             read_result)
+{
+    wHalErrorCode error =
+        w_hal_smbus_read_word_data(PMIC_SMBUS_CHANNEL,
+                                   BQ25700A_SLAVE_ADDRESS,
+                                   static_cast<uint8_t>(address));
+
+    if (error == wHalErrorCode::I2C_READ_COMPLETE)
+    {
+        // Get read result
+        read_result = w_hal_smbus_get_read_result(PMIC_SMBUS_CHANNEL);
+        w_hal_smbus_clear_completion_status(PMIC_SMBUS_CHANNEL);
+
+        pm_state.handler_state = next_read_state;
+        return true;
+    }
+
+    SYSTEM_ASSERT_EQUAL(error, wHalErrorCode::I2C_READ_IN_PROGRESS);
+    pm_state.handler_state = wait_state;
+
+    return false;
+}
+
+/**
+ * @brief Handle a waiting for read done pm handler wait state
+ *
+ * @param channel i2c channel
+ * @param next_read_state next state to set if read is done
+ * @param read_result [out] register value if read is done, unchanged otherwise
+ * @return true if read is done
+ * @return false if read is still in progress
+ */
+static bool w_hal_pm_wait_read_state(uint8_t            channel,
+                                     pm_handler_state_t next_read_state,
+                                     uint16_t &         read_result)
+{
+    wHalErrorCode error = w_hal_smbus_check_status(channel);
+    if (error == wHalErrorCode::I2C_READ_IN_PROGRESS)
+    {
+        return false;
+    }
+
+    SYSTEM_ASSERT_EQUAL(error, wHalErrorCode::I2C_READ_COMPLETE);
+    read_result = w_hal_smbus_get_read_result(channel);
+
+    w_hal_smbus_clear_completion_status(channel);
+    pm_state.handler_state = next_read_state;
+    return true;
+}
+#endif
+
+#if FUEL_GAUGE_EN
+/**
+ * @brief Get the fuel gauge result after checking status
+ */
+static void w_hal_pm_get_fuel_gauge_result()
+{
+    uint16_t read_result = w_hal_smbus_get_read_result(FUEL_GAUGE_I2C_CHANNEL);
+    w_hal_smbus_clear_completion_status(FUEL_GAUGE_I2C_CHANNEL);
+
+    *(sequence[pm_state.fuel_gauge.sequence_index].p_value) = read_result;
+
+#if FUEL_GAUGE_DEBUG_PRINT
+    printf(
+        "Fuel Gauge Read Reg:0x%x Value:0x%x\n",
+        static_cast<int>(sequence[pm_state.fuel_gauge.sequence_index].command),
+        read_result);
+#endif
+
+    if (++pm_state.fuel_gauge.sequence_index ==
+        sizeof(sequence) / sizeof(sequence[0]))
+    {
+        pm_state.fuel_gauge.sequence_index = 0;
+        pm_state.handler_state             = pm_handler_state_t::FUEL_GAUGE_END;
+    }
+    else
+    {
+        pm_state.handler_state = pm_handler_state_t::READ_FUEL_GAUGE_DATA;
+    }
+}
+#endif
+
+/**
+ * @brief Background handling for all low-level power management
+ *
+ * @return wHalErrorCode BUSY if hal is busy, NO_ERROR otherwise
+ */
+wHalErrorCode w_hal_pm_handler()
+{
+#if PMIC_EN
+    uint16_t read_result;
+#endif
+
+    switch (pm_state.handler_state)
+    {
+#if PMIC_EN
+        case pm_handler_state_t::WRITE_ADC_OPTION:
+        {
+            wHalErrorCode error = w_hal_smbus_write_word_data(
+                PMIC_SMBUS_CHANNEL,
+                BQ25700A_SLAVE_ADDRESS,
+                static_cast<uint8_t>(BQ25700A_REG_ADDRESS::ADC_OPTION),
+                0x60FF);
+
+            if (error == wHalErrorCode::I2C_WRITE_COMPLETE)
+            {
+                w_hal_smbus_clear_completion_status(PMIC_SMBUS_CHANNEL);
+                pm_state.handler_state =
+                    pm_handler_state_t::WAIT_ADC_CONVERSION;
+                pm_state.idle_start_time = w_hal_rtc_get_time();
+                break;
+            }
+
+            SYSTEM_ASSERT_EQUAL(error, wHalErrorCode::I2C_WRITE_IN_PROGRESS);
+            pm_state.handler_state = pm_handler_state_t::WAIT_WRITE_ADC_OPTION;
+        }
+        // FALL-THROUGH
+        case pm_handler_state_t::WAIT_WRITE_ADC_OPTION:
+        {
+            wHalErrorCode error = w_hal_smbus_check_status(PMIC_SMBUS_CHANNEL);
+            if (error == wHalErrorCode::I2C_WRITE_IN_PROGRESS)
+            {
+                break;
+            }
+
+            SYSTEM_ASSERT_EQUAL(error, wHalErrorCode::I2C_WRITE_COMPLETE);
+            w_hal_smbus_clear_completion_status(PMIC_SMBUS_CHANNEL);
+            pm_state.handler_state   = pm_handler_state_t::WAIT_ADC_CONVERSION;
+            pm_state.idle_start_time = w_hal_rtc_get_time();
+        }
+        // FALL-THROUGH
+        case pm_handler_state_t::WAIT_ADC_CONVERSION:
+        {
+            // Wait 1 second
+            if ((w_hal_rtc_get_time() - pm_state.idle_start_time) < 1)
+            {
+                break;
+            }
+
+            pm_state.handler_state = pm_handler_state_t::READ_VBAT_VSYS;
+        }
+        // FALL-THROUGH
+        case pm_handler_state_t::READ_VBAT_VSYS:
+        {
+            if (w_hal_pm_start_read_state(
+                    BQ25700A_REG_ADDRESS::VSYS_VBAT_ADC,
+                    pm_handler_state_t::READ_ICHG_ADC,
+                    pm_handler_state_t::WAIT_READ_VBAT_VSYS,
+                    read_result))
+            {
+                pm_state.pmic.vbat_voltage = read_result >> 16;
+                pm_state.pmic.vsys_voltage = static_cast<uint8_t>(read_result);
+                break;
+            }
+        }
+        // FALL-THROUGH
+        case pm_handler_state_t::WAIT_READ_VBAT_VSYS:
+        {
+            if (!w_hal_pm_wait_read_state(PMIC_SMBUS_CHANNEL,
+                                          pm_handler_state_t::READ_ICHG_ADC,
+                                          read_result))
+            {
+                break;
+            }
+
+            pm_state.pmic.vbat_voltage = read_result >> 16;
+            pm_state.pmic.vsys_voltage = static_cast<uint8_t>(read_result);
+        }
+        // FALL-THROUGH
+        case pm_handler_state_t::READ_ICHG_ADC:
+        {
+            if (w_hal_pm_start_read_state(
+                    BQ25700A_REG_ADDRESS::ICHG_IDCHG_ADC,
+                    pm_handler_state_t::READ_IIN_ADC,
+                    pm_handler_state_t::WAIT_READ_ICHG_ADC,
+                    read_result))
+            {
+                pm_state.pmic.charge_current = read_result;
+                break;
+            }
+        }
+        // FALL-THROUGH
+        case pm_handler_state_t::WAIT_READ_ICHG_ADC:
+        {
+            if (!w_hal_pm_wait_read_state(PMIC_SMBUS_CHANNEL,
+                                          pm_handler_state_t::READ_IIN_ADC,
+                                          read_result))
+            {
+                break;
+            }
+
+            pm_state.pmic.charge_current = read_result;
+        }
+        // FALL-THROUGH
+        case pm_handler_state_t::READ_IIN_ADC:
+        {
+            if (w_hal_pm_start_read_state(BQ25700A_REG_ADDRESS::IIN_CMPIN_ADC,
+                                          pm_handler_state_t::READ_VBUS_ADC,
+                                          pm_handler_state_t::WAIT_READ_IIN_ADC,
+                                          read_result))
+            {
+                pm_state.pmic.input_current = read_result;
+                break;
+            }
+        }
+        // FALL-THROUGH
+        case pm_handler_state_t::WAIT_READ_IIN_ADC:
+        {
+            if (!w_hal_pm_wait_read_state(PMIC_SMBUS_CHANNEL,
+                                          pm_handler_state_t::READ_VBUS_ADC,
+                                          read_result))
+            {
+                break;
+            }
+
+            pm_state.pmic.input_current = read_result;
+        }
+        // FALL-THROUGH
+        case pm_handler_state_t::READ_VBUS_ADC:
+        {
+            if (w_hal_pm_start_read_state(
+                    BQ25700A_REG_ADDRESS::VBUS_PSYS_ADC,
+                    pm_handler_state_t::PMIC_END,
+                    pm_handler_state_t::WAIT_READ_VBUS_ADC,
+                    read_result))
+            {
+                pm_state.pmic.vbus_voltage = read_result;
+                break;
+            }
+        }
+        // FALL-THROUGH
+        case pm_handler_state_t::WAIT_READ_VBUS_ADC:
+        {
+            if (!w_hal_pm_wait_read_state(PMIC_SMBUS_CHANNEL,
+                                          pm_handler_state_t::PMIC_END,
+                                          read_result))
+            {
+                break;
+            }
+
+            pm_state.pmic.vbus_voltage = read_result;
+        }
+        // FALL-THROUGH
+#endif
+#if FUEL_GAUGE_EN
+        case pm_handler_state_t::READ_FUEL_GAUGE_DATA:
+        {
+#if FUEL_GAUGE_DEBUG_PRINT
+            printf("Fuel Gauge Reading Reg:0x%x\n",
+                   static_cast<int>(
+                       sequence[pm_state.fuel_gauge.sequence_index].command));
+#endif
+            // Interface Format is the same as smbus, so it is
+            // fine to use smbus api
+            wHalErrorCode error = w_hal_smbus_read_word_data(
+                FUEL_GAUGE_I2C_CHANNEL,
+                BQ34110PWR_SLAVE_ADDRESS,
+                static_cast<uint8_t>(
+                    sequence[pm_state.fuel_gauge.sequence_index].command));
+
+            if (error == wHalErrorCode::I2C_READ_COMPLETE)
+            {
+                w_hal_pm_get_fuel_gauge_result();
+                break;
+            }
+            else
+            {
+                SYSTEM_ASSERT_EQUAL(error, wHalErrorCode::I2C_READ_IN_PROGRESS);
+                pm_state.handler_state =
+                    pm_handler_state_t::WAIT_READ_FUEL_GAUGE_DATA;
+            }
+        }
+        // FALL-THROUGH
+        case pm_handler_state_t::WAIT_READ_FUEL_GAUGE_DATA:
+        {
+            wHalErrorCode error =
+                w_hal_smbus_check_status(FUEL_GAUGE_I2C_CHANNEL);
+            if (error == wHalErrorCode::I2C_READ_IN_PROGRESS)
+            {
+                break;
+            }
+
+            SYSTEM_ASSERT_EQUAL(error, wHalErrorCode::I2C_READ_COMPLETE);
+
+            w_hal_pm_get_fuel_gauge_result();
+
+            if (pm_state.handler_state != pm_handler_state_t::FUEL_GAUGE_END)
+            {
+                break;
+            }
+        }
+#endif
+        // FALL-THROUGH
+        case pm_handler_state_t::START_IDLE:
+        {
+            pm_state.idle_start_time = w_hal_rtc_get_time();
+            pm_state.handler_state   = pm_handler_state_t::WAIT_IDLE;
+        }
+        // FALL-THROUGH
+        case pm_handler_state_t::WAIT_IDLE:
+        {
+            // Wait 1 minute
+            if ((w_hal_rtc_get_time() - pm_state.idle_start_time) >=
+                WAIT_IDLE_TIME)
+            {
+                // Go back to beginning
+                pm_state.handler_state = pm_handler_state_t::FIRST;
+            }
+
+            break;
+        }
+        default:
+        {
+            SYSTEM_ASSERT_TRUE(false);
+            break;
+        }
+    }
+
+    if (pm_state.handler_state == pm_handler_state_t::START_IDLE ||
+        pm_state.handler_state == pm_handler_state_t::WAIT_IDLE)
+    {
+        return wHalErrorCode::NO_ERROR;
+    }
+    else
+    {
+        return wHalErrorCode::BUSY;
+    }
+}
+
+#endif // __CORE__ == PM_CORE

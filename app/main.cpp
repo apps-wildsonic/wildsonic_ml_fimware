@@ -83,6 +83,7 @@ static void initialize()
     // This needs to be done before HAL initialization since RTC needs an
     // initial time value
     shared_glbl.time = 0;
+    memset(shared_glbl.core_init_done, 0, sizeof(shared_glbl.core_init_done));
 
     // HAL initialization will add to the trace log.
     // Trace must be initialized before here.
@@ -135,6 +136,26 @@ static void initialize()
 #endif
 
     hal_post_init();
+
+    // Core initialization is done
+    shared_glbl.core_init_done[__CORE__] = 1;
+}
+
+/**
+ * @brief
+ * Wait for the other cores to come up
+ */
+static void wait_for_other_cores_initialized()
+{
+    for (uint32_t core_index = 0; core_index < NUM_CORES; core_index++)
+    {
+        volatile int *p_core_init_done = static_cast<volatile int *>(
+            &shared_glbl.core_init_done[core_index]);
+        while (*p_core_init_done == 0)
+        {
+            // DO NOTHING
+        }
+    }
 }
 
 /**
@@ -148,6 +169,8 @@ int main()
     // Perform setup
     initialize();
     LOG_MSG(TraceFile::MAIN_CPP, "Initialization Complete\n");
+
+    wait_for_other_cores_initialized();
 
     // Function will never return
     glbl.task_manager.run_loop();

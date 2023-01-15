@@ -1,5 +1,6 @@
 #include "w_hal_system.hpp"
 #include "w_hal_error_code.hpp"
+#include "w_hal_pm.hpp"
 #include "w_hal_rtc.hpp"
 
 #include "trace.hpp"
@@ -119,6 +120,10 @@ wHalErrorCode w_hal_system_init(time_t *p_time)
     }
 
     LOG_MSG(TraceFile::W_HAL_SYSTEM_CPP, "Basic System Init Done\n");
+
+#if __CORE__ == PM_CORE
+    w_hal_pm_init();
+#endif // __CORE__ == PM_CORE
 
     return error;
 }

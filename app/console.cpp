@@ -84,7 +84,7 @@ void console_init()
  * @brief Reset procedure for console commands: clear counter and command buffer
  *
  */
-void reset_console_cmd()
+static void reset_console_cmd()
 {
     uart_char_cnt = 0;
     memset(uart_console_cmd, 0, (sizeof(char) * MAX_UART_CMD_LEN));

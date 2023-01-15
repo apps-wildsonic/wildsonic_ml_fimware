@@ -1,6 +1,8 @@
 #include "AdminTask.hpp"
 #include "AudioTask.hpp"
+
 #include "w_hal_i2s.hpp"
+#include "w_hal_pm.hpp"
 
 /**
  * @brief
@@ -18,5 +20,9 @@ void AdminTask::initialize()
  */
 TaskErrorCode AdminTask::run()
 {
+#if __CORE__ == PM_CORE
+    w_hal_pm_handler();
+#endif
+
     return TaskErrorCode::NoError;
 }

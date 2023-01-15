@@ -13,6 +13,7 @@ struct shared_t
 {
     queues_info_t queues_info; // contains all the message arrays and queues
     time_t        time;        // current time (in seconds)
+    int           core_init_done[NUM_CORES];
 };
 
 struct shared_buffers_t
