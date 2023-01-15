@@ -1629,8 +1629,7 @@ static bool is_http_response(char *p_response_buffer, uint32_t response_length)
                 // it there.
                 if (request_tracker.closing_queue_head == 0)
                 {
-                    request_tracker.closing_queue_head =
-                        MAX_HANDLE_TRACKERS + 1;
+                    request_tracker.closing_queue_head = MAX_HANDLE_TRACKERS;
                 }
                 else
                 {
