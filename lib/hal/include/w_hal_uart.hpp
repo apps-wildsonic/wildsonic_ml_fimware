@@ -1,6 +1,7 @@
 #ifndef LIB_HAL_INCLUDE_W_HAL_UART_HPP
 #define LIB_HAL_INCLUDE_W_HAL_UART_HPP
 
+#include "w_hal_common.hpp"
 #include "w_hal_error_code.hpp"
 
 /**
@@ -25,16 +26,6 @@ enum class whal_uart_parity
     ODD_1,  // Parity Odd, 1 based
     MARK,   // 1 Parity
     SPACE,  // 0 Parity
-};
-
-/**
- * @brief The list of UART Parity options supported
- */
-enum class whal_voltage_select
-{
-    VOLTAGE_1V8, // 1.8V
-    VOLTAGE_3V3, // 3.3V
-    VOLTAGE_5V0, // 5V
 };
 
 using whal_uart_new_character_cb          = void (*)(char c);

@@ -2,6 +2,7 @@
 #include "w_hal_error_code.hpp" //Error code header foe HAL
 
 #include "assert.hpp"
+#include "trace.hpp"
 
 #include "i2c.h"
 #include "mxc.h"
@@ -79,9 +80,10 @@ wHalErrorCode w_hal_i2c_init(uint8_t       channel,
 
     if (error != E_NO_ERROR)
     {
-        printf("Failed I2C init on channel %d with error 0x%x\n",
-               channel,
-               error);
+        LOG_MSG_WITH_ARGS(TraceFile::W_HAL_I2C_CPP,
+                          "Failed I2C init on channel %d with error 0x%x\n",
+                          channel,
+                          error);
         return wHalErrorCode::I2C_INITIALISATION_FAILED;
     }
 
@@ -228,7 +230,9 @@ wHalErrorCode w_hal_i2c_write_read_data(uint8_t        channel,
 
     if (error != 0)
     {
-        printf("Error reading: %d\n", error);
+        LOG_MSG_WITH_ARGS(TraceFile::W_HAL_I2C_CPP,
+                          "Error transferring: %d\n",
+                          error);
         return fail_error;
     }
     else

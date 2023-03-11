@@ -57,6 +57,7 @@ imei
 incrementing
 ip
 ipr
+issi
 mcc
 mcu
 memcpy
@@ -77,8 +78,9 @@ personalization
 pmic
 pos
 ptr
-qspi
 pwr
+qpi
+qspi
 req
 riff
 riscv

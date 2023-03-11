@@ -20,9 +20,11 @@ enum class TraceFile
     STORAGE_TASK_CPP,
     W_HAL_GSM_CPP,
     W_HAL_GSM_MAXIM_CPP,
+    W_HAL_I2C_CPP,
     W_HAL_I2S_CPP,
     W_HAL_RTC_CPP,
     W_HAL_SD_CARD_CPP,
+    W_HAL_SPI_CPP,
     W_HAL_SYSTEM_CPP,
     W_HAL_UART_CPP,
 };
