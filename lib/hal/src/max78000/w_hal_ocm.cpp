@@ -20,8 +20,12 @@ static mxc_spi_regs_t *const MXC_SPI           = MXC_SPI0;
 static const uint32_t        SRAM_SIZE         = 0x20000;
 static const uint32_t        DUAL_DUMMY_CYCLES = 4;
 static const uint32_t        QUAD_DUMMY_CYCLES = 2;
-static const uint32_t        GPIO_CS_MASK      = MXC_GPIO_PIN_10;
-static const uint32_t        GPIO_HOLD_MASK    = MXC_GPIO_PIN_9;
+#if defined(BOARD_WS_Rev1)
+static const uint32_t GPIO_CS_MASK = MXC_GPIO_PIN_11;
+#else
+static const uint32_t GPIO_CS_MASK = MXC_GPIO_PIN_10;
+#endif
+static const uint32_t GPIO_HOLD_MASK = MXC_GPIO_PIN_9;
 
 /**
  * @brief Indicates the transfer mode to use for the SPI SRAM

@@ -44,7 +44,7 @@ endif
 COMPILER=GCC
 
 ifeq "$(BOARD)" ""
-BOARD=FTHR_RevA
+BOARD=WS_Rev1
 endif
 
 LIBS_DIR=$(CURDIR)/../externals/maxim/ai8x-synthesis/sdk/Libraries

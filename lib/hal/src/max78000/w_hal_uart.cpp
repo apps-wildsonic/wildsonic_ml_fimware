@@ -29,19 +29,20 @@ enum class uart_write_state_t : uint8_t
     WRITE_DONE,
 };
 
-#if defined(BOARD_FTHR_REVA)
-// Use P2_6, P2_7 for CTS/RTS
-const mxc_gpio_cfg_t gpio_cfg_uart2_flow         = {MXC_GPIO2,
-                                            (MXC_GPIO_PIN_6 | MXC_GPIO_PIN_7),
-                                            MXC_GPIO_FUNC_ALT2,
-                                            MXC_GPIO_PAD_NONE,
-                                            MXC_GPIO_VSSEL_VDDIO};
-const mxc_gpio_cfg_t gpio_cfg_uart2_flow_disable = {
-    MXC_GPIO2,
-    (MXC_GPIO_PIN_6 | MXC_GPIO_PIN_7),
-    MXC_GPIO_FUNC_IN,
-    MXC_GPIO_PAD_NONE,
-    MXC_GPIO_VSSEL_VDDIO};
+#if TARGET_NUM == 78000
+// Use P2_6, P2_7 for RTS/CTS
+const uint32_t       UART2_CTS_PIN               = MXC_GPIO_PIN_7;
+const uint32_t       UART2_RTS_PIN               = MXC_GPIO_PIN_6;
+
+const mxc_gpio_cfg_t gpio_cfg_uart2_flow_disable = {MXC_GPIO2,
+                                                    UART2_CTS_PIN |
+                                                        UART2_RTS_PIN,
+                                                    MXC_GPIO_FUNC_IN,
+                                                    MXC_GPIO_PAD_NONE,
+                                                    MXC_GPIO_VSSEL_VDDIO};
+
+const mxc_gpio_cfg_t gpio_cfg_uart2_flow         = gpio_cfg_uart2_flow_disable;
+
 #endif
 
 #define USE_DMA
@@ -230,9 +231,11 @@ wHalErrorCode w_hal_uart_set_voltage(uint32_t            channel,
             p_mxc_gpio_cfg_uart_flow_disable = &gpio_cfg_uart1_flow_disable;
             break;
         case 2:
-            p_mxc_gpio_cfg                   = &gpio_cfg_uart2;
+            p_mxc_gpio_cfg = &gpio_cfg_uart2;
+#if defined(BOARD_FTHR_REVA)
             p_mxc_gpio_cfg_uart_flow         = &gpio_cfg_uart2_flow;
             p_mxc_gpio_cfg_uart_flow_disable = &gpio_cfg_uart2_flow_disable;
+#endif
             break;
         default:
             return wHalErrorCode::NOT_IMPLEMENTED;
@@ -466,7 +469,15 @@ wHalErrorCode w_hal_uart_set_flow_control(uint8_t channel, bool enable)
 
     mxc_uart_flow_t flowCtrl = enable ? MXC_UART_FLOW_EN : MXC_UART_FLOW_DIS;
 
-    int             err      = MXC_UART_SetFlowCtrl(MXC_UART_GET_UART(channel),
+#if TARGET_NUM == 78000
+    // Only Channel 0 supports hardware based flow control
+    if (channel != 0)
+    {
+        flowCtrl = MXC_UART_FLOW_DIS;
+    }
+#endif
+
+    int err = MXC_UART_SetFlowCtrl(MXC_UART_GET_UART(channel),
                                    flowCtrl,
                                    rtsThreshold);
 

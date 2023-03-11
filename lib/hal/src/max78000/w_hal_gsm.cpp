@@ -4046,9 +4046,16 @@ wHalErrorCode w_hal_gsm_init()
     SYSTEM_ASSERT_EQUAL(error, wHalErrorCode::NO_ERROR);
     error = w_hal_uart_set_flow_control(GSM_UART_CHANNEL, true);
     SYSTEM_ASSERT_EQUAL(error, wHalErrorCode::NO_ERROR);
-    error = w_hal_uart_set_voltage(GSM_UART_CHANNEL,
-                                   whal_voltage_select::VOLTAGE_3V3);
+
+    whal_voltage_select voltage_select;
+#if defined(BOARD_WS_Rev1)
+    voltage_select = whal_voltage_select::VOLTAGE_1V8;
+#else
+    voltage_select = whal_voltage_select::VOLTAGE_3V3;
+#endif
+    error = w_hal_uart_set_voltage(GSM_UART_CHANNEL, voltage_select);
     SYSTEM_ASSERT_EQUAL(error, wHalErrorCode::NO_ERROR);
+
     error = w_hal_uart_flush(GSM_UART_CHANNEL);
     SYSTEM_ASSERT_EQUAL(error, wHalErrorCode::NO_ERROR);
 
