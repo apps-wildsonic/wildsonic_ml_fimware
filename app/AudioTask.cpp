@@ -5,6 +5,7 @@
 #include "shared.hpp"
 
 #include "w_hal_i2s.hpp"
+#include "w_hal_rtc.hpp"
 
 #include <algorithm>
 
@@ -24,25 +25,25 @@ void AudioTask::initialize(queues_info_t &queues_info)
     {
         m_buffer_active_count[buffer_id] = 0;
     }
-    m_num_active_buffers        = 0;
-    m_activity_counter          = 0;
-    m_activity_led              = false;
-
-    m_num_requests_after_detect = 0;
-    m_num_requests_since_last   = 0;
+    m_num_active_buffers       = 0;
+    m_activity_led             = false;
 
     // Save pointer to message arrays
-    m_p_detect_msgs             = queues_info.detect_msgs;
-    m_p_storage_msgs            = queues_info.storage_msgs;
-    m_p_comm_msgs               = queues_info.comm_msgs;
+    m_p_detect_msgs            = queues_info.detect_msgs;
+    m_p_storage_msgs           = queues_info.storage_msgs;
+    m_p_comm_msgs              = queues_info.comm_msgs;
+    m_p_ocm_msgs               = queues_info.ocm_msgs;
 
     // Save queue pointers
-    m_p_detect_request_queue    = &queues_info.detect_request_queue;
-    m_p_storage_request_queue   = &queues_info.storage_request_queue;
-    m_p_comm_request_queue      = &queues_info.comm_request_queue;
-    m_p_detect_response_queue   = &queues_info.detect_response_queue;
-    m_p_storage_response_queue  = &queues_info.storage_response_queue;
-    m_p_comm_response_queue     = &queues_info.comm_response_queue;
+    m_p_detect_request_queue   = &queues_info.detect_request_queue;
+    m_p_storage_request_queue  = &queues_info.storage_request_queue;
+    m_p_comm_request_queue     = &queues_info.comm_request_queue;
+    m_p_ocm_request_queue      = &queues_info.ocm_request_queue;
+
+    m_p_detect_response_queue  = &queues_info.detect_response_queue;
+    m_p_storage_response_queue = &queues_info.storage_response_queue;
+    m_p_comm_response_queue    = &queues_info.comm_response_queue;
+    m_p_ocm_response_queue     = &queues_info.ocm_response_queue;
 
     // Populate detect message pool
     m_detect_request_pool.initialize();
@@ -65,11 +66,37 @@ void AudioTask::initialize(queues_info_t &queues_info)
         m_comm_request_pool.push(id);
     }
 
-    // Tracker info default values
-    m_buffer_tracker.buffer_id          = INVALID_BUFFER_ID;
-    m_buffer_tracker.num_buffers_in_hal = 0;
+    // Populate ocm message pool
+    m_ocm_request_pool.initialize();
+    for (ocm_request_id_t id = 0; id < NUM_OCM_REQUEST_MSGS; id++)
+    {
+        m_ocm_request_pool.push(id);
+    }
 
-    m_current_detect_resp_id            = INVALID_DETECT_MSG_ID;
+    m_audio_process_state  = audio_process_state_t::FIRST;
+    m_fill_start_time      = 0;
+    m_store_time           = 0;
+    m_store_sample_counter = 0;
+
+    m_ocm_read_response_buffers_queue.initialize();
+
+    // Tracker info default values
+    m_buffer_tracker.buffer_id             = INVALID_BUFFER_ID;
+    m_buffer_tracker.num_buffers_in_hal    = 0;
+
+    m_ocm_store_pointer                    = 0;
+    m_ocm_read_request_pointer             = 0;
+    m_ocm_write_ocm_response_pointer       = 0;
+    m_ocm_read_ocm_response_pointer        = 0;
+    m_ocm_detect_transfer_response_pointer = 0;
+    m_ocm_detect_done_pointer              = 0;
+    m_ocm_start_pointer                    = 0;
+
+    m_ocm_size                             = shared_glbl.external_memory_size;
+    SYSTEM_ASSERT_LTEQ(m_ocm_size, OCM_POINTER_WRAP_BIT_MASK);
+
+    m_stall_detect_requests = false;
+    m_num_buffers_to_send   = 0;
 }
 
 /**
@@ -101,98 +128,91 @@ void AudioTask::decrement_active_count(buffer_id_t buffer_id)
  */
 bool AudioTask::handle_detect_response()
 {
-    bool hadResponse = false;
+    bool                hadResponse            = false;
+    bool                release_detect_request = true;
+    detect_request_id_t detect_response_id     = INVALID_DETECT_MSG_ID;
 
-    // Check for detect response
-    if (m_current_detect_resp_id == INVALID_DETECT_MSG_ID)
+    if (m_p_detect_response_queue->pop(detect_response_id))
     {
-        m_p_detect_response_queue->pop(m_current_detect_resp_id);
-    }
+        hadResponse = true;
 
-    if (m_current_detect_resp_id != INVALID_DETECT_MSG_ID)
-    {
-        const DetectRequestMsg *p_detect_msg =
-            &m_p_detect_msgs[m_current_detect_resp_id];
-        const buffer_id_t buffer_id        = p_detect_msg->get_buffer_id();
-        bool              release_resource = true;
+        SYSTEM_ASSERT_NOT_EQUAL(detect_response_id, INVALID_DETECT_MSG_ID);
+        DetectRequestMsg &detect_msg   = m_p_detect_msgs[detect_response_id];
+        const buffer_id_t buffer_id    = detect_msg.get_buffer_id();
+        const MsgResponseStatus status = detect_msg.get_response_status();
 
-        hadResponse                        = true;
-
-        // Detection result will determine whether further action
-        // needs to be taken. If a detection has already happened,
-        // then continue until enough comm requests have been made
-        // after detection.
-        MsgResponseStatus response_status = p_detect_msg->get_response_status();
-        if ((response_status == MsgResponseStatus::SOUND_EVENT_DETECTED) ||
-            (m_num_requests_after_detect > 0) ||
-            (m_num_requests_since_last > 0))
+        switch (status)
         {
-            // If sound is detected, then reset counter back to zero
-            if (response_status == MsgResponseStatus::SOUND_EVENT_DETECTED)
+            case MsgResponseStatus::DETECT_SOUND_EVENT_DETECTED:
             {
-                m_num_requests_after_detect = 0;
+                SYSTEM_ASSERT_EQUAL(m_num_buffers_to_send, 0);
+                m_num_buffers_to_send = MAX_CONNECTED_COMM_REQUESTS;
+
+                // Detect done pointer may go past ocm write
+                // response pointer for a short time, but ocm
+                // write response pointer will catch up
+                m_ocm_detect_done_pointer =
+                    m_ocm_detect_transfer_response_pointer;
+                break;
             }
-
-            comm_request_id_t comm_request_id = INVALID_COMM_MSG_ID;
-
-            // Try to send a request to upload audio buffer data
-            if (m_comm_request_pool.pop(comm_request_id))
+            case MsgResponseStatus::DETECT_SOUND_EVENT_NOT_DETECTED:
             {
-                uint32_t remaining_requests =
-                    MAX_CONNECTED_COMM_REQUESTS - 1 -
-                    std::max(m_num_requests_after_detect,
-                             m_num_requests_since_last);
+                m_stall_detect_requests = false;
 
-                SYSTEM_ASSERT_NOT_EQUAL(comm_request_id, INVALID_COMM_MSG_ID);
-                CommRequestMsg &comm_msg = m_p_comm_msgs[comm_request_id];
-                bool            last     = false;
+                // Discard this data
+                // Move store time counter
+                uint32_t diff           = ocm_pointer_difference(
+                    m_ocm_store_pointer,
+                    m_ocm_detect_transfer_response_pointer);
 
-                SYSTEM_ASSERT_LT(m_num_requests_after_detect,
-                                 MAX_CONNECTED_COMM_REQUESTS);
-
-                if (++m_num_requests_after_detect ==
-                    MAX_CONNECTED_COMM_REQUESTS)
+                m_store_sample_counter +=
+                    diff * (BUFFER_SIZE / BYTES_PER_AUDIO_SAMPLE);
+                while (m_store_sample_counter >= AUDIO_SAMPLE_RATE)
                 {
-                    m_num_requests_after_detect = 0;
-                    last                        = true;
+                    m_store_time++;
+                    m_store_sample_counter -= AUDIO_SAMPLE_RATE;
                 }
 
-                SYSTEM_ASSERT_LT(m_num_requests_since_last,
-                                 MAX_CONNECTED_COMM_REQUESTS);
+                // Detect done pointer may go past ocm write
+                // response pointer for a short time, but ocm
+                // write response pointer will catch up
+                m_ocm_store_pointer = m_ocm_read_ocm_response_pointer =
+                    m_ocm_read_request_pointer = m_ocm_detect_done_pointer =
+                        m_ocm_detect_transfer_response_pointer;
+                break;
+            }
+            case MsgResponseStatus::DETECT_BUFFER_FULLY_LOADED:
+            {
+                m_stall_detect_requests = true;
+                release_detect_request  = false;
 
-                if (last || (++m_num_requests_since_last ==
-                             MAX_CONNECTED_COMM_REQUESTS))
-                {
-                    m_num_requests_since_last = 0;
-                    last                      = true;
-                }
-
-                comm_msg.initialize(buffer_id, remaining_requests);
-#if COMM_CORE == INVALID_CORE_NUM
-                // Fake response
-                m_p_comm_response_queue->push(comm_request_id);
+                // Use same msg to request detect result
+                detect_msg.initialize(w_hal_rtc_get_time(), true);
+                bool result;
+#if DETECT_CORE == INVALID_CORE_NUM
+                detect_msg.set_response_status(
+                    MsgResponseStatus::DETECT_SOUND_EVENT_DETECTED);
+                result = m_p_detect_response_queue->push(detect_request_id);
 #else
-                m_p_comm_request_queue->push(comm_request_id);
+                result = m_p_detect_request_queue->push(detect_response_id);
 #endif
+                SYSTEM_ASSERT_TRUE(result);
             }
-            else
+            // FALL-THROUGH
+            case MsgResponseStatus::GOOD:
+            default:
             {
-                // Don't do anything. Come back here to this function to see if
-                // comm request pool has an available msg id
-                release_resource = false;
+                SYSTEM_ASSERT_NOT_EQUAL(status, MsgResponseStatus::FAIL);
+                decrement_active_count(buffer_id);
+                m_ocm_detect_transfer_response_pointer = increment_ocm_pointer(
+                    m_ocm_detect_transfer_response_pointer);
+                break;
             }
-        }
-        else
-        {
-            // No further action after this message
-            decrement_active_count(buffer_id);
         }
 
-        // Release all resources related to message
-        if (release_resource)
+        if (release_detect_request)
         {
-            m_detect_request_pool.push(m_current_detect_resp_id);
-            m_current_detect_resp_id = INVALID_DETECT_MSG_ID;
+            m_detect_request_pool.push(detect_response_id);
         }
     }
 
@@ -209,11 +229,12 @@ bool AudioTask::handle_detect_response()
  */
 bool AudioTask::handle_comm_response()
 {
-    bool              hadResponse = false;
-    comm_request_id_t comm_response_id;
+    bool              hadResponse      = false;
+    comm_request_id_t comm_response_id = INVALID_COMM_MSG_ID;
 
     if (m_p_comm_response_queue->pop(comm_response_id))
     {
+        SYSTEM_ASSERT_NOT_EQUAL(comm_response_id, INVALID_COMM_MSG_ID);
         CommRequestMsg &comm_msg = m_p_comm_msgs[comm_response_id];
 
         decrement_active_count(comm_msg.get_buffer_id());
@@ -240,12 +261,54 @@ bool AudioTask::handle_storage_response()
 
     if (m_p_storage_response_queue->pop(storage_response_id))
     {
+        SYSTEM_ASSERT_NOT_EQUAL(storage_response_id, INVALID_STORAGE_MSG_ID);
         StorageRequestMsg &storage_msg = m_p_storage_msgs[storage_response_id];
 
         decrement_active_count(storage_msg.get_buffer_id());
         m_storage_request_pool.push(storage_response_id);
 
         hadResponse = true;
+    }
+
+    return hadResponse;
+}
+
+/**
+ * @brief
+ * Handle response from OCM Task
+ * Just retire the message and handle buffer accounting.
+ *
+ * @return true if a response was received
+ * @return false otherwise
+ */
+bool AudioTask::handle_ocm_response()
+{
+    bool             hadResponse     = false;
+    ocm_request_id_t ocm_response_id = INVALID_OCM_MSG_ID;
+
+    if (m_p_ocm_response_queue->pop(ocm_response_id))
+    {
+        hadResponse = true;
+
+        SYSTEM_ASSERT_NOT_EQUAL(ocm_response_id, INVALID_OCM_MSG_ID);
+        OCMRequestMsg &ocm_msg = m_p_ocm_msgs[ocm_response_id];
+
+        if (ocm_msg.is_write())
+        {
+            m_ocm_write_ocm_response_pointer =
+                increment_ocm_pointer(m_ocm_write_ocm_response_pointer);
+        }
+        else
+        {
+            m_ocm_read_ocm_response_pointer =
+                increment_ocm_pointer(m_ocm_read_ocm_response_pointer);
+
+            m_ocm_read_response_buffers_queue.push(ocm_msg.get_buffer_id());
+        }
+
+        decrement_active_count(ocm_msg.get_buffer_id());
+
+        m_ocm_request_pool.push(ocm_response_id);
     }
 
     return hadResponse;
@@ -270,6 +333,9 @@ void AudioTask::handle_responses(bool &hadResponse, bool &waitingForResponse)
 
     // Check for responses from Storage Task
     hadResponse        = hadResponse || handle_storage_response();
+
+    // Check for responses from OCM Task
+    hadResponse        = hadResponse || handle_ocm_response();
 
     waitingForResponse = (m_num_active_buffers != 0);
 }
@@ -306,6 +372,180 @@ void AudioTask::allocate_buffers_to_hal()
 }
 
 /**
+ * @brief Send reads to OCM task for buffers that triggered positive detect
+ * result
+ *
+ * @return true if work has been done or there is work to do
+ * @return false otherwise
+ */
+bool AudioTask::process_ocm_reads()
+{
+    bool hasWork = false;
+
+    if (!ocm_pointers_check_empty_condition(m_ocm_read_request_pointer,
+                                            m_ocm_detect_done_pointer))
+    {
+        hasWork = true;
+
+        if (!m_ocm_request_pool.isEmpty() && !m_buffer_pool.isEmpty())
+        {
+            // Get a ocm message
+            ocm_request_id_t ocm_request_id = INVALID_OCM_MSG_ID;
+            bool             result = m_ocm_request_pool.pop(ocm_request_id);
+            SYSTEM_ASSERT_TRUE(result);
+            SYSTEM_ASSERT_NOT_EQUAL(ocm_request_id, INVALID_OCM_MSG_ID);
+            OCMRequestMsg &ocm_msg = m_p_ocm_msgs[ocm_request_id];
+
+            // Get a buffer
+            buffer_id_t    buffer_id;
+            result = m_buffer_pool.allocate(buffer_id);
+            SYSTEM_ASSERT_TRUE(result);
+            SYSTEM_ASSERT_NOT_EQUAL(buffer_id, INVALID_BUFFER_ID);
+
+            // Setup and send ocm message
+            SYSTEM_ASSERT_FALSE(
+                ocm_pointers_check_full_condition(m_ocm_read_request_pointer,
+                                                  m_ocm_detect_done_pointer));
+            SYSTEM_ASSERT_LTEQ(
+                (m_ocm_start_pointer & ~OCM_POINTER_WRAP_BIT_MASK) +
+                    BUFFER_SIZE,
+                m_ocm_size);
+            ocm_msg.initialize(w_hal_rtc_get_time(),
+                               buffer_id,
+                               m_ocm_read_request_pointer &
+                                   ~OCM_POINTER_WRAP_BIT_MASK,
+                               false);
+#if OFF_CHIP_MEMORY_CORE == INVALID_CORE_NUM
+            // Fake response
+            result = m_p_ocm_response_queue->push(ocm_request_id);
+#else
+            result = m_p_ocm_request_queue->push(ocm_request_id);
+#endif
+            SYSTEM_ASSERT_TRUE(result);
+
+            SYSTEM_ASSERT_EQUAL(m_buffer_active_count[buffer_id], 0);
+            m_buffer_active_count[buffer_id] =
+                NUM_EXPECTED_OCM_COMM_STORAGE_RESPONSES;
+            ++m_num_active_buffers;
+
+            m_ocm_read_request_pointer =
+                increment_ocm_pointer(m_ocm_read_request_pointer);
+        }
+    }
+
+    return hasWork;
+}
+
+/**
+ * @brief Send storage request to Storage Task
+ *
+ * @param time time
+ * @param buffer_id id of the buffer
+ */
+void AudioTask::send_storage_request(time_t time, buffer_id_t buffer_id)
+{
+    // Get a storage message
+    storage_request_id_t storage_request_id = INVALID_STORAGE_MSG_ID;
+    bool result = m_storage_request_pool.pop(storage_request_id);
+    SYSTEM_ASSERT_TRUE(result);
+    SYSTEM_ASSERT_NOT_EQUAL(storage_request_id, INVALID_STORAGE_MSG_ID);
+    StorageRequestMsg &storage_msg = m_p_storage_msgs[storage_request_id];
+
+    // Setup and send storage message
+    storage_msg.initialize(time, buffer_id);
+#if STORAGE_CORE == INVALID_CORE_NUM
+    // Fake response
+    m_p_storage_response_queue->push(storage_request_id);
+#else
+    m_p_storage_request_queue->push(storage_request_id);
+#endif
+}
+
+/**
+ * @brief Send comm request to Comm Task
+ *
+ * @param time time
+ * @param buffer_id id of the buffer
+ * @param remaining_buffers remaining buffers after this one in comm request
+ * series
+ */
+void AudioTask::send_comm_request(time_t      time,
+                                  buffer_id_t buffer_id,
+                                  uint32_t    remaining_buffers)
+{
+    comm_request_id_t comm_request_id = INVALID_COMM_MSG_ID;
+    bool              result = m_comm_request_pool.pop(comm_request_id);
+    SYSTEM_ASSERT_TRUE(result);
+    SYSTEM_ASSERT_NOT_EQUAL(comm_request_id, INVALID_COMM_MSG_ID);
+    CommRequestMsg &comm_msg = m_p_comm_msgs[comm_request_id];
+
+    comm_msg.initialize(time, buffer_id, remaining_buffers);
+#if COMM_CORE == INVALID_CORE_NUM
+    // Fake response
+    m_p_comm_response_queue->push(comm_request_id);
+#else
+    m_p_comm_request_queue->push(comm_request_id);
+#endif
+}
+
+/**
+ * @brief Process buffers that need to be sent to storage and comm tasks
+ *
+ * @return true if work has been done or there is work to do
+ * @return false otherwise
+ */
+bool AudioTask::process_store_buffers()
+{
+    buffer_id_t buffer_id;
+
+    if (m_ocm_read_response_buffers_queue.isEmpty())
+    {
+        return false;
+    }
+
+    if (m_storage_request_pool.isEmpty() || m_comm_request_pool.isEmpty())
+    {
+        return true;
+    }
+
+    if (m_ocm_read_response_buffers_queue.pop(buffer_id))
+    {
+        SYSTEM_ASSERT_NOT_EQUAL(buffer_id, INVALID_BUFFER_ID);
+
+        m_ocm_store_pointer = increment_ocm_pointer(m_ocm_store_pointer);
+
+        bool no_more_save_requests =
+            ocm_pointers_check_empty_condition(m_ocm_store_pointer,
+                                               m_ocm_detect_done_pointer);
+
+        if (no_more_save_requests)
+        {
+            m_stall_detect_requests = false;
+        }
+
+        SYSTEM_ASSERT_GT(m_num_buffers_to_send, 0);
+        --m_num_buffers_to_send;
+
+        time_t time = m_store_time;
+        m_store_sample_counter += BUFFER_SIZE / BYTES_PER_AUDIO_SAMPLE;
+        while (m_store_sample_counter >= AUDIO_SAMPLE_RATE)
+        {
+            m_store_time++;
+            m_store_sample_counter -= AUDIO_SAMPLE_RATE;
+
+            m_activity_led = !m_activity_led;
+            w_hal_system_set_activity_led(m_activity_led);
+        }
+
+        send_storage_request(time, buffer_id);
+
+        send_comm_request(time, buffer_id, m_num_buffers_to_send);
+    }
+
+    return true;
+}
+
+/**
  * @brief
  * Acquire audio samples from I2S. Once buffer is full, push buffer
  * for save to SD and transmission
@@ -317,83 +557,191 @@ bool AudioTask::process_audio_samples()
 {
     bool hasWork = true;
 
-    // TODO: Based on configuration, we may have to drop samples for down
-    // periods
-
     allocate_buffers_to_hal();
 
-    if (m_buffer_tracker.buffer_id == INVALID_BUFFER_ID)
+    switch (m_audio_process_state)
     {
-        // read samples from buffer
-        void *        p_buffer;
-        uint32_t      size;
-        wHalErrorCode error = w_hal_i2s_get_filled_rx_buffer(p_buffer, size);
-
-        // If current buffer is full then send SaveRequest and DetectRequest
-        if (error == wHalErrorCode::NO_ERROR)
+        case audio_process_state_t::ACQUIRE:
         {
-            m_buffer_tracker.buffer_id =
-                get_buffer_id(static_cast<uint8_t *>(p_buffer));
-            SYSTEM_ASSERT_LT(m_buffer_tracker.buffer_id, NUM_BUFFERS);
-
-            --m_buffer_tracker.num_buffers_in_hal;
-
-            // Add another buffer back to HAL
-            allocate_buffers_to_hal();
+            m_audio_process_state = audio_process_state_t::FILL;
+            m_fill_start_time     = w_hal_rtc_get_time();
         }
-    }
-
-    // Check if buffer was acquired
-    // Make sure there is a storage and detect request message
-    // available in case the buffer becomes full
-    if ((m_buffer_tracker.buffer_id != INVALID_BUFFER_ID) &&
-        !m_detect_request_pool.isEmpty() && !m_storage_request_pool.isEmpty())
-    {
-        // Get a detect message
-        detect_request_id_t detect_request_id = INVALID_DETECT_MSG_ID;
-        bool result = m_detect_request_pool.pop(detect_request_id);
-        SYSTEM_ASSERT_TRUE(result);
-        SYSTEM_ASSERT_NOT_EQUAL(detect_request_id, INVALID_DETECT_MSG_ID);
-        DetectRequestMsg &detect_msg = m_p_detect_msgs[detect_request_id];
-
-        // Setup and send detect message
-        detect_msg.initialize(m_buffer_tracker.buffer_id);
-        m_p_detect_request_queue->push(detect_request_id);
-
-        // Get a storage message
-        storage_request_id_t storage_request_id = INVALID_STORAGE_MSG_ID;
-        result = m_storage_request_pool.pop(storage_request_id);
-        SYSTEM_ASSERT_TRUE(result);
-        SYSTEM_ASSERT_NOT_EQUAL(storage_request_id, INVALID_STORAGE_MSG_ID);
-        StorageRequestMsg &storage_msg = m_p_storage_msgs[storage_request_id];
-
-        // Setup and send storage message
-        storage_msg.initialize(m_buffer_tracker.buffer_id);
-#if STORAGE_CORE == INVALID_CORE_NUM
-        // Fake response
-        m_p_storage_response_queue->push(storage_request_id);
-#else
-        m_p_storage_request_queue->push(storage_request_id);
-#endif
-        // Expecting a response for each message
-        // Buffer cannot be released back to pool until
-        // responses have come back
-        SYSTEM_ASSERT_EQUAL(m_buffer_active_count[m_buffer_tracker.buffer_id],
-                            0);
-        m_buffer_active_count[m_buffer_tracker.buffer_id] =
-            NUM_EXPECTED_RESPONSES;
-        ++m_num_active_buffers;
-
-        // Can now clear buffer tracker
-        m_buffer_tracker.buffer_id = INVALID_BUFFER_ID;
-
-        m_activity_counter += (BUFFER_SIZE / BYTES_PER_AUDIO_SAMPLE);
-        if (m_activity_counter >= AUDIO_SAMPLE_RATE)
+        // FALL-THROUGH
+        case audio_process_state_t::FILL:
         {
-            m_activity_counter -= AUDIO_SAMPLE_RATE;
+            // read samples from buffer
+            void *        p_buffer;
+            uint32_t      size;
+            wHalErrorCode error =
+                w_hal_i2s_get_filled_rx_buffer(p_buffer, size);
 
-            m_activity_led = !m_activity_led;
-            w_hal_system_set_activity_led(m_activity_led);
+            // If current buffer is full then send SaveRequest and DetectRequest
+            if (error == wHalErrorCode::NO_ERROR)
+            {
+                SYSTEM_ASSERT_EQUAL(m_buffer_tracker.buffer_id,
+                                    INVALID_BUFFER_ID);
+                m_buffer_tracker.buffer_id =
+                    get_buffer_id(static_cast<uint8_t *>(p_buffer));
+                SYSTEM_ASSERT_LT(m_buffer_tracker.buffer_id, NUM_BUFFERS);
+
+                --m_buffer_tracker.num_buffers_in_hal;
+
+                // Add another buffer back to HAL
+                allocate_buffers_to_hal();
+            }
+
+            if (m_buffer_tracker.buffer_id == INVALID_BUFFER_ID)
+            {
+                break;
+            }
+
+            // Current buffer is full so send OCMRequest and
+            // DetectRequest
+            // Expecting a response for each message
+            // Buffer cannot be released back to pool until
+            // responses have come back
+            ++m_num_active_buffers;
+
+            m_audio_process_state = audio_process_state_t::SEND_DETECT_REQUEST;
+        }
+        // FALL-THROUGH
+        case audio_process_state_t::SEND_DETECT_REQUEST:
+        {
+            // Only allow one detect request at a time
+            if (m_stall_detect_requests || !m_detect_request_pool.isFull())
+            {
+                break;
+            }
+
+            if (m_num_buffers_to_send > 0)
+            {
+                // Switch to direct write without detection
+                SYSTEM_ASSERT_EQUAL(
+                    m_buffer_active_count[m_buffer_tracker.buffer_id],
+                    0);
+                m_buffer_active_count[m_buffer_tracker.buffer_id] =
+                    NUM_EXPECTED_COMM_STORAGE_RESPONSES;
+                m_num_buffers_to_send--;
+                m_audio_process_state =
+                    audio_process_state_t::SEND_COMM_REQUEST;
+                break;
+            }
+            else
+            {
+                SYSTEM_ASSERT_EQUAL(
+                    m_buffer_active_count[m_buffer_tracker.buffer_id],
+                    0);
+                m_buffer_active_count[m_buffer_tracker.buffer_id] =
+                    NUM_EXPECTED_DETECT_OCM_RESPONSES;
+
+                // Get a detect message
+                detect_request_id_t detect_request_id = INVALID_DETECT_MSG_ID;
+                bool result = m_detect_request_pool.pop(detect_request_id);
+                SYSTEM_ASSERT_TRUE(result);
+                SYSTEM_ASSERT_NOT_EQUAL(detect_request_id,
+                                        INVALID_DETECT_MSG_ID);
+                DetectRequestMsg &detect_msg =
+                    m_p_detect_msgs[detect_request_id];
+
+                // Setup and send detect message
+                detect_msg.initialize(m_fill_start_time,
+                                      false,
+                                      m_buffer_tracker.buffer_id);
+
+#if DETECT_CORE == INVALID_CORE_NUM
+                detect_msg.set_response_status(
+                    MsgResponseStatus::DETECT_BUFFER_FULLY_LOADED);
+                result = m_p_detect_response_queue->push(detect_request_id);
+#else
+                result = m_p_detect_request_queue->push(detect_request_id);
+#endif
+                SYSTEM_ASSERT_TRUE(result);
+
+                m_audio_process_state = audio_process_state_t::SEND_OCM_REQUEST;
+            }
+        }
+        // FALL-THROUGH
+        case audio_process_state_t::SEND_OCM_REQUEST:
+        {
+            if (m_ocm_request_pool.isEmpty())
+            {
+                break;
+            }
+
+            // Get a ocm message
+            ocm_request_id_t ocm_request_id = INVALID_OCM_MSG_ID;
+            bool             result = m_ocm_request_pool.pop(ocm_request_id);
+            SYSTEM_ASSERT_TRUE(result);
+            SYSTEM_ASSERT_NOT_EQUAL(ocm_request_id, INVALID_OCM_MSG_ID);
+            OCMRequestMsg &ocm_msg = m_p_ocm_msgs[ocm_request_id];
+
+            // Setup and send ocm message
+            SYSTEM_ASSERT_FALSE(
+                ocm_pointers_check_full_condition(m_ocm_start_pointer,
+                                                  m_ocm_store_pointer));
+            SYSTEM_ASSERT_LTEQ(
+                (m_ocm_start_pointer & ~OCM_POINTER_WRAP_BIT_MASK) +
+                    BUFFER_SIZE,
+                m_ocm_size);
+            ocm_msg.initialize(m_fill_start_time,
+                               m_buffer_tracker.buffer_id,
+                               m_ocm_start_pointer & ~OCM_POINTER_WRAP_BIT_MASK,
+                               true);
+#if OFF_CHIP_MEMORY_CORE == INVALID_CORE_NUM
+            // Fake response
+            result = m_p_ocm_response_queue->push(ocm_request_id);
+#else
+            result = m_p_ocm_request_queue->push(ocm_request_id);
+#endif
+            SYSTEM_ASSERT_TRUE(result);
+
+            // If this is the first buffer to be saved to OCM, store timestamp
+            if (m_ocm_start_pointer == m_ocm_detect_done_pointer)
+            {
+                m_store_time           = m_fill_start_time;
+                m_store_sample_counter = 0;
+            }
+
+            m_ocm_start_pointer   = increment_ocm_pointer(m_ocm_start_pointer);
+
+            m_audio_process_state = audio_process_state_t::FINISH;
+        }
+        // FALL-THROUGH
+        case audio_process_state_t::FINISH:
+        {
+            // Can now clear buffer tracker
+            m_buffer_tracker.buffer_id = INVALID_BUFFER_ID;
+
+            m_audio_process_state      = audio_process_state_t::FIRST;
+            break;
+        }
+        case audio_process_state_t::SEND_COMM_REQUEST:
+        {
+            send_comm_request(m_fill_start_time,
+                              m_buffer_tracker.buffer_id,
+                              m_num_buffers_to_send);
+            m_audio_process_state = audio_process_state_t::SEND_STORAGE_REQUEST;
+        }
+        // FALL-THROUGH
+        case audio_process_state_t::SEND_STORAGE_REQUEST:
+        {
+            send_storage_request(m_fill_start_time, m_buffer_tracker.buffer_id);
+
+            if (m_store_time != m_fill_start_time)
+            {
+                m_activity_led = !m_activity_led;
+                w_hal_system_set_activity_led(m_activity_led);
+            }
+            m_store_time           = m_fill_start_time;
+            m_store_sample_counter = 0;
+
+            m_audio_process_state  = audio_process_state_t::FINISH;
+            break;
+        }
+        default:
+        {
+            SYSTEM_ASSERT_TRUE(false);
+            break;
         }
     }
 
@@ -411,13 +759,15 @@ TaskErrorCode AudioTask::run()
 {
     TaskErrorCode errorCode;
     bool          hadResponse;
-    bool          hadSamples;
     bool          waitingForResponse;
+    bool          queued;
 
     handle_responses(hadResponse, waitingForResponse);
-    hadSamples = process_audio_samples();
+    queued = process_store_buffers();
+    queued = queued || process_ocm_reads();
+    queued = queued || process_audio_samples();
 
-    if (!hadResponse && !hadSamples)
+    if (!hadResponse && !queued)
     {
         // no activity but still waiting for a response
         errorCode = TaskErrorCode::Yield;

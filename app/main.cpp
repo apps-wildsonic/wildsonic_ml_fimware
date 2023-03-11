@@ -10,6 +10,9 @@
 #if __CORE__ == AUDIO_CORE
 #include "w_hal_i2s.hpp"
 #endif
+#if __CORE__ == OFF_CHIP_MEMORY_CORE
+#include "w_hal_ocm.hpp"
+#endif
 #if __CORE__ == RTC_CORE
 #include "w_hal_rtc.hpp"
 #endif
@@ -49,6 +52,12 @@ static void                 hal_init()
 
     w_hal_gsm_print_info();
 #endif // __CORE__ == COMM_CORE
+
+#if __CORE__ == OFF_CHIP_MEMORY_CORE
+    error_code = w_hal_ocm_init();
+    SYSTEM_ASSERT_EQUAL(error_code, wHalErrorCode::NO_ERROR);
+    shared_glbl.external_memory_size = w_hal_ocm_get_size();
+#endif
 
 #if __CORE__ == STORAGE_CORE
     error_code = w_hal_sd_card_init();
@@ -98,10 +107,12 @@ static void initialize()
     shared_glbl.queues_info.detect_request_queue.initialize();
     shared_glbl.queues_info.storage_request_queue.initialize();
     shared_glbl.queues_info.comm_request_queue.initialize();
+    shared_glbl.queues_info.ocm_request_queue.initialize();
 
     shared_glbl.queues_info.detect_response_queue.initialize();
     shared_glbl.queues_info.storage_response_queue.initialize();
     shared_glbl.queues_info.comm_response_queue.initialize();
+    shared_glbl.queues_info.ocm_response_queue.initialize();
 #endif
 
     glbl.task_manager.initialize();
@@ -115,6 +126,9 @@ static void initialize()
 #endif
 #if __CORE__ == DETECT_CORE
     glbl.detect_task.initialize(shared_glbl.queues_info);
+#endif
+#if __CORE__ == OFF_CHIP_MEMORY_CORE
+    glbl.ocm_task.initialize(shared_glbl.queues_info);
 #endif
 #if __CORE__ == STORAGE_CORE
     glbl.storage_task.initialize(shared_glbl.queues_info);
@@ -130,6 +144,9 @@ static void initialize()
 #endif
 #if __CORE__ == DETECT_CORE
     glbl.task_manager.add_task(glbl.detect_task);
+#endif
+#if __CORE__ == OFF_CHIP_MEMORY_CORE
+    glbl.task_manager.add_task(glbl.ocm_task);
 #endif
 #if __CORE__ == STORAGE_CORE
     glbl.task_manager.add_task(glbl.storage_task);

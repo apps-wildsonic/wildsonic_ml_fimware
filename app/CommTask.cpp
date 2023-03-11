@@ -85,8 +85,11 @@ void CommTask::initialize(queues_info_t &queues_info)
  */
 uint32_t CommTask::prepare_data_header()
 {
-    tm     tm_struct;
-    time_t current_time = w_hal_rtc_get_time();
+    SYSTEM_ASSERT_NOT_EQUAL(m_request_id, INVALID_COMM_MSG_ID);
+    CommRequestMsg *p_comm_request = &m_p_comm_msgs[m_request_id];
+
+    tm              tm_struct;
+    time_t          current_time = p_comm_request->get_time();
 
     gmtime_r(&current_time, &tm_struct);
 
@@ -121,9 +124,6 @@ uint32_t CommTask::prepare_data_header()
     SYSTEM_ASSERT_LTEQ(static_cast<uint32_t>(retval), FILE_NAME_MAX_LENGTH);
 
     // Prepare wav header
-    SYSTEM_ASSERT_NOT_EQUAL(m_request_id, INVALID_COMM_MSG_ID);
-    CommRequestMsg *p_comm_request = &m_p_comm_msgs[m_request_id];
-
     m_remaining_buffers_to_write = p_comm_request->get_remaining_buffers() + 1;
 
     uint32_t wav_data_size       = m_remaining_buffers_to_write;

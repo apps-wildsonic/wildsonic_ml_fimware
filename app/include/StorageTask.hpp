@@ -84,8 +84,13 @@ class StorageTask :
     enum class State : uint8_t
     {
         WAIT_FOR_REQUEST,      // Initial State - waiting for request
+        SETUP_TIMESTAMP,       // Setup new timestamp for next file
+        CHECK_FOLDER_CREATION, // Check if folders need to be created, if so,
+                               // create them
         CREATE_FILE,           // Create File
         WAIT_FOR_CREATE_FILE,  // Wait for file to be created
+        WRITE_HEADER,          // Write WAV header to file
+        WAIT_FOR_WRITE_HEADER, // Wait for WAV header to be written
         WAIT_FOR_NEXT_REQUEST, // Check for another request in
                                // order to see if a two buffers from
                                // different requests can be written at
@@ -115,7 +120,7 @@ class StorageTask :
      * @brief
      * Folder level starting with deepest folder
      */
-    enum folder_level_t : uint8_t
+    enum class folder_level_t : uint8_t
     {
         FIRST,
         MINUTE = FIRST,
@@ -124,6 +129,19 @@ class StorageTask :
         MONTH,
         YEAR,
         NUM_LEVELS,
+    };
+
+    /**
+     * @brief Folder check state
+     */
+    enum class folder_check_state_t : uint8_t
+    {
+        FIRST,
+        CHECK_GO_UP_ONE_FOLDER = FIRST, // Check if traversing up to
+                                        // next parent folder is needed
+        GO_UP_ONE_FOLDER,               // Traverse up to next parent folder
+        CREATE_FOLDER,                  // Create new folder
+        GO_TO_NEW_FOLDER,               // Go to newly created folder
     };
 
     /**
@@ -186,11 +204,7 @@ class StorageTask :
     void        setup_current_time();
 
     // Check if new folder is needed and create one.
-    void        check_new_folder(tm &tm_struct, folder_level_t folder_level);
-
-    // Check if wav file is opened and being tracked.
-    // If not, then create one and setup tracker.
-    void        check_file_tracker();
+    bool        check_new_folder();
 
     // Check if a buffer has been fully processed.
     // If so, send response for request.
@@ -230,12 +244,17 @@ class StorageTask :
                                    // Used to compare against hour of
                                    // current time after update.
 
+    tm       m_time_struct;                      // Current time structure
+    folder_level_t       m_current_folder_level; // Current folder level
+    folder_check_state_t m_folder_check_state;   // Action to perform
+                                                 // at current folder level
+
     // Array of storage request messages
-    StorageRequestMsg *m_p_storage_msgs;
+    StorageRequestMsg *  m_p_storage_msgs;
     // request queue from audio task
-    StorageFifoQueue * m_p_storage_request_queue;
+    StorageFifoQueue *   m_p_storage_request_queue;
     // response queue to audio task
-    StorageFifoQueue * m_p_storage_response_queue;
+    StorageFifoQueue *   m_p_storage_response_queue;
 };
 
 #endif // _STORAGE_TASK_HPP

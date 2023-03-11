@@ -263,7 +263,6 @@ wHalErrorCode w_hal_sd_card_check_exists(const char *p_name,
                                          uint32_t    name_length)
 {
     struct stat buf;
-
     int         err = stat(p_name, &buf);
 
     if (err != 0)
@@ -465,7 +464,7 @@ wHalErrorCode w_hal_sd_card_close_file(wFileHandle file_handle)
  *
  * @return wHalErrorCode : return enum type error code value
  */
-wHalErrorCode w_hal_write_handler()
+wHalErrorCode w_hal_sd_card_handler()
 {
     return wHalErrorCode::NO_ERROR;
 }

@@ -3,11 +3,15 @@
 
 #include "Buffer.hpp"
 #include "FifoQueue.hpp"
+#include "assert.hpp"
+
 #include <stdint.h>
+#include <time.h>
 
 using detect_request_id_t                              = uint8_t;
 using storage_request_id_t                             = uint8_t;
 using comm_request_id_t                                = uint8_t;
+using ocm_request_id_t                                 = uint8_t;
 
 constexpr uint32_t             NUM_DETECT_REQUEST_MSGS = NUM_BUFFERS;
 constexpr detect_request_id_t  INVALID_DETECT_MSG_ID = NUM_DETECT_REQUEST_MSGS;
@@ -18,10 +22,14 @@ constexpr storage_request_id_t INVALID_STORAGE_MSG_ID = NUM_DETECT_REQUEST_MSGS;
 constexpr uint32_t             NUM_COMM_REQUEST_MSGS  = NUM_BUFFERS;
 constexpr comm_request_id_t    INVALID_COMM_MSG_ID    = NUM_DETECT_REQUEST_MSGS;
 
+constexpr uint32_t             NUM_OCM_REQUEST_MSGS   = NUM_BUFFERS;
+constexpr ocm_request_id_t     INVALID_OCM_MSG_ID     = NUM_OCM_REQUEST_MSGS;
+
 using DetectFifoQueue = FifoQueue<detect_request_id_t, NUM_DETECT_REQUEST_MSGS>;
 using StorageFifoQueue =
     FifoQueue<storage_request_id_t, NUM_STORAGE_REQUEST_MSGS>;
 using CommFifoQueue = FifoQueue<comm_request_id_t, NUM_COMM_REQUEST_MSGS>;
+using OCMFifoQueue  = FifoQueue<ocm_request_id_t, NUM_OCM_REQUEST_MSGS>;
 
 /**
  * @brief
@@ -32,8 +40,9 @@ enum class MsgResponseStatus : uint8_t
     GOOD,
     FAIL,
 
-    SOUND_EVENT_DETECTED     = GOOD,
-    SOUND_EVENT_NOT_DETECTED = FAIL,
+    DETECT_BUFFER_FULLY_LOADED,
+    DETECT_SOUND_EVENT_DETECTED,
+    DETECT_SOUND_EVENT_NOT_DETECTED,
 };
 
 /**
@@ -47,7 +56,10 @@ class RequestMsg
     RequestMsg() = default;
 
     // Initialize the request message
-    void              initialize(buffer_id_t buffer_id);
+    void              initialize(time_t time, buffer_id_t buffer_id);
+
+    // Get time
+    time_t            get_time() const;
 
     // Get buffer id
     buffer_id_t       get_buffer_id() const;
@@ -59,6 +71,7 @@ class RequestMsg
     void              set_response_status(MsgResponseStatus status);
 
   private:
+    time_t            m_time;        // Timestamp
     buffer_id_t       m_buffer_id;   // Buffer id
     MsgResponseStatus m_resp_status; // status on response
 };
@@ -67,12 +80,25 @@ class RequestMsg
  * @brief
  * Initialize the request message
  *
+ * @param time time
  * @param buffer_id id of the data buffer
  */
-inline void RequestMsg::initialize(buffer_id_t buffer_id)
+inline void RequestMsg::initialize(time_t time, buffer_id_t buffer_id)
 {
+    m_time        = time;
     m_buffer_id   = buffer_id;
     m_resp_status = MsgResponseStatus::GOOD;
+}
+
+/**
+ * @brief
+ * Get time
+ *
+ * @return time_t time
+ */
+inline time_t RequestMsg::get_time() const
+{
+    return m_time;
 }
 
 /**
@@ -119,7 +145,8 @@ class CommRequestMsg :
     CommRequestMsg() = default;
 
     // Initialize the request message
-    void     initialize(buffer_id_t buffer_id, uint32_t remaining_buffers);
+    void
+    initialize(time_t time, buffer_id_t buffer_id, uint32_t remaining_buffers);
 
     // Is this message indicates the last in series of comm request
     bool     is_last() const;
@@ -136,19 +163,21 @@ class CommRequestMsg :
  * @brief
  * Initialize the request message
  *
+ * @param time time
  * @param buffer_id id of the data buffer
  * @param remaining_buffers remaining buffers after this one in comm request
  * series
  */
-inline void CommRequestMsg::initialize(buffer_id_t buffer_id,
+inline void CommRequestMsg::initialize(time_t      time,
+                                       buffer_id_t buffer_id,
                                        uint32_t    remaining_buffers)
 {
-    RequestMsg::initialize(buffer_id);
+    RequestMsg::initialize(time, buffer_id);
     m_remaining_buffers = remaining_buffers;
 }
 
 /**
- * @brief Is this message indicates the last in series of comm request
+ * @brief Is this message the last in series of comm requests
  *
  * @return true if message is last
  * @return false otherwise
@@ -168,8 +197,132 @@ inline uint32_t CommRequestMsg::get_remaining_buffers() const
     return m_remaining_buffers;
 }
 
+/**
+ * @brief Request message for communication between Audio Task and OCM Task
+ */
+class OCMRequestMsg :
+    public RequestMsg
+{
+  public:
+    // Default constructor
+    OCMRequestMsg() = default;
+
+    // Initialize the request message
+    void     initialize(time_t      time,
+                        buffer_id_t buffer_id,
+                        uint32_t    external_address,
+                        bool        is_write);
+
+    // Get the external memory address to write or read
+    uint32_t get_external_address() const;
+
+    // Is this message for write
+    bool     is_write() const;
+
+  private:
+    uint32_t m_external_address; // External memory address
+    bool     m_write;            // Indicates if request is for write
+};
+
+/**
+ * @brief
+ * Initialize the request message
+ *
+ * @param time time
+ * @param buffer_id id of the data buffer
+ * @param external_address external memory address
+ * @param is_write indicates if request is for write
+ */
+inline void OCMRequestMsg::initialize(time_t      time,
+                                      buffer_id_t buffer_id,
+                                      uint32_t    external_address,
+                                      bool        is_write)
+{
+    RequestMsg::initialize(time, buffer_id);
+    m_external_address = external_address;
+    m_write            = is_write;
+}
+
+/**
+ * @brief Get the external memory address to write or read
+ *
+ * @return uint32_t external memory address
+ */
+inline uint32_t OCMRequestMsg::get_external_address() const
+{
+    return m_external_address;
+}
+
+/**
+ * @brief Is this message for write
+ *
+ * @return true if message is for write
+ * @return false otherwise
+ */
+inline bool OCMRequestMsg::is_write() const
+{
+    return m_write;
+}
+
+/**
+ * @brief Request message for communication between Audio Task and Detect Task
+ */
+class DetectRequestMsg :
+    public RequestMsg
+{
+  public:
+    // Default constructor
+    DetectRequestMsg() = default;
+
+    // Initialize the request message
+    void initialize(time_t      time,
+                    bool        is_detect,
+                    buffer_id_t buffer_id = INVALID_BUFFER_ID);
+
+    // Is this message for getting detection result?
+    bool is_detect_msg() const;
+
+  private:
+    bool m_is_detect; // Indicates if request is for write
+};
+
+/**
+ * @brief
+ * Initialize the request message
+ *
+ * @param time time
+ * @param is_detect is the message to retrieve detect result. If so, buffer id
+ * should not be provided.
+ * @param buffer_id id of the data buffer
+ */
+inline void
+DetectRequestMsg::initialize(time_t time, bool is_detect, buffer_id_t buffer_id)
+{
+    if (is_detect)
+    {
+        SYSTEM_ASSERT_EQUAL(buffer_id, INVALID_BUFFER_ID);
+    }
+    else
+    {
+        SYSTEM_ASSERT_NOT_EQUAL(buffer_id, INVALID_BUFFER_ID);
+    }
+
+    RequestMsg::initialize(time, buffer_id);
+    m_is_detect = is_detect;
+}
+
+/**
+ * @brief Is this message for getting detection result?
+ *
+ * @return true if message is for getting the detection result
+ * @return false otherwise
+ */
+inline bool DetectRequestMsg::is_detect_msg() const
+{
+    return m_is_detect;
+}
+
 // Expand these to be derived classes if specific implementations are needed
-using DetectRequestMsg  = RequestMsg;
 using StorageRequestMsg = RequestMsg;
 
 /**
@@ -181,10 +334,12 @@ struct queues_info_t
     DetectFifoQueue   detect_request_queue;  // From audio to detect task
     StorageFifoQueue  storage_request_queue; // From audio to storage task
     CommFifoQueue     comm_request_queue;    // From audio to comm task
+    OCMFifoQueue      ocm_request_queue;     // From audio to ocm task
 
     DetectFifoQueue   detect_response_queue;  // From detect to audio task
     StorageFifoQueue  storage_response_queue; // From storage to audio task
     CommFifoQueue     comm_response_queue;    // From comm to audio task
+    OCMFifoQueue      ocm_response_queue;     // From ocm to audio task
 
     // Array of Detect messages
     DetectRequestMsg  detect_msgs[NUM_DETECT_REQUEST_MSGS];
@@ -192,6 +347,8 @@ struct queues_info_t
     StorageRequestMsg storage_msgs[NUM_STORAGE_REQUEST_MSGS];
     // Array of Comm messages
     CommRequestMsg    comm_msgs[NUM_COMM_REQUEST_MSGS];
+    // Array of OCM messages
+    OCMRequestMsg     ocm_msgs[NUM_OCM_REQUEST_MSGS];
 };
 
 #endif // _MESSAGES_HPP

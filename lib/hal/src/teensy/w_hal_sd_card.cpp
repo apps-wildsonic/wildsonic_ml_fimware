@@ -455,7 +455,7 @@ wHalErrorCode w_hal_sd_card_close_file(wFileHandle file_handle)
  *
  * @return wHalErrorCode : return enum type error code value
  */
-wHalErrorCode w_hal_write_handler()
+wHalErrorCode w_hal_sd_card_handler()
 {
     return wHalErrorCode::NO_ERROR;
 }

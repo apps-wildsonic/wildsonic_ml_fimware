@@ -59,6 +59,7 @@ wHalErrorCode w_hal_i2s_get_filled_rx_buffer(void *&p_buffer, uint32_t &size)
 {
     // TODO: Replace with real SIM implementation
     static uint16_t count = 0;
+    static uint16_t calls = 0;
 
     if (i2s_buffer_state.p_buffer == nullptr)
     {
@@ -69,9 +70,14 @@ wHalErrorCode w_hal_i2s_get_filled_rx_buffer(void *&p_buffer, uint32_t &size)
         p_buffer = i2s_buffer_state.p_buffer;
         size     = i2s_buffer_state.size;
 
-        for (uint32_t index = 0;
-             index < (i2s_buffer_state.size / sizeof(uint16_t));
-             index++)
+        if (++calls != (size / sizeof(uint16_t)))
+        {
+            return wHalErrorCode::I2S_NO_BUFFER_AVAILABLE;
+        }
+
+        calls = 0;
+
+        for (uint32_t index = 0; index < (size / sizeof(uint16_t)); index++)
         {
             static_cast<uint16_t *>(p_buffer)[index] = count++;
         }

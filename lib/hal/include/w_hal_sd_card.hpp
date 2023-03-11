@@ -93,8 +93,8 @@ wHalErrorCode
  *
  * @param p_name : Pointer to file or directory name
  * @param name_length : Length of the name string
- * @return wHalErrorCode : NO_ERROR if file or folder exists,
- * SD_CARD_FILE_OR_FOLDER_DOES_NOT_EXIST otherwise
+ * @return wHalErrorCode : NO_ERROR if file or folder exists,BUSY if cannot
+ * service request, SD_CARD_FILE_OR_FOLDER_DOES_NOT_EXIST otherwise
  */
 wHalErrorCode w_hal_sd_card_check_exists(const char *p_name,
                                          uint32_t    name_length);
@@ -172,7 +172,7 @@ wHalErrorCode w_hal_sd_card_close_file(wFileHandle file_handle);
  *
  * @return wHalErrorCode : return enum type error code value
  */
-wHalErrorCode w_hal_write_handler();
+wHalErrorCode w_hal_sd_card_handler();
 
 /**
  * @brief : Write the data of the buffer into the file

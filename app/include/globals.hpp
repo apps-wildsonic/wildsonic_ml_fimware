@@ -11,6 +11,9 @@
 #if __CORE__ == DETECT_CORE
 #include "DetectTask.hpp"
 #endif
+#if __CORE__ == OFF_CHIP_MEMORY_CORE
+#include "OffChipMemoryTask.hpp"
+#endif
 #if __CORE__ == STORAGE_CORE
 #include "StorageTask.hpp"
 #endif
@@ -32,6 +35,9 @@ struct globals_t
 #endif
 #if __CORE__ == DETECT_CORE
     DetectTask detect_task; // Detection Task
+#endif
+#if __CORE__ == OFF_CHIP_MEMORY_CORE
+    OffChipMemoryTask ocm_task; // Off-Chip Memory Task
 #endif
 #if __CORE__ == STORAGE_CORE
     StorageTask storage_task; // Task for saving to file

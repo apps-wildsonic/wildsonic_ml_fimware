@@ -54,11 +54,14 @@ https
 icf
 iir
 imei
+incrementing
 ip
 ipr
 mcc
 mcu
 memcpy
+miso
+mosi
 mnc
 msb
 msg
@@ -66,6 +69,7 @@ mxc
 namespace
 nullptr
 num
+ocm
 param
 pcm
 pdp
@@ -73,6 +77,7 @@ personalization
 pmic
 pos
 ptr
+qspi
 pwr
 req
 riff
@@ -87,10 +92,12 @@ SdCardFactory
 SDIO
 sdk
 selectiveness
+spi
 smbus
 sram
 struct
 subchunk
+subfolder
 submodules
 Teensy
 TBD

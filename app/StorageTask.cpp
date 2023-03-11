@@ -262,8 +262,8 @@ void StorageTask::setup_current_time()
 {
     static tm      last_tm;
 
-    folder_level_t folder_level =
-        static_cast<folder_level_t>(folder_level_t::NUM_LEVELS - 1);
+    folder_level_t folder_level = static_cast<folder_level_t>(
+        static_cast<int>(folder_level_t::NUM_LEVELS) - 1);
 
     memset(&last_tm, 0, sizeof(last_tm));
 
@@ -273,7 +273,8 @@ void StorageTask::setup_current_time()
 
     // Navigate to latest folder
     int index;
-    for (index = 0; index < folder_level_t::NUM_LEVELS; index++)
+    for (index = 0; index < static_cast<int>(folder_level_t::NUM_LEVELS);
+         index++)
     {
         sd_is_file_valid_func is_folder_valid_func;
 
@@ -405,16 +406,19 @@ void StorageTask::setup_current_time()
             w_hal_sd_card_goto_folder(m_folder_name, FOLDER_NAME_MAX_LENGTH);
         SYSTEM_ASSERT_EQUAL(error_code, wHalErrorCode::NO_ERROR);
 
-        folder_level = static_cast<folder_level_t>(folder_level - 1);
+        folder_level =
+            static_cast<folder_level_t>(static_cast<int>(folder_level) - 1);
     }
 
-    if (index < folder_level_t::NUM_LEVELS)
+    if (index < static_cast<int>(folder_level_t::NUM_LEVELS))
     {
-        if (index >= folder_level_t::NUM_LEVELS - folder_level_t::YEAR)
+        if (index >= static_cast<int>(folder_level_t::NUM_LEVELS) -
+                         static_cast<int>(folder_level_t::YEAR))
         {
             last_tm.tm_year -= static_cast<int>(TIME_BASE_YEAR);
         }
-        if (index >= folder_level_t::NUM_LEVELS - folder_level_t::MONTH)
+        if (index >= static_cast<int>(folder_level_t::NUM_LEVELS) -
+                         static_cast<int>(folder_level_t::MONTH))
         {
             last_tm.tm_mon -= static_cast<int>(TIME_BASE_MONTH);
         }
@@ -429,9 +433,10 @@ void StorageTask::setup_current_time()
         error_code =
             w_hal_sd_card_goto_folder(ROOT_DIR, FOLDER_NAME_MAX_LENGTH);
         SYSTEM_ASSERT_EQUAL(error_code, wHalErrorCode::NO_ERROR);
-        folder_level =
-            static_cast<folder_level_t>(folder_level_t::NUM_LEVELS - 1);
-        for (index = 0; index < folder_level_t::NUM_LEVELS; index++)
+        folder_level = static_cast<folder_level_t>(
+            static_cast<int>(folder_level_t::NUM_LEVELS) - 1);
+        for (index = 0; index < static_cast<int>(folder_level_t::NUM_LEVELS);
+             index++)
         {
             const char *p_folder_name_format;
             int         value;
@@ -511,7 +516,8 @@ void StorageTask::setup_current_time()
                                                    FOLDER_NAME_MAX_LENGTH);
             SYSTEM_ASSERT_EQUAL(error_code, wHalErrorCode::NO_ERROR);
 
-            folder_level = static_cast<folder_level_t>(folder_level - 1);
+            folder_level =
+                static_cast<folder_level_t>(static_cast<int>(folder_level) - 1);
         }
 
         gmtime_r(&m_current_time, &last_tm);
@@ -636,16 +642,19 @@ void StorageTask::initialize(queues_info_t &queues_info)
     wav_file_set_data_size(m_wav_header, TOTAL_WAV_FILE_SAMPLE_DATA_SIZE);
 
     // File and folder name initialized to empty string
-    m_folder_name[0]     = '\0';
-    m_file_name[0]       = '\0';
+    m_folder_name[0]       = '\0';
+    m_file_name[0]         = '\0';
 
     // Default current time and hour values
-    m_current_time       = static_cast<time_t>(-1);
-    m_current_minute     = static_cast<uint8_t>(-1);
-    m_current_hour       = static_cast<uint8_t>(-1);
-    m_current_dayInMonth = static_cast<uint8_t>(-1);
-    m_current_month      = static_cast<uint8_t>(-1);
-    m_current_year       = static_cast<uint16_t>(-1);
+    m_current_time         = static_cast<time_t>(-1);
+    m_current_minute       = static_cast<uint8_t>(-1);
+    m_current_hour         = static_cast<uint8_t>(-1);
+    m_current_dayInMonth   = static_cast<uint8_t>(-1);
+    m_current_month        = static_cast<uint8_t>(-1);
+    m_current_year         = static_cast<uint16_t>(-1);
+
+    m_current_folder_level = folder_level_t::FIRST;
+    m_folder_check_state   = folder_check_state_t::FIRST;
 
     // setup trace file first since current working directory is root now
     setup_trace_log_file();
@@ -656,153 +665,209 @@ void StorageTask::initialize(queues_info_t &queues_info)
 /**
  * @brief Check if new folder is needed and create one.
  *
- * @param time_struct current time structure
- * @param folder_level folder level
+ * @return true if done
+ * @return false otherwise
  */
-void StorageTask::check_new_folder(tm &time_struct, folder_level_t folder_level)
+bool StorageTask::check_new_folder()
 {
     bool          folder_change;
     const char *  p_folder_name_format;
     wHalErrorCode error;
     int           value;
+    bool          done = false;
 
-    switch (folder_level)
+    switch (m_current_folder_level)
     {
         case folder_level_t::MINUTE:
         {
-            folder_change        = (time_struct.tm_min != m_current_minute);
             p_folder_name_format = MINUTE_FOLDER_FORMAT_STRING;
-            value                = time_struct.tm_min;
+            value                = m_time_struct.tm_min;
             break;
         }
         case folder_level_t::HOUR:
         {
-            folder_change        = (time_struct.tm_hour != m_current_hour);
             p_folder_name_format = HOUR_FOLDER_FORMAT_STRING;
-            value                = time_struct.tm_hour;
+            value                = m_time_struct.tm_hour;
             break;
         }
         case folder_level_t::DAY_IN_MONTH:
         {
-            folder_change = (time_struct.tm_mday != m_current_dayInMonth);
             p_folder_name_format = DAY_IN_MONTH_FOLDER_FORMAT_STRING;
-            value                = time_struct.tm_mday;
+            value                = m_time_struct.tm_mday;
             break;
         }
         case folder_level_t::MONTH:
         {
-            folder_change        = (time_struct.tm_mon != m_current_month);
             p_folder_name_format = MONTH_FOLDER_FORMAT_STRING;
-            value = time_struct.tm_mon + static_cast<int>(TIME_BASE_MONTH);
+            value = m_time_struct.tm_mon + static_cast<int>(TIME_BASE_MONTH);
             break;
         }
         case folder_level_t::YEAR:
         {
-            folder_change        = (time_struct.tm_year != m_current_year);
             p_folder_name_format = YEAR_FOLDER_FORMAT_STRING;
-            value = time_struct.tm_year + static_cast<int>(TIME_BASE_YEAR);
+            value = m_time_struct.tm_year + static_cast<int>(TIME_BASE_YEAR);
             break;
         }
         default:
         {
             p_folder_name_format = "";
-            folder_change        = false;
             value                = 0;
             break;
         }
     }
 
-    if (folder_change)
+    folder_change = false;
+    switch (m_current_folder_level)
     {
-        // Go up one folder level
-        error = w_hal_sd_card_goto_folder("..", FOLDER_NAME_MAX_LENGTH);
-        SYSTEM_ASSERT_EQUAL(error, wHalErrorCode::NO_ERROR);
-
-        // Check if going up another folder level is needed
-        folder_level_t next_folder_level =
-            static_cast<folder_level_t>(folder_level + 1);
-        if (next_folder_level != folder_level_t::NUM_LEVELS)
+        case folder_level_t::MINUTE:
         {
-            check_new_folder(time_struct, next_folder_level);
+            folder_change =
+                folder_change || (m_time_struct.tm_min != m_current_minute);
         }
+        // FALL-THROUGH
+        case folder_level_t::HOUR:
+        {
+            folder_change =
+                folder_change || (m_time_struct.tm_hour != m_current_hour);
+        }
+        // FALL-THROUGH
+        case folder_level_t::DAY_IN_MONTH:
+        {
+            folder_change = folder_change ||
+                            (m_time_struct.tm_mday != m_current_dayInMonth);
+        }
+        // FALL-THROUGH
+        case folder_level_t::MONTH:
+        {
+            folder_change =
+                folder_change || (m_time_struct.tm_mon != m_current_month);
+        }
+        // FALL-THROUGH
+        case folder_level_t::YEAR:
+        {
+            folder_change =
+                folder_change || (m_time_struct.tm_year != m_current_year);
+            break;
+        }
+        default:
+        {
+            folder_change = false;
+            break;
+        }
+    }
 
-        // Create new folder and switch to that
+    switch (m_folder_check_state)
+    {
+        case folder_check_state_t::CHECK_GO_UP_ONE_FOLDER:
+        {
+            if (!folder_change)
+            {
+                if (m_current_folder_level == folder_level_t::MINUTE)
+                {
+                    done = true;
+                }
+                else
+                {
+                    // Go to creating the next subfolder
+                    m_current_folder_level = static_cast<folder_level_t>(
+                        static_cast<int>(m_current_folder_level) - 1);
+                    m_folder_check_state = folder_check_state_t::CREATE_FOLDER;
+                }
+                break;
+            }
+        }
+        // FALL-THROUGH
+        case folder_check_state_t::GO_UP_ONE_FOLDER:
+        {
+            // Go up one folder level
+            error = w_hal_sd_card_goto_folder("..", FOLDER_NAME_MAX_LENGTH);
+            if (error != wHalErrorCode::BUSY)
+            {
+                SYSTEM_ASSERT_EQUAL(error, wHalErrorCode::NO_ERROR);
+
+                // Check if going up another folder level is needed
+                folder_level_t next_folder_level = static_cast<folder_level_t>(
+                    static_cast<int>(m_current_folder_level) + 1);
+                if (next_folder_level == folder_level_t::NUM_LEVELS)
+                {
+                    m_folder_check_state = folder_check_state_t::CREATE_FOLDER;
+                }
+                else
+                {
+                    m_current_folder_level = next_folder_level;
+                    m_folder_check_state =
+                        folder_check_state_t::CHECK_GO_UP_ONE_FOLDER;
+                }
+            }
+
+            break;
+        }
+        case folder_check_state_t::CREATE_FOLDER:
+        {
+            // Create new folder
 #pragma GCC diagnostic push
 #pragma GCC diagnostic ignored "-Wformat-nonliteral"
-        int retval = snprintf(m_folder_name,
-                              FOLDER_NAME_MAX_LENGTH,
-                              p_folder_name_format,
-                              value);
+            int retval = snprintf(m_folder_name,
+                                  FOLDER_NAME_MAX_LENGTH,
+                                  p_folder_name_format,
+                                  value);
 #pragma GCC diagnostic pop
-        SYSTEM_ASSERT_GT(retval, 0);
-        SYSTEM_ASSERT_LT(static_cast<uint32_t>(retval), FOLDER_NAME_MAX_LENGTH);
+            SYSTEM_ASSERT_GT(retval, 0);
+            SYSTEM_ASSERT_LT(static_cast<uint32_t>(retval),
+                             FOLDER_NAME_MAX_LENGTH);
 
-        error =
-            w_hal_sd_card_create_folder(m_folder_name, FOLDER_NAME_MAX_LENGTH);
-        SYSTEM_ASSERT_EQUAL(error, wHalErrorCode::NO_ERROR);
+            error = w_hal_sd_card_create_folder(m_folder_name,
+                                                FOLDER_NAME_MAX_LENGTH);
+            if (error != wHalErrorCode::BUSY)
+            {
+                wHalErrorCode error_set[] = {
+                    wHalErrorCode::NO_ERROR,
+                    wHalErrorCode::SD_CARD_FOLDER_EXIST};
+                SYSTEM_ASSERT_IN_SET(error,
+                                     error_set,
+                                     sizeof(error_set) / sizeof(error_set[0]));
 
-        error =
-            w_hal_sd_card_goto_folder(m_folder_name, FOLDER_NAME_MAX_LENGTH);
-        SYSTEM_ASSERT_EQUAL(error, wHalErrorCode::NO_ERROR);
+                m_folder_check_state = folder_check_state_t::GO_TO_NEW_FOLDER;
+            }
+
+            break;
+        }
+        case folder_check_state_t::GO_TO_NEW_FOLDER:
+        {
+            error = w_hal_sd_card_goto_folder(m_folder_name,
+                                              FOLDER_NAME_MAX_LENGTH);
+            if (error != wHalErrorCode::BUSY)
+            {
+                SYSTEM_ASSERT_EQUAL(error, wHalErrorCode::NO_ERROR);
+
+                // If in the minute folder, then done
+                // Otherwise, go back to creating the next subfolder
+                if (m_current_folder_level == folder_level_t::FIRST)
+                {
+                    // Reset the state after done
+                    m_folder_check_state = folder_check_state_t::FIRST;
+                    done                 = true;
+                }
+                else
+                {
+                    // Since folder was just created, there is no subfolder, so
+                    // jump straight to creation.
+                    m_current_folder_level = static_cast<folder_level_t>(
+                        static_cast<int>(m_current_folder_level) - 1);
+                    m_folder_check_state = folder_check_state_t::CREATE_FOLDER;
+                }
+            }
+
+            break;
+        }
+        default:
+        {
+            SYSTEM_ASSERT_TRUE(false);
+            break;
+        }
     }
-}
 
-/**
- * @brief
- * Check if wav file is opened and being tracked.
- * If not, then create one and setup tracker.
- */
-void StorageTask::check_file_tracker()
-{
-    if (m_file_tracker.file_handle == nullptr)
-    {
-        tm            time_struct;
-        wHalErrorCode error;
-
-        gmtime_r(&m_current_time, &time_struct);
-
-        check_new_folder(time_struct, folder_level_t::FIRST);
-
-        // Set up file name and create file
-        int retval = snprintf(
-            m_file_name,
-            FILE_NAME_MAX_LENGTH,
-            FILE_FORMAT_STRING,
-            DEVICE_NAME,
-            TIME_BASE_YEAR + static_cast<uint32_t>(time_struct.tm_year),
-            TIME_BASE_MONTH + static_cast<uint32_t>(time_struct.tm_mon),
-            time_struct.tm_mday,
-            time_struct.tm_hour,
-            time_struct.tm_min,
-            time_struct.tm_sec);
-
-        SYSTEM_ASSERT_GT(retval, 0);
-        SYSTEM_ASSERT_LT(static_cast<uint32_t>(retval), FILE_NAME_MAX_LENGTH);
-
-        error = w_hal_sd_card_create_file(m_file_name,
-                                          FILE_NAME_MAX_LENGTH,
-                                          m_file_tracker.file_handle);
-
-        SYSTEM_ASSERT_EQUAL(error, wHalErrorCode::NO_ERROR);
-        SYSTEM_ASSERT_NOT_EQUAL(m_file_tracker.file_handle,
-                                static_cast<wFileHandle>(nullptr));
-
-        // Write WAV file header
-        error = w_hal_sd_card_write_to_file(&m_wav_header,
-                                            sizeof(m_wav_header),
-                                            m_file_tracker.file_handle);
-        SYSTEM_ASSERT_EQUAL(error, wHalErrorCode::NO_ERROR);
-
-        m_file_tracker.bytes_written_in_write_chunk = sizeof(m_wav_header);
-        m_file_tracker.bytes_written_in_file        = sizeof(m_wav_header);
-
-        m_current_time += SECONDS_PER_AUDIO_FILE;
-        m_current_minute     = time_struct.tm_min;
-        m_current_hour       = time_struct.tm_hour;
-        m_current_dayInMonth = time_struct.tm_mday;
-        m_current_month      = time_struct.tm_mon;
-        m_current_year       = time_struct.tm_year;
-    }
+    return done;
 }
 
 /**
@@ -872,6 +937,12 @@ bool StorageTask::handle_save_trace_log()
                 w_hal_sd_card_write_to_file(m_p_current_trace_buffer,
                                             m_trace_buffer_size,
                                             m_trace_file_tracker.file_handle);
+
+            if (error == wHalErrorCode::BUSY)
+            {
+                break;
+            }
+
             SYSTEM_ASSERT_EQUAL(error, wHalErrorCode::NO_ERROR);
 
             m_trace_state = TraceState::WAIT_FOR_WRITE_FILE;
@@ -880,7 +951,7 @@ bool StorageTask::handle_save_trace_log()
         case TraceState::WAIT_FOR_WRITE_FILE:
         {
             // Check if busy
-            error = w_hal_write_handler();
+            error = w_hal_sd_card_handler();
             if (error == wHalErrorCode::BUSY)
             {
                 break;
@@ -911,6 +982,12 @@ bool StorageTask::handle_save_trace_log()
 
             // Sync file to filesystem
             error = w_hal_sd_card_sync_file(m_trace_file_tracker.file_handle);
+
+            if (error == wHalErrorCode::BUSY)
+            {
+                break;
+            }
+
             SYSTEM_ASSERT_EQUAL(error, wHalErrorCode::NO_ERROR);
 
             m_trace_state = TraceState::WAIT_FOR_SYNC_FILE;
@@ -919,7 +996,7 @@ bool StorageTask::handle_save_trace_log()
         case TraceState::WAIT_FOR_SYNC_FILE:
         {
             // Check if busy
-            error = w_hal_write_handler();
+            error = w_hal_sd_card_handler();
             if (error != wHalErrorCode::BUSY)
             {
                 m_trace_state = TraceState::CHECK_NEW_TRACE_DATA;
@@ -954,7 +1031,7 @@ TaskErrorCode StorageTask::run()
         return task_error;
     }
 
-    error = w_hal_write_handler();
+    error = w_hal_sd_card_handler();
     if (error == wHalErrorCode::BUSY)
     {
         return task_error;
@@ -980,19 +1057,123 @@ TaskErrorCode StorageTask::run()
             }
 
             m_request_tracker.current_offset_in_buffer = 0;
-            m_request_tracker.state                    = State::CREATE_FILE;
+            if (m_file_tracker.file_handle == nullptr)
+            {
+                m_request_tracker.state = State::SETUP_TIMESTAMP;
+            }
+            else
+            {
+                m_request_tracker.state = State::WRITE_FILE;
+                break;
+            }
+        }
+        // FALL-THROUGH
+        case State::SETUP_TIMESTAMP:
+        {
+            SYSTEM_ASSERT_NOT_EQUAL(m_request_tracker.current_request_id,
+                                    INVALID_STORAGE_MSG_ID);
+            StorageRequestMsg *p_storage_request =
+                &m_p_storage_msgs[m_request_tracker.current_request_id];
+
+            m_current_time = p_storage_request->get_time();
+            gmtime_r(&m_current_time, &m_time_struct);
+
+            // Set up file name and create file
+            int retval = snprintf(
+                m_file_name,
+                FILE_NAME_MAX_LENGTH,
+                FILE_FORMAT_STRING,
+                DEVICE_NAME,
+                TIME_BASE_YEAR + static_cast<uint32_t>(m_time_struct.tm_year),
+                TIME_BASE_MONTH + static_cast<uint32_t>(m_time_struct.tm_mon),
+                m_time_struct.tm_mday,
+                m_time_struct.tm_hour,
+                m_time_struct.tm_min,
+                m_time_struct.tm_sec);
+
+            SYSTEM_ASSERT_GT(retval, 0);
+            SYSTEM_ASSERT_LT(static_cast<uint32_t>(retval),
+                             FILE_NAME_MAX_LENGTH);
+
+            // Setup start states for checking and possibly doing folder
+            // creation
+            m_current_folder_level  = folder_level_t::FIRST;
+            m_folder_check_state    = folder_check_state_t::FIRST;
+
+            m_request_tracker.state = State::CHECK_FOLDER_CREATION;
+        }
+        // FALL-THROUGH
+        case State::CHECK_FOLDER_CREATION:
+        {
+            if (!check_new_folder())
+            {
+                break;
+            }
+
+            // Move time ahead
+            m_current_time += SECONDS_PER_AUDIO_FILE;
+            m_current_minute        = m_time_struct.tm_min;
+            m_current_hour          = m_time_struct.tm_hour;
+            m_current_dayInMonth    = m_time_struct.tm_mday;
+            m_current_month         = m_time_struct.tm_mon;
+            m_current_year          = m_time_struct.tm_year;
+
+            m_request_tracker.state = State::CREATE_FILE;
         }
         // FALL-THROUGH
         case State::CREATE_FILE:
         {
-            check_file_tracker();
+            error = w_hal_sd_card_create_file(m_file_name,
+                                              FILE_NAME_MAX_LENGTH,
+                                              m_file_tracker.file_handle);
+
+            if (error == wHalErrorCode::BUSY)
+            {
+                break;
+            }
+
+            SYSTEM_ASSERT_EQUAL(error, wHalErrorCode::NO_ERROR);
+            SYSTEM_ASSERT_NOT_EQUAL(m_file_tracker.file_handle,
+                                    static_cast<wFileHandle>(nullptr));
 
             m_request_tracker.state = State::WAIT_FOR_CREATE_FILE;
         }
         // FALL-THROUGH
         case State::WAIT_FOR_CREATE_FILE:
         {
-            error = w_hal_write_handler();
+            error = w_hal_sd_card_handler();
+
+            if (error == wHalErrorCode::BUSY)
+            {
+                break;
+            }
+
+            m_request_tracker.state = State::WRITE_HEADER;
+        }
+        // FALL-THROUGH
+        case State::WRITE_HEADER:
+        {
+            // Write WAV file header
+            error = w_hal_sd_card_write_to_file(&m_wav_header,
+                                                sizeof(m_wav_header),
+                                                m_file_tracker.file_handle);
+
+            if (error == wHalErrorCode::BUSY)
+            {
+                break;
+            }
+
+            SYSTEM_ASSERT_EQUAL(error, wHalErrorCode::NO_ERROR);
+
+            m_file_tracker.bytes_written_in_write_chunk = sizeof(m_wav_header);
+            m_file_tracker.bytes_written_in_file        = sizeof(m_wav_header);
+
+            m_request_tracker.state = State::WAIT_FOR_WRITE_HEADER;
+        }
+        // FALL-THROUGH
+        case State::WAIT_FOR_WRITE_HEADER:
+        {
+            error = w_hal_sd_card_handler();
 
             if (error == wHalErrorCode::BUSY)
             {
@@ -1004,6 +1185,8 @@ TaskErrorCode StorageTask::run()
         // FALL-THROUGH
         case State::WRITE_FILE:
         {
+            SYSTEM_ASSERT_NOT_EQUAL(m_request_tracker.current_request_id,
+                                    INVALID_STORAGE_MSG_ID);
             StorageRequestMsg *p_storage_request =
                 &m_p_storage_msgs[m_request_tracker.current_request_id];
 
@@ -1077,6 +1260,12 @@ TaskErrorCode StorageTask::run()
                 error = w_hal_sd_card_write_to_file(p_buffer,
                                                     bytes_to_write,
                                                     m_file_tracker.file_handle);
+
+                if (error == wHalErrorCode::BUSY)
+                {
+                    break;
+                }
+
                 SYSTEM_ASSERT_EQUAL(error, wHalErrorCode::NO_ERROR);
 
                 // Update ALL pointers for file, buffer, and write chunk
@@ -1117,7 +1306,7 @@ TaskErrorCode StorageTask::run()
         }
         case State::WAIT_FOR_WRITE_FILE:
         {
-            error = w_hal_write_handler();
+            error = w_hal_sd_card_handler();
 
             if (error == wHalErrorCode::BUSY)
             {
@@ -1150,7 +1339,7 @@ TaskErrorCode StorageTask::run()
                 }
                 else
                 {
-                    m_request_tracker.state = State::CREATE_FILE;
+                    m_request_tracker.state = State::WRITE_FILE;
                 }
 
                 break;
@@ -1160,6 +1349,12 @@ TaskErrorCode StorageTask::run()
         case State::CLOSE_FILE:
         {
             error = w_hal_sd_card_close_file(m_file_tracker.file_handle);
+
+            if (error == wHalErrorCode::BUSY)
+            {
+                break;
+            }
+
             SYSTEM_ASSERT_EQUAL(error, wHalErrorCode::NO_ERROR);
 
             m_file_tracker.file_handle = nullptr;
@@ -1169,7 +1364,7 @@ TaskErrorCode StorageTask::run()
         // FALL-THROUGH
         case State::WAIT_FOR_CLOSE_FILE:
         {
-            error = w_hal_write_handler();
+            error = w_hal_sd_card_handler();
 
             if (error == wHalErrorCode::BUSY)
             {
@@ -1182,7 +1377,7 @@ TaskErrorCode StorageTask::run()
             }
             else
             {
-                m_request_tracker.state = State::CREATE_FILE;
+                m_request_tracker.state = State::SETUP_TIMESTAMP;
             }
 
             break;
