@@ -64,6 +64,25 @@ wHalErrorCode      w_hal_uart_set_voltage(uint32_t            channel,
                                           whal_voltage_select voltage_select);
 
 /**
+ * @brief Check CTS pin value from channel
+ *
+ * @param channel UART channel, must be less than max channels
+ * @param value [out] : observed CTS value
+ * @return wHalErrorCode NOT_IMPLEMENTED if channel not supported, NO_ERROR
+ * otherwise
+ */
+wHalErrorCode      w_hal_uart_check_cts(uint8_t channel, int &value);
+
+/**
+ * @brief Assert RTS pin value for channel
+ *
+ * @param channel UART channel, must be less than max channels
+ * @return wHalErrorCode NOT_IMPLEMENTED if channel not supported, NO_ERROR
+ * otherwise
+ */
+wHalErrorCode      w_hal_uart_assert_rts(uint8_t channel);
+
+/**
  * @brief Flushes a UART interface
  *
  * @param channel UART channel, must be less than max channels

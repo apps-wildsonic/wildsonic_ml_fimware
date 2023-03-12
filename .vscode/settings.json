@@ -1,4 +1,4 @@
 {
-    "clang-format.executable": "/usr/bin/clang-format-12",
+    "clang-format.executable": "clang-format",
     "editor.formatOnSave": true
 }

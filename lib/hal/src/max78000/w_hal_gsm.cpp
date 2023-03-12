@@ -95,6 +95,34 @@ const uint32_t UDWNFILE_MAX_TRANSFER =
                             // do housekeeping
                             // between transfers
 
+// Baud rate values to try and see if modem responds. Prioritize
+// the baud rates that this firmware configures first.
+static const int init_bauds_rates_to_try[] = {INITIAL_BAUD_RATE,
+                                              BAUD_RATE,
+                                              SARA_MAX_BAUD_RATE,
+                                              INITIAL_BAUD_RATE,
+                                              BAUD_RATE,
+                                              SARA_MAX_BAUD_RATE,
+                                              1200,
+                                              2400,
+                                              4800,
+                                              9600,
+                                              19200,
+                                              38400,
+                                              57600,
+                                              115200,
+                                              230400,
+                                              460800,
+                                              921600,
+                                              3000000,
+                                              3250000,
+                                              6000000,
+                                              6500000};
+
+// Number of baud rates to try and see if modem responds
+static const int NUM_INIT_BAUD_RATES_TO_TRY =
+    sizeof(init_bauds_rates_to_try) / sizeof(init_bauds_rates_to_try[0]);
+
 /**
  * @brief activation error code enum
  * Not all error codes are enumerated here.
@@ -493,6 +521,16 @@ static wHalErrorCode generic_send_command(char *   p_command_buffer,
                                           uint32_t buffer_size,
                                           const ublox_command_info_st *p_info);
 
+static wHalErrorCode
+disable_message_waiting_urc(char *                       p_command_buffer,
+                            uint32_t                     buffer_size,
+                            const ublox_command_info_st *p_info);
+
+static wHalErrorCode
+                     send_uart_parity_setup(char *                       p_command_buffer,
+                                            uint32_t                     buffer_size,
+                                            const ublox_command_info_st *p_info);
+
 static wHalErrorCode send_uart_baud_setup(char *   p_command_buffer,
                                           uint32_t buffer_size,
                                           const ublox_command_info_st *p_info);
@@ -592,6 +630,11 @@ static wHalErrorCode handle_cgatt_read_response(char *   p_command_buffer,
                                                 char *   p_response_buffer,
                                                 uint32_t response_length);
 
+static wHalErrorCode handle_cgact_response(char *   p_command_buffer,
+                                           uint32_t command_length,
+                                           char *   p_response_buffer,
+                                           uint32_t response_length);
+
 static wHalErrorCode handle_signal_quality_response(char *   p_command_buffer,
                                                     uint32_t command_length,
                                                     char *   p_response_buffer,
@@ -658,22 +701,6 @@ const ublox_command_info_st init_sequence[] = {
      "0",
      &generic_send_command,
      &handle_generic_response},
-    // Disable message waiting indicator URC
-    {"+UMWI",
-     sizeof("+UMWI") - 1,
-     at_command_type_t::SET,
-     {S3_CHARACTER, S4_CHARACTER},
-     "0",
-     &generic_send_command,
-     &handle_generic_response},
-    // Enable even parity
-    {"+ICF",
-     sizeof("+ICF") - 1,
-     at_command_type_t::SET,
-     {S4_CHARACTER, IGNORE_CHARACTER},
-     "2,1",
-     &generic_send_command,
-     &handle_uart_frame_setup_response},
     // Get ublox model name
     {"+CGMM",
      sizeof("+CGMM") - 1,
@@ -682,6 +709,30 @@ const ublox_command_info_st init_sequence[] = {
      "",
      &generic_send_command,
      &handle_cgmm_response},
+    // Get manufacturer name
+    {"+CGMI",
+     sizeof("+CGMI") - 1,
+     at_command_type_t::ACTION,
+     {S3_CHARACTER, S4_CHARACTER},
+     "",
+     &generic_send_command,
+     &handle_cgmi_response},
+    // Disable message waiting indicator URC
+    {"+UMWI",
+     sizeof("+UMWI") - 1,
+     at_command_type_t::SET,
+     {S3_CHARACTER, S4_CHARACTER},
+     "0",
+     &disable_message_waiting_urc,
+     &handle_generic_response},
+    // Enable even parity
+    {"+ICF",
+     sizeof("+ICF") - 1,
+     at_command_type_t::SET,
+     {S4_CHARACTER, IGNORE_CHARACTER},
+     "2,1",
+     &send_uart_parity_setup,
+     &handle_uart_frame_setup_response},
     // Set target baud rate
     {"+IPR",
      sizeof("+IPR") - 1,
@@ -698,14 +749,6 @@ const ublox_command_info_st init_sequence[] = {
      "1",
      &generic_send_command,
      &handle_cmee_response},
-    // Get manufacturer name
-    {"+CGMI",
-     sizeof("+CGMI") - 1,
-     at_command_type_t::ACTION,
-     {S3_CHARACTER, S4_CHARACTER},
-     "",
-     &generic_send_command,
-     &handle_cgmi_response},
     // Get firmware version
     {"+CGMR",
      sizeof("+CGMR") - 1,
@@ -863,15 +906,15 @@ const ublox_command_info_st manual_registration_sequence[] = {
 
 /**
  * @brief Sequence for initialization time apn setup sequence of the ublox
- * module
+ * module for external pdp context
  */
-const ublox_command_info_st apn_sequence[] = {
-    // Deactivate Internal PDP Context
-    {"+UPSDA",
-     sizeof("+UPSDA") - 1,
+const ublox_command_info_st external_pdp_apn_sequence[] = {
+    // Deactivate External PDP Context
+    {"+CGACT",
+     sizeof("+CGACT") - 1,
      at_command_type_t::SET,
      {S3_CHARACTER, S4_CHARACTER},
-     "0,4",
+     "0",
      &generic_send_command,
      &handle_generic_response},
     {"+CGDCONT",
@@ -888,6 +931,29 @@ const ublox_command_info_st apn_sequence[] = {
      {S3_CHARACTER, S4_CHARACTER},
      "8,\"IP\",\"%s\"",
      &set_apn_name,
+     &handle_generic_response},
+    // Activate External PDP Context
+    {"+CGACT",
+     sizeof("+CGACT") - 1,
+     at_command_type_t::SET,
+     {S3_CHARACTER, S4_CHARACTER},
+     "1,1",
+     &generic_send_command,
+     &handle_cgact_response},
+};
+
+/**
+ * @brief Sequence for initialization time apn setup sequence of the ublox
+ * module for internal pdp context
+ */
+const ublox_command_info_st internal_pdp_apn_sequence[] = {
+    // Deactivate Internal PDP Context
+    {"+UPSDA",
+     sizeof("+UPSDA") - 1,
+     at_command_type_t::SET,
+     {S3_CHARACTER, S4_CHARACTER},
+     "0,4",
+     &generic_send_command,
      &handle_generic_response},
     // Profile #0 is mapped on CID=8.
     {"+UPSD",
@@ -1690,6 +1756,27 @@ static bool is_sara_module()
 }
 
 /**
+ * @brief Check if model name is LARA-R6
+ *
+ * @return true if model name is LARA-R6
+ * @return false otherwise
+ */
+static bool is_lara_R6_module()
+{
+    int match_index;
+    int match_length;
+
+    SYSTEM_ASSERT_NOT_EQUAL(ublox_info.model_name[0], '\0');
+
+    match_index = re_match("LARA-R6",
+                           ublox_info.model_name,
+                           sizeof(ublox_info.model_name),
+                           &match_length);
+
+    return (match_index != RE_NO_MATCH_INDEX);
+}
+
+/**
  * @brief Perform preliminary checks on response buffer. This may generate
  * an error code if applicable
  *
@@ -2302,6 +2389,46 @@ static wHalErrorCode handle_cgatt_read_response(char *   p_command_buffer,
     }
 
     return error_code;
+}
+
+/**
+ * @brief Handler for +CGACT command response processing
+ *
+ * @param p_command_buffer the command sent to the ublox module
+ * @param command_length the length of the command string
+ * @param p_response_buffer the response from the ublox module
+ * @param response_length the length of the response string
+ * @return wHalErrorCode BUSY if command not complete yet, NO_ERROR if
+ * successful response received, GSM_ERROR if error response received,
+ * GSM_UNEXPECTED_RESPONSE if unknown response received
+ */
+static wHalErrorCode handle_cgact_response(char *   p_command_buffer,
+                                           uint32_t command_length,
+                                           char *   p_response_buffer,
+                                           uint32_t response_length)
+{
+    wHalErrorCode error = handle_generic_response(p_command_buffer,
+                                                  command_length,
+                                                  p_response_buffer,
+                                                  response_length);
+
+    if (error != wHalErrorCode::BUSY)
+    {
+        if (error == wHalErrorCode::NO_ERROR)
+        {
+            init_tracker.activation_error_code = ACTIVATION_ERROR_CODE_NONE;
+        }
+        else
+        {
+            init_tracker.activation_error_code = ACTIVATION_ERROR_CODE_NON_ZERO;
+        }
+
+        // If activation error didn't happen during initialization
+        // then retry
+        init_tracker.activation_needed = (error != wHalErrorCode::NO_ERROR);
+    }
+
+    return error;
 }
 
 /**
@@ -3346,24 +3473,6 @@ wHalErrorCode send_command(char *            p_command_buffer,
 }
 
 /**
- * @brief Send "AT" command
- *
- * @param p_command_buffer command write buffer
- * @param buffer_size size of command buffer in bytes
- * @return wHalErrorCode UART_WRITE_FAILED if failed to write, BUSY if
- * another write is occurring, UART_WRITE_COMPLETE if write completed,
- * NO_ERROR otherwise
- */
-wHalErrorCode send_dummy_command(char *p_command_buffer, uint32_t buffer_size)
-{
-    return send_command(p_command_buffer,
-                        buffer_size,
-                        "",
-                        0,
-                        at_command_type_t::ACTION);
-}
-
-/**
  * @brief Send command to the ublox module over UART
  *
  * @param p_command_buffer command write buffer
@@ -3383,6 +3492,64 @@ static wHalErrorCode generic_send_command(char *   p_command_buffer,
                         p_info->command_length,
                         p_info->type,
                         p_info->p_set_value);
+}
+
+/**
+ * @brief Send command to disable message waiting indicator URC
+ *
+ * @param p_command_buffer command write buffer
+ * @param buffer_size size of command buffer in bytes
+ * @param p_info command information to prepare into write buffer
+ * @return wHalErrorCode UART_WRITE_FAILED if failed to write, BUSY if
+ * another write is occurring, UART_WRITE_COMPLETE if write completed,
+ * NO_ERROR otherwise
+ */
+static wHalErrorCode
+disable_message_waiting_urc(char *                       p_command_buffer,
+                            uint32_t                     buffer_size,
+                            const ublox_command_info_st *p_info)
+{
+    // LARA-R6 does not support MT storage
+    if (is_lara_R6_module())
+    {
+        return wHalErrorCode::GSM_SKIP_COMMAND;
+    }
+
+    return send_command(p_command_buffer,
+                        buffer_size,
+                        p_info->p_command,
+                        p_info->command_length,
+                        p_info->type,
+                        p_info->p_set_value);
+}
+
+/**
+ * @brief Send command to the ublox module over UART to setup uart frame
+ *
+ * @param p_command_buffer command write buffer
+ * @param buffer_size size of command buffer in bytes
+ * @param p_info command information to prepare into write buffer
+ * @return wHalErrorCode UART_WRITE_FAILED if failed to write, BUSY if
+ * another write is occurring, UART_WRITE_COMPLETE if write completed,
+ * NO_ERROR otherwise
+ */
+static wHalErrorCode send_uart_parity_setup(char *   p_command_buffer,
+                                            uint32_t buffer_size,
+                                            const ublox_command_info_st *p_info)
+{
+    if (is_lara_R6_module())
+    {
+        return wHalErrorCode::GSM_SKIP_COMMAND;
+    }
+    else
+    {
+        return send_command(p_command_buffer,
+                            buffer_size,
+                            p_info->p_command,
+                            p_info->command_length,
+                            p_info->type,
+                            p_info->p_set_value);
+    }
 }
 
 /**
@@ -3432,9 +3599,8 @@ static wHalErrorCode get_signal_quality(char *   p_command_buffer,
     if (is_sara_module())
     {
         // Workaround for SARA
-        // SARA does not support AT+CESQ command, so send dummy
-        // AT command in it's place
-        return send_dummy_command(p_command_buffer, buffer_size);
+        // SARA does not support AT+CESQ command, so skip this step
+        return wHalErrorCode::GSM_SKIP_COMMAND;
     }
     else
     {
@@ -3649,8 +3815,8 @@ send_init_delete_file_command(char *                       p_command_buffer,
     }
     else
     {
-        // No file to delete. Send dummy AT command
-        return send_dummy_command(p_command_buffer, buffer_size);
+        // No file to delete. Skip sending AT command
+        return wHalErrorCode::GSM_SKIP_COMMAND;
     }
 }
 
@@ -3713,8 +3879,8 @@ static void send_sequence(const ublox_command_info_st *p_sequence,
         {
             case command_state_t::NOT_ACTIVE:
             {
-                // This portion is to handle URCs that may come before a command
-                // has been sent
+                // This portion is to handle URCs that may come before a
+                // command has been sent
                 do
                 {
                     check_for_response(handle_generic_response);
@@ -3747,6 +3913,12 @@ static void send_sequence(const ublox_command_info_st *p_sequence,
                     p_sequence[index].command_send_func(command_buffer,
                                                         sizeof(command_buffer),
                                                         &p_sequence[index]);
+
+                if (error == wHalErrorCode::GSM_SKIP_COMMAND)
+                {
+                    command_tracker.command_state = command_state_t::NOT_ACTIVE;
+                    break;
+                }
 
                 const wHalErrorCode valid_errors[] = {
                     wHalErrorCode::UART_WRITE_COMPLETE,
@@ -3821,6 +3993,31 @@ void w_hal_gsm_setup_sequence(const ublox_command_info_st *p_sequence,
 }
 
 /**
+ * @brief Get the apn sequence to use for set up
+ *
+ * @param p_apn_sequence [out] : The apn setup sequence
+ * @param num_commands_in_apn_sequence [out] : The number of commands in the
+ * sequence
+ */
+static void
+w_hal_gsm_get_apn_sequence(const ublox_command_info_st *&p_apn_sequence,
+                           uint32_t &num_commands_in_apn_sequence)
+{
+    if (is_lara_R6_module())
+    {
+        p_apn_sequence = external_pdp_apn_sequence;
+        num_commands_in_apn_sequence =
+            sizeof(external_pdp_apn_sequence) / sizeof(ublox_command_info_st);
+    }
+    else
+    {
+        p_apn_sequence = internal_pdp_apn_sequence;
+        num_commands_in_apn_sequence =
+            sizeof(internal_pdp_apn_sequence) / sizeof(ublox_command_info_st);
+    }
+}
+
+/**
  * @brief Try to setup apn for specified operator
  *
  * @param op operator type
@@ -3832,16 +4029,30 @@ static bool w_hal_gsm_try_apn(operator_t op)
     init_tracker.activation_error_code = ACTIVATION_ERROR_CODE_INVALID;
     init_tracker.operator_type         = op;
 
+    const ublox_command_info_st *p_apn_sequence;
+    uint32_t                     num_commands_in_apn_sequence;
+
+    if (is_lara_R6_module())
+    {
+        p_apn_sequence = external_pdp_apn_sequence;
+        num_commands_in_apn_sequence =
+            sizeof(external_pdp_apn_sequence) / sizeof(ublox_command_info_st);
+    }
+    else
+    {
+        p_apn_sequence = internal_pdp_apn_sequence;
+        num_commands_in_apn_sequence =
+            sizeof(internal_pdp_apn_sequence) / sizeof(ublox_command_info_st);
+    }
+
     // Setup sequence tracker
-    w_hal_gsm_setup_sequence(apn_sequence,
-                             sizeof(apn_sequence) /
-                                 sizeof(ublox_command_info_st));
+    w_hal_gsm_setup_sequence(p_apn_sequence, num_commands_in_apn_sequence);
 
     send_sequence(command_sequence_tracker.p_sequence,
                   command_sequence_tracker.count,
                   true);
 
-    // Wait for +UUPSDA URC
+    // Wait for +UUPSDA URC or +CGACT response
     while (init_tracker.activation_error_code == ACTIVATION_ERROR_CODE_INVALID)
     {
         check_for_response(handle_generic_response);
@@ -3919,6 +4130,21 @@ static wHalErrorCode w_hal_gsm_wait_for_modem_ready()
 {
     static char   init_command[] = "AT\r";
     wHalErrorCode error;
+    int           baud_rate_index         = 0;
+    int           number_of_tries_at_baud = 0;
+    const int     MAX_TRIES_PER_BAUD      = 10; // 1 second of time
+
+    // Wait for CTS to clear before issuing AT commands
+    int           cts_value               = 1;
+    while (cts_value)
+    {
+        error = w_hal_uart_check_cts(GSM_UART_CHANNEL, cts_value);
+        SYSTEM_ASSERT_EQUAL(error, wHalErrorCode::NO_ERROR);
+    }
+
+    // Re-setup flow control
+    error = w_hal_uart_set_flow_control(GSM_UART_CHANNEL, true);
+    SYSTEM_ASSERT_EQUAL(error, wHalErrorCode::NO_ERROR);
 
     error = w_hal_uart_read_data(GSM_UART_CHANNEL,
                                  reinterpret_cast<uint8_t *>(response_buffer),
@@ -3965,6 +4191,41 @@ static wHalErrorCode w_hal_gsm_wait_for_modem_ready()
                 reinterpret_cast<uint8_t *>(response_buffer),
                 BUFF_SIZE);
             SYSTEM_ASSERT_EQUAL(error, wHalErrorCode::UART_READ_IN_PROGRESS);
+        }
+        else
+        {
+            if (++number_of_tries_at_baud >= MAX_TRIES_PER_BAUD)
+            {
+                number_of_tries_at_baud = 0;
+
+                // stop outstanding read so baud rate can be changed
+                error = w_hal_uart_stop_read(GSM_UART_CHANNEL);
+                SYSTEM_ASSERT_EQUAL(error, wHalErrorCode::UART_READ_STOPPED);
+                memset(response_buffer, 0, sizeof(response_buffer));
+
+                // Select next baud rate
+                if (++baud_rate_index >= NUM_INIT_BAUD_RATES_TO_TRY)
+                {
+                    baud_rate_index = 0;
+                }
+                int next_baud_rate = init_bauds_rates_to_try[baud_rate_index];
+
+                // Don't log these messages as it will overflow the log
+                printf("Try switching to baud rate %d\n", next_baud_rate);
+
+                // Change UART to use next baud rate
+                error =
+                    w_hal_uart_set_baud_rate(GSM_UART_CHANNEL, next_baud_rate);
+                SYSTEM_ASSERT_EQUAL(error, wHalErrorCode::NO_ERROR);
+
+                // restart read that was previously halted
+                error = w_hal_uart_read_data(
+                    GSM_UART_CHANNEL,
+                    reinterpret_cast<uint8_t *>(response_buffer),
+                    BUFF_SIZE);
+                SYSTEM_ASSERT_EQUAL(error,
+                                    wHalErrorCode::UART_READ_IN_PROGRESS);
+            }
         }
     }
 
@@ -4028,9 +4289,6 @@ wHalErrorCode w_hal_gsm_init()
     memset(response_buffer, 0, sizeof(response_buffer));
     memset(scratch_buffer, 0, sizeof(scratch_buffer));
 
-    // Reset the ublox module
-    w_hal_gsm_reset();
-
     wHalErrorCode error;
 
     // Setup for the  channel
@@ -4058,6 +4316,9 @@ wHalErrorCode w_hal_gsm_init()
 
     error = w_hal_uart_flush(GSM_UART_CHANNEL);
     SYSTEM_ASSERT_EQUAL(error, wHalErrorCode::NO_ERROR);
+
+    // Reset the ublox module
+    w_hal_gsm_reset();
 
     // Wait for gsm ready
     w_hal_gsm_wait_for_modem_ready();
@@ -4410,10 +4671,12 @@ static void w_hal_gsm_check_reactivation()
         return;
     }
 
+    const ublox_command_info_st *p_apn_sequence;
+    uint32_t                     num_commands_in_apn_sequence;
+    w_hal_gsm_get_apn_sequence(p_apn_sequence, num_commands_in_apn_sequence);
+
     // Setup sequence tracker
-    w_hal_gsm_setup_sequence(apn_sequence,
-                             sizeof(apn_sequence) /
-                                 sizeof(ublox_command_info_st));
+    w_hal_gsm_setup_sequence(p_apn_sequence, num_commands_in_apn_sequence);
 
     send_sequence(command_sequence_tracker.p_sequence,
                   command_sequence_tracker.count,

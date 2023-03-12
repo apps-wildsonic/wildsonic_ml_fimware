@@ -9,6 +9,8 @@
 #include "mxc_device.h"
 #include "uart.h"
 
+#include <climits>
+
 /**
  * @brief Operational read state of uart channel
  */
@@ -52,11 +54,12 @@ const mxc_gpio_cfg_t gpio_cfg_uart2_flow         = gpio_cfg_uart2_flow_disable;
  */
 struct uart_channel_tracker_t
 {
-    mxc_uart_req_t     read_req;           // read request structure to MXC HAL
-    mxc_uart_req_t     write_req;          // write request structure to MXC HAL
-    uart_read_state_t  read_state;         // state of read operation
-    uart_write_state_t write_state;        // state of write operation
-    uint16_t           read_buffer_length; // read buffer size
+    mxc_uart_req_t      read_req;    // read request structure to MXC HAL
+    mxc_uart_req_t      write_req;   // write request structure to MXC HAL
+    uart_read_state_t   read_state;  // state of read operation
+    uart_write_state_t  write_state; // state of write operation
+    uint16_t            read_buffer_length; // read buffer size
+    whal_voltage_select voltage_select;     // Voltage selected
 };
 
 static uart_channel_tracker_t     uart_channel[MXC_UART_INSTANCES];
@@ -155,6 +158,7 @@ wHalErrorCode w_hal_uart_init(uint8_t channel, uint32_t baud_rate)
         uart_channel[channel].read_state  = uart_read_state_t::NONE;
         uart_channel[channel].write_state = uart_write_state_t::NONE;
     }
+    uart_channel[channel].voltage_select = whal_voltage_select::VOLTAGE_1V8;
 
 #ifdef USE_ASYNC
     NVIC_ClearPendingIRQ(MXC_UART_GET_IRQ(channel));
@@ -215,8 +219,8 @@ wHalErrorCode w_hal_uart_set_voltage(uint32_t            channel,
 {
     int                   error;
     const mxc_gpio_cfg_t *p_mxc_gpio_cfg;
-    const mxc_gpio_cfg_t *p_mxc_gpio_cfg_uart_flow;
-    const mxc_gpio_cfg_t *p_mxc_gpio_cfg_uart_flow_disable;
+    const mxc_gpio_cfg_t *p_mxc_gpio_cfg_uart_flow         = nullptr;
+    const mxc_gpio_cfg_t *p_mxc_gpio_cfg_uart_flow_disable = nullptr;
     mxc_gpio_vssel_t      vssel;
 
     switch (channel)
@@ -225,6 +229,7 @@ wHalErrorCode w_hal_uart_set_voltage(uint32_t            channel,
             p_mxc_gpio_cfg                   = &gpio_cfg_uart0;
             p_mxc_gpio_cfg_uart_flow         = &gpio_cfg_uart0_flow;
             p_mxc_gpio_cfg_uart_flow_disable = &gpio_cfg_uart0_flow_disable;
+            break;
         case 1:
             p_mxc_gpio_cfg                   = &gpio_cfg_uart1;
             p_mxc_gpio_cfg_uart_flow         = &gpio_cfg_uart1_flow;
@@ -241,6 +246,8 @@ wHalErrorCode w_hal_uart_set_voltage(uint32_t            channel,
             return wHalErrorCode::NOT_IMPLEMENTED;
             break;
     }
+
+    uart_channel[channel].voltage_select = voltage_select;
 
     switch (voltage_select)
     {
@@ -265,27 +272,151 @@ wHalErrorCode w_hal_uart_set_voltage(uint32_t            channel,
         return wHalErrorCode::UART_VOLTAGE_SELECT_FAILED;
     }
 
-    if ((error = MXC_GPIO_SetVSSEL(p_mxc_gpio_cfg_uart_flow->port,
-                                   vssel,
-                                   p_mxc_gpio_cfg_uart_flow->mask)) !=
-        E_NO_ERROR)
+    if (p_mxc_gpio_cfg_uart_flow != nullptr)
     {
-        LOG_MSG_WITH_ARGS(TraceFile::W_HAL_UART_CPP,
-                          "Error initializing UART VSSEL. Got MXC Error %d\n",
-                          error);
-        return wHalErrorCode::UART_VOLTAGE_SELECT_FAILED;
+        if ((error = MXC_GPIO_SetVSSEL(p_mxc_gpio_cfg_uart_flow->port,
+                                       vssel,
+                                       p_mxc_gpio_cfg_uart_flow->mask)) !=
+            E_NO_ERROR)
+        {
+            LOG_MSG_WITH_ARGS(
+                TraceFile::W_HAL_UART_CPP,
+                "Error initializing UART VSSEL. Got MXC Error %d\n",
+                error);
+            return wHalErrorCode::UART_VOLTAGE_SELECT_FAILED;
+        }
     }
 
-    if ((error = MXC_GPIO_SetVSSEL(p_mxc_gpio_cfg_uart_flow_disable->port,
-                                   vssel,
-                                   p_mxc_gpio_cfg_uart_flow_disable->mask)) !=
-        E_NO_ERROR)
+    if (p_mxc_gpio_cfg_uart_flow_disable != nullptr)
     {
-        LOG_MSG_WITH_ARGS(TraceFile::W_HAL_UART_CPP,
-                          "Error initializing UART VSSEL. Got MXC Error %d\n",
-                          error);
-        return wHalErrorCode::UART_VOLTAGE_SELECT_FAILED;
+        if ((error = MXC_GPIO_SetVSSEL(
+                 p_mxc_gpio_cfg_uart_flow_disable->port,
+                 vssel,
+                 p_mxc_gpio_cfg_uart_flow_disable->mask)) != E_NO_ERROR)
+        {
+            LOG_MSG_WITH_ARGS(
+                TraceFile::W_HAL_UART_CPP,
+                "Error initializing UART VSSEL. Got MXC Error %d\n",
+                error);
+            return wHalErrorCode::UART_VOLTAGE_SELECT_FAILED;
+        }
     }
+
+    return wHalErrorCode::NO_ERROR;
+}
+
+/**
+ * @brief Check CTS pin value from channel
+ *
+ * @param channel UART channel, must be less than max channels
+ * @param value [out] : observed CTS value
+ * @return wHalErrorCode NOT_IMPLEMENTED if channel not supported, NO_ERROR
+ * otherwise
+ */
+wHalErrorCode w_hal_uart_check_cts(uint8_t channel, int &value)
+{
+    const mxc_gpio_cfg_t *p_mxc_gpio_cfg_uart_flow;
+
+    switch (channel)
+    {
+        case 0:
+            p_mxc_gpio_cfg_uart_flow = &gpio_cfg_uart0_flow;
+            break;
+        case 1:
+            p_mxc_gpio_cfg_uart_flow = &gpio_cfg_uart1_flow;
+            break;
+        case 2:
+            p_mxc_gpio_cfg_uart_flow = &gpio_cfg_uart2_flow;
+            break;
+        default:
+            return wHalErrorCode::NOT_IMPLEMENTED;
+            break;
+    }
+
+    uint32_t mask;
+#ifdef BOARD_FTHR_REVA
+    if (channel == 2)
+    {
+        mask = UART2_CTS_PIN;
+    }
+    else
+#endif
+    {
+        // Remove highest position bit (RTS) to get bit mask for CTS
+        mask = p_mxc_gpio_cfg_uart_flow->mask ^
+               (p_mxc_gpio_cfg_uart_flow->mask &
+                (p_mxc_gpio_cfg_uart_flow->mask - 1));
+    }
+
+    value = (MXC_GPIO_InGet(p_mxc_gpio_cfg_uart_flow->port, mask) != 0);
+
+    return wHalErrorCode::NO_ERROR;
+}
+
+/**
+ * @brief Assert RTS pin value for channel
+ *
+ * @param channel UART channel, must be less than max channels
+ * @return wHalErrorCode NOT_IMPLEMENTED if channel not supported, NO_ERROR
+ * otherwise
+ */
+wHalErrorCode w_hal_uart_assert_rts(uint8_t channel)
+{
+    const mxc_gpio_cfg_t *p_mxc_gpio_cfg_uart_flow;
+
+    switch (channel)
+    {
+        case 0:
+            p_mxc_gpio_cfg_uart_flow = &gpio_cfg_uart0_flow;
+            break;
+        case 1:
+            p_mxc_gpio_cfg_uart_flow = &gpio_cfg_uart1_flow;
+            break;
+        case 2:
+            p_mxc_gpio_cfg_uart_flow = &gpio_cfg_uart2_flow;
+            break;
+        default:
+            return wHalErrorCode::NOT_IMPLEMENTED;
+            break;
+    }
+
+    uint32_t mask;
+#ifdef BOARD_FTHR_REVA
+    if (channel == 2)
+    {
+        mask = UART2_RTS_PIN;
+    }
+    else
+#endif
+    {
+        // Remove lowest position bit (CTS) to get bit position for RTS
+        mask = p_mxc_gpio_cfg_uart_flow->mask &
+               (p_mxc_gpio_cfg_uart_flow->mask - 1);
+    }
+
+    if (p_mxc_gpio_cfg_uart_flow->func == MXC_GPIO_FUNC_IN)
+    {
+        mxc_gpio_cfg_t gpio_cfg = *p_mxc_gpio_cfg_uart_flow;
+        gpio_cfg.func           = MXC_GPIO_FUNC_OUT;
+        gpio_cfg.mask           = mask;
+
+        switch (uart_channel[channel].voltage_select)
+        {
+            case whal_voltage_select::VOLTAGE_1V8:
+                gpio_cfg.vssel = MXC_GPIO_VSSEL_VDDIO;
+                break;
+            case whal_voltage_select::VOLTAGE_3V3:
+                gpio_cfg.vssel = MXC_GPIO_VSSEL_VDDIOH;
+                break;
+            default:
+                return wHalErrorCode::UART_VOLTAGE_NOT_SUPPORTED;
+                break;
+        }
+
+        MXC_GPIO_Config(&gpio_cfg);
+    }
+
+    MXC_GPIO_OutClr(p_mxc_gpio_cfg_uart_flow->port, mask);
 
     return wHalErrorCode::NO_ERROR;
 }
@@ -336,9 +467,16 @@ wHalErrorCode w_hal_uart_flush(uint8_t channel)
  */
 wHalErrorCode w_hal_uart_set_baud_rate(uint8_t channel, uint32_t baud_rate)
 {
-    MXC_UART_SetFrequency(MXC_UART_GET_UART(channel),
-                          baud_rate,
-                          MXC_UART_APB_CLK);
+    int err = MXC_UART_SetFrequency(MXC_UART_GET_UART(channel),
+                                    baud_rate,
+                                    MXC_UART_APB_CLK);
+    if (err < 0)
+    {
+        LOG_MSG_WITH_ARGS(TraceFile::W_HAL_UART_CPP,
+                          "Failed to set UART Baud Rate. Got MXC Error %d",
+                          err);
+        return wHalErrorCode::UART_INITIALISATION_FAILED;
+    }
 
     return wHalErrorCode::NO_ERROR;
 }
@@ -489,7 +627,8 @@ wHalErrorCode w_hal_uart_set_flow_control(uint8_t channel, bool enable)
         return wHalErrorCode::UART_INITIALISATION_FAILED;
     }
 
-    return wHalErrorCode::NO_ERROR;
+    return w_hal_uart_set_voltage(channel,
+                                  uart_channel[channel].voltage_select);
 }
 
 /**

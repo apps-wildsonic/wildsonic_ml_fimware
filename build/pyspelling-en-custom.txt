@@ -8,6 +8,7 @@ boolean
 bq
 cclk
 cesq
+cgact
 cgatt
 cgdcont
 cgmi
@@ -51,6 +52,7 @@ hpp
 http
 httpc
 https
+hw
 icf
 iir
 imei

@@ -175,6 +175,8 @@ sudo docker run -it --rm --workdir /src -v $(pwd):/src clang-format-lint --clang
 ```
 
 Alternatively you can install the VS code plugin to format your code.
+
+On **Ubuntu**:
 Make sure to install clang-format:
 ```
 sudo apt install clang-format-12
@@ -183,6 +185,15 @@ sudo apt install clang-format-12
 Then add the following lines to your .vscode/settings.json:
 ```
 "clang-format.executable": "/usr/bin/clang-format-12",
+"editor.formatOnSave": true
+```
+
+On **Windows**:
+[Download and install LLVM-12.0.1](https://github.com/llvm/llvm-project/releases/tag/llvmorg-12.0.1)
+
+Then add the following lines to your .vscode/settings.json:
+```
+"clang-format.executable": "clang-format",
 "editor.formatOnSave": true
 ```
 
