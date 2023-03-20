@@ -15,6 +15,15 @@
 wHalErrorCode w_hal_smbus_init(uint8_t channel, uint32_t frequency);
 
 /**
+ * @brief Teardown a SMBUS interface
+ *
+ * @param channel I2C channel, must be less than max channels
+ * @return wHalErrorCode I2C_TEARDOWN_FAILED if something went wrong,
+ * NO_ERROR otherwise
+ */
+wHalErrorCode w_hal_smbus_teardown(uint8_t channel);
+
+/**
  * @brief Write word data to register on peripheral
  *
  * @param channel I2C channel, must be less than max channels

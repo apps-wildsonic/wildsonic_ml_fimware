@@ -25,9 +25,6 @@ PM_CORE=$(CORE_0)
 RTC_CORE=$(CORE_1)
 STORAGE_CORE=$(CORE_0)
 
-# options: n01s830, is66wvs
-OCM_PERIPHERAL=is66wvs
-
 PROJ_CFLAGS+=-D__CORE__=$(CORE) -DINVALID_CORE_NUM=$(INVALID_CORE_NUM) -DCORE_0=$(CORE_0) -DCORE_1=$(CORE_1) -DNUM_CORES=$(NUM_CORES)
 PROJ_CFLAGS+=-DAUDIO_CORE=$(AUDIO_CORE) -DCOMM_CORE=$(COMM_CORE)
 PROJ_CFLAGS+=-DDETECT_CORE=$(DETECT_CORE) -DOFF_CHIP_MEMORY_CORE=$(OFF_CHIP_MEMORY_CORE)
@@ -47,7 +44,27 @@ endif
 COMPILER=GCC
 
 ifeq "$(BOARD)" ""
+# options: WS_Rev1, FTHR_RevA
 BOARD=WS_Rev1
+endif
+
+ifeq "$(BOARD)" "WS_Rev1"
+ifeq "$(I2S_PERIPHERAL)" ""
+I2S_PERIPHERAL=sgtl5000
+endif
+ifeq "$(OCM_PERIPHERAL)" ""
+OCM_PERIPHERAL=is66wvs
+endif
+endif
+
+ifeq "$(BOARD)" "FTHR_RevA"
+ifeq "$(I2S_PERIPHERAL)" ""
+# options: sph0645, max9867
+I2S_PERIPHERAL=max9867
+endif
+ifeq "$(OCM_PERIPHERAL)" ""
+OCM_PERIPHERAL=n01s830
+endif
 endif
 
 LIBS_DIR=$(CURDIR)/../externals/maxim/ai8x-synthesis/sdk/Libraries
@@ -58,12 +75,14 @@ export CMSIS_ROOT
 
 WHAL_PATH=../lib/hal/src/max78000/
 WHAL_PERIPHERAL_PATH=../lib/hal/src/peripheral/
+WHAL_I2S_PERIPHERAL_FILE=$(WHAL_PERIPHERAL_PATH)w_hal_i2s_$(I2S_PERIPHERAL).cpp
 WHAL_OCM_PERIPHERAL_COMMON=$(WHAL_PERIPHERAL_PATH)w_hal_ocm_common.cpp
 WHAL_OCM_PERIPHERAL_FILE=$(WHAL_PERIPHERAL_PATH)w_hal_ocm_$(OCM_PERIPHERAL).cpp
 
 # Source files for this test (add path to VPATH below)
 SRCS=$(PROJ_CXX_FILES)
 SRCS+=$(wildcard $(WHAL_PATH)*.cpp)
+SRCS+=$(WHAL_I2S_PERIPHERAL_FILE)
 SRCS+=$(WHAL_OCM_PERIPHERAL_COMMON) $(WHAL_OCM_PERIPHERAL_FILE)
 # Where to find source files for this test
 VPATH=$(PROJ_FOLDERS)

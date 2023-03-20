@@ -600,7 +600,16 @@ void StorageTask::setup_current_time()
 
     // Filename should be based on max time between gprs and last file
     // created
-    m_current_time = std::max(m_current_time, w_hal_rtc_get_time());
+    time_t rtc_time = w_hal_rtc_get_time();
+    if (rtc_time > m_current_time)
+    {
+        m_current_time = rtc_time;
+    }
+    else
+    {
+        error_code = w_hal_rtc_set_time(m_current_time);
+        SYSTEM_ASSERT_EQUAL(error_code, wHalErrorCode::NO_ERROR);
+    }
 }
 
 /**

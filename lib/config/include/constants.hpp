@@ -9,6 +9,7 @@ static constexpr uint32_t BITS_PER_DWORD           = (1 << BITS_PER_DWORD_LOG2);
 
 static constexpr uint32_t BITS_PER_AUDIO_SAMPLE_8  = 8;  // 8-bit
 static constexpr uint32_t BITS_PER_AUDIO_SAMPLE_16 = 16; // 16-bit
+static constexpr uint32_t BITS_PER_AUDIO_SAMPLE_24 = 24; // 24-bit
 static constexpr uint32_t BITS_PER_AUDIO_SAMPLE_32 = 32; // 32-bit
 
 static constexpr uint32_t SIZE_1KB                 = 1024;
@@ -25,16 +26,17 @@ static constexpr uint32_t TIME_BASE_MONTH = 1;    // The base offset month
 static constexpr uint32_t SECTOR_SIZE_512 = 512;
 static constexpr uint32_t SECTOR_SIZE_4K  = 4096;
 
-static constexpr uint32_t AUDIO_SAMPLE_RATE_16KHz = 16000;
-static constexpr uint32_t AUDIO_SAMPLE_RATE_32KHz = 32000;
-static constexpr uint32_t AUDIO_SAMPLE_RATE_48KHz = 48000;
+static constexpr uint32_t AUDIO_SAMPLE_RATE_16KHz   = 16000;
+static constexpr uint32_t AUDIO_SAMPLE_RATE_32KHz   = 32000;
+static constexpr uint32_t AUDIO_SAMPLE_RATE_44_1KHz = 44100;
+static constexpr uint32_t AUDIO_SAMPLE_RATE_48KHz   = 48000;
 
 // TODO: Below should be changed to dynamically configurable parameters
-static constexpr uint16_t NUM_AUDIO_CHANNELS      = 1;
-static constexpr uint32_t AUDIO_SAMPLE_RATE       = AUDIO_SAMPLE_RATE_16KHz;
+static constexpr uint16_t NUM_AUDIO_CHANNELS        = 1;
+static constexpr uint32_t AUDIO_SAMPLE_RATE         = AUDIO_SAMPLE_RATE_16KHz;
 
 // Size of audio sample to store in buffer
-static constexpr uint32_t BITS_PER_AUDIO_SAMPLE   = BITS_PER_AUDIO_SAMPLE_16;
+static constexpr uint32_t BITS_PER_AUDIO_SAMPLE     = BITS_PER_AUDIO_SAMPLE_16;
 static constexpr uint32_t BYTES_PER_AUDIO_SAMPLE =
     BITS_PER_AUDIO_SAMPLE / CHAR_BIT;
 

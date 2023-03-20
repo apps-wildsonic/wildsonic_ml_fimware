@@ -109,7 +109,6 @@ wHalErrorCode w_hal_rtc_init(time_t *p_time)
     return wHalErrorCode::NO_ERROR;
 }
 
-#if __CORE__ == RTC_CORE
 /**
  * @brief
  * Sets base time. This will reset timer count as well
@@ -141,7 +140,6 @@ wHalErrorCode w_hal_rtc_set_time(time_t &time)
 
     return wHalErrorCode::NO_ERROR;
 }
-#endif // __CORE__ == RTC_CORE
 
 /**
  * @brief Get the time from the system

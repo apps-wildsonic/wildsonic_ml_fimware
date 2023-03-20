@@ -13,9 +13,7 @@
 #if __CORE__ == OFF_CHIP_MEMORY_CORE
 #include "w_hal_ocm.hpp"
 #endif
-#if __CORE__ == RTC_CORE
 #include "w_hal_rtc.hpp"
-#endif
 #if __CORE__ == STORAGE_CORE
 #include "w_hal_sd_card.hpp"
 #endif
@@ -43,12 +41,8 @@ static void                 hal_init()
     SYSTEM_ASSERT_EQUAL(error_code, wHalErrorCode::NO_ERROR);
 
     time_t current_time = w_hal_gsm_get_init_time();
-#if __CORE__ == RTC_CORE
-    error_code = w_hal_rtc_set_time(current_time);
+    error_code          = w_hal_rtc_set_time(current_time);
     SYSTEM_ASSERT_EQUAL(error_code, wHalErrorCode::NO_ERROR);
-#else
-    shared_glbl.time = current_time;
-#endif // __CORE__ == RTC_CORE
 
     w_hal_gsm_print_info();
 #endif // __CORE__ == COMM_CORE

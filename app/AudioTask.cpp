@@ -528,10 +528,13 @@ bool AudioTask::process_store_buffers()
 
         time_t time = m_store_time;
         m_store_sample_counter += BUFFER_SIZE / BYTES_PER_AUDIO_SAMPLE;
-        while (m_store_sample_counter >= AUDIO_SAMPLE_RATE)
+        if (m_store_sample_counter >= AUDIO_SAMPLE_RATE)
         {
-            m_store_time++;
-            m_store_sample_counter -= AUDIO_SAMPLE_RATE;
+            while (m_store_sample_counter >= AUDIO_SAMPLE_RATE)
+            {
+                m_store_time++;
+                m_store_sample_counter -= AUDIO_SAMPLE_RATE;
+            }
 
             m_activity_led = !m_activity_led;
             w_hal_system_set_activity_led(m_activity_led);

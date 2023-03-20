@@ -39,6 +39,7 @@ static const uint32_t WAIT_IDLE_TIME = 60;     // 1 minute
  */
 enum class pm_handler_state_t : uint8_t
 {
+    INIT,
     FIRST,
     PMIC_FIRST = FIRST,
 #if PMIC_EN
@@ -264,23 +265,13 @@ static void w_hal_pm_write_word_data_non_async(BQ25700A_REG_ADDRESS reg_address,
 #endif
 
 /**
- * @brief Initialization for Power Management
+ * @brief Initialize I2C interface(s)
  *
- * @return wHalErrorCode NO_ERROR
  */
-wHalErrorCode w_hal_pm_init()
+static void w_hal_pm_i2c_init()
 {
 #if PMIC_EN || FUEL_GAUGE_EN
     wHalErrorCode error;
-#endif
-
-    // REMOVE ME : Hack to allow terminal console to come up
-    w_hal_system_delay(4);
-
-    memset(&pm_state, 0, sizeof(pm_state));
-    pm_state.handler_state = pm_handler_state_t::FIRST;
-#if FUEL_GAUGE_EN
-    pm_state.fuel_gauge.sequence_index = 0;
 #endif
 
 #if PMIC_EN
@@ -299,8 +290,51 @@ wHalErrorCode w_hal_pm_init()
         SYSTEM_ASSERT_EQUAL(error, wHalErrorCode::NO_ERROR);
     }
 #endif
+}
 
 #if PMIC_EN
+/**
+ * @brief Disconnect from I2C interface(s)
+ */
+static void w_hal_pm_i2c_teardown()
+{
+#if PMIC_EN || FUEL_GAUGE_EN
+    wHalErrorCode error;
+#endif
+
+#if PMIC_EN
+    error = w_hal_smbus_teardown(PMIC_SMBUS_CHANNEL);
+    SYSTEM_ASSERT_EQUAL(error, wHalErrorCode::NO_ERROR);
+#endif
+
+#if FUEL_GAUGE_EN
+#if PMIC_EN
+    if (FUEL_GAUGE_I2C_CHANNEL != PMIC_PMIC_SMBUS_CHANNEL)
+#endif
+    {
+        error = w_hal_i2c_teardown(FUEL_GAUGE_I2C_CHANNEL);
+        SYSTEM_ASSERT_EQUAL(error, wHalErrorCode::NO_ERROR);
+    }
+#endif
+}
+#endif
+
+/**
+ * @brief Initialization for Power Management
+ *
+ * @return wHalErrorCode NO_ERROR
+ */
+wHalErrorCode w_hal_pm_init()
+{
+    memset(&pm_state, 0, sizeof(pm_state));
+    pm_state.handler_state = pm_handler_state_t::INIT;
+#if FUEL_GAUGE_EN
+    pm_state.fuel_gauge.sequence_index = 0;
+#endif
+
+#if PMIC_EN
+    w_hal_pm_i2c_init();
+
     uint16_t manufacturer_id = w_hal_pm_read_word_data_non_async(
         BQ25700A_REG_ADDRESS::MANUFACTURER_ID);
     SYSTEM_ASSERT_EQUAL(manufacturer_id, BQ25700A_MANUFACTURER_ID);
@@ -328,6 +362,9 @@ wHalErrorCode w_hal_pm_init()
     w_hal_pm_write_word_data_non_async(
         BQ25700A_REG_ADDRESS::MINIMUM_SYSTEM_VOLTAGE,
         0x0e00);
+
+    // Teardown and reinitialize at the beginning of runtime
+    w_hal_pm_i2c_teardown();
 #endif
 
     return wHalErrorCode::NO_ERROR;
@@ -442,6 +479,13 @@ wHalErrorCode w_hal_pm_handler()
 
     switch (pm_state.handler_state)
     {
+        case pm_handler_state_t::INIT:
+        {
+            w_hal_pm_i2c_init();
+
+            pm_state.handler_state = pm_handler_state_t::FIRST;
+        }
+        // FALL-THROUGH
 #if PMIC_EN
         case pm_handler_state_t::WRITE_ADC_OPTION:
         {

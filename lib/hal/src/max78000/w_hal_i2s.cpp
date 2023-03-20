@@ -2,6 +2,7 @@
 
 #include "w_hal_i2s.hpp"        //I2S header file
 #include "w_hal_error_code.hpp" //Error code header foe HAL
+#include "w_hal_i2s_internal.hpp"
 #include "w_hal_rtc.hpp"
 
 #include "FifoQueue.hpp"
@@ -14,7 +15,6 @@
 #include "i2s.h"      //I2S header for MAX78000
 #include "i2s_regs.h" //I2S register header
 #include "icc.h"      //I2C header for MAX78000
-#include "mxc_delay.h"
 #include "mxc_device.h"
 #include "mxc_sys.h"
 
@@ -23,12 +23,6 @@
 
 // Number of samples to discard due to microphone charging cap effect
 static const uint32_t NUM_DISCARD_SAMPLES        = 10000;
-
-// For Knowles I2S:
-// The Data Format is I2S, 24-bit, 2's compliment, MSB first.
-// The data precision is 18 bits; unused bits are zeros.
-// 6 unused bits + (32-24) remaining bits in line = 14
-static const uint32_t NUM_DISCARD_LOWER_BITS     = 14;
 
 // MAX I2S Buffers in HAL
 static const uint32_t MAX_I2S_BUFFERS            = 2;
@@ -56,6 +50,9 @@ static FifoQueue<uint8_t, MAX_I2S_BUFFERS> filled_index_queue; // Finished
 
 static uint8_t        current_buffer_state_index; // working buffer state index
 static uint32_t       current_buffer_offset;      // working buffer byte offset
+
+// Number of bits to downshift after receiving sample
+static uint32_t       num_discard_lower_bits = 0;
 
 static uint32_t       discard_samples;
 static uint32_t       dropped_samples;
@@ -151,23 +148,17 @@ extern "C" void __attribute__((interrupt("machine"))) I2S_IRQHandler(void)
  */
 wHalErrorCode w_hal_i2s_init()
 {
-    int err;
+    wHalErrorCode error = w_hal_i2s_init_peripheral();
 
-#ifdef BOARD_FTHR_REVA
-    // Enable microphone power on Feather board
-    if ((err = Microphone_Power(POWER_ON)) != E_NO_ERROR)
+    if (error != wHalErrorCode::NO_ERROR)
     {
         LOG_MSG_WITH_ARGS(TraceFile::W_HAL_I2S_CPP,
-                          "Unable to power on microphone. "
+                          "Unable to initialize the codec/microphone. "
                           "Got error 0x%x\n",
-                          err);
-        return (wHalErrorCode::I2S_INITIALISATION_FAILED);
+                          static_cast<int>(error));
     }
 
-    MXC_Delay(MXC_DELAY_MSEC(200));
-
-    LOG_MSG(TraceFile::W_HAL_I2S_CPP, "Microphone enabled!\n");
-#endif
+    LOG_MSG(TraceFile::W_HAL_I2S_CPP, "Codec/Microphone enabled!\n");
 
     memset(i2s_rx_buffer, 0, sizeof(i2s_rx_buffer));
     free_index_queue.initialize();
@@ -189,58 +180,98 @@ wHalErrorCode w_hal_i2s_init()
     dropped_samples            = 0;
     last_dropped_print_time    = 0;
 
-    static_assert(BITS_PER_AUDIO_SAMPLE == BITS_PER_AUDIO_SAMPLE_16,
-                  "Only support 16-bit samples here");
-
     // Configure I2S interface parameters
-    i2s_instance.wordSize    = MXC_I2S_DATASIZE_WORD;
-    i2s_instance.sampleSize  = MXC_I2S_SAMPLESIZE_THIRTYTWO;
-    i2s_instance.justify     = MXC_I2S_MSB_JUSTIFY;
-    i2s_instance.wsPolarity  = MXC_I2S_POL_NORMAL;
-    i2s_instance.channelMode = MXC_I2S_INTERNAL_SCK_WS_0;
-    // Get only left channel data from on-board microphone.
-    // Right channel samples are zeros
-    i2s_instance.stereoMode  = MXC_I2S_MONO_LEFT_CH;
-    i2s_instance.bitOrder    = MXC_I2S_MSB_FIRST;
+    uint32_t sample_length;
+    uint32_t bits_per_ws;
+    w_hal_i2s_get_channel_lengths(sample_length, bits_per_ws);
+    SYSTEM_ASSERT_LTEQ(sample_length, bits_per_ws);
 
-    // I2S clock = 12.288MHz / (2*(clkdiv + 1))
-    // Oversampling rate = 64
-    // I2S sample rate = I2S clock / (Oversampling rate)
-    switch (AUDIO_SAMPLE_RATE)
+    SYSTEM_ASSERT_LTEQ(sample_length, 32);
+    if (sample_length <= 8)
     {
-        case AUDIO_SAMPLE_RATE_16KHz:
+        i2s_instance.sampleSize = MXC_I2S_SAMPLESIZE_EIGHT;
+        num_discard_lower_bits  = 8 - sample_length;
+    }
+    else if (sample_length <= 16)
+    {
+        i2s_instance.sampleSize = MXC_I2S_SAMPLESIZE_SIXTEEN;
+        num_discard_lower_bits  = 16 - sample_length;
+    }
+    else if (sample_length <= 20)
+    {
+        i2s_instance.sampleSize = MXC_I2S_SAMPLESIZE_TWENTY;
+        num_discard_lower_bits  = 20 - sample_length;
+    }
+    else if (sample_length <= 24)
+    {
+        i2s_instance.sampleSize = MXC_I2S_SAMPLESIZE_TWENTYFOUR;
+        num_discard_lower_bits  = 24 - sample_length;
+    }
+    else
+    {
+        i2s_instance.sampleSize = MXC_I2S_SAMPLESIZE_THIRTYTWO;
+        num_discard_lower_bits  = 32 - sample_length;
+    }
+
+    uint32_t bits_per_ws_log2;
+    SYSTEM_ASSERT_LTEQ(bits_per_ws, 32);
+    switch (bits_per_ws)
+    {
+        case 8:
         {
-            // I2S clock = 12.288MHz / (2*(5 + 1)) = 1.024 MHz
-            // I2S sample rate = 1.024 MHz / 64 = 16kHz
-            i2s_instance.clkdiv = 5;
+            bits_per_ws_log2      = 3;
+            i2s_instance.wordSize = MXC_I2S_DATASIZE_BYTE;
             break;
         }
-        case AUDIO_SAMPLE_RATE_32KHz:
+        case 16:
         {
-            // I2S clock = 12.288MHz / (2*(2 + 1)) = 2.048 MHz
-            // I2S sample rate = 2.048 MHz / 64 = 32kHz
-            i2s_instance.clkdiv = 2;
+            bits_per_ws_log2      = 4;
+            i2s_instance.wordSize = MXC_I2S_DATASIZE_HALFWORD;
             break;
         }
-        case AUDIO_SAMPLE_RATE_48KHz:
+        case 32:
         {
-            // I2S clock = 12.288MHz / (2*(1 + 1)) = 3.072 MHz
-            // I2S sample rate = 3.072 MHz / 64 = 48kHz
-            i2s_instance.clkdiv = 1;
+            bits_per_ws_log2      = 5;
+            i2s_instance.wordSize = MXC_I2S_DATASIZE_WORD;
             break;
         }
         default:
         {
-            // Unsupported sample rate
+            // Invalid bits per ws option
+            bits_per_ws_log2 = 0;
             SYSTEM_ASSERT_TRUE(false);
         }
     }
 
-    i2s_instance.rawData = NULL;
-    i2s_instance.txData  = NULL;
-    i2s_instance.rxData  = i2s_rx_buffer;
-    i2s_instance.length  = I2S_RX_BUFFER_SIZE;
+    if (w_hal_i2s_is_sck_from_peripheral())
+    {
+        i2s_instance.clkdiv      = 0;
+        i2s_instance.channelMode = MXC_I2S_EXTERNAL_SCK_EXTERNAL_WS;
+    }
+    else
+    {
+        // Reference clock cannot be divided to desired sample rate
+        SYSTEM_ASSERT_NOT_EQUAL(AUDIO_SAMPLE_RATE, AUDIO_SAMPLE_RATE_44_1KHz);
 
+        // I2S sample rate = 12.288MHz / (2*(clkdiv + 1)) / (2 * bits_per_ws)
+        i2s_instance.clkdiv =
+            ((CODEC_MCLOCK / (4 * AUDIO_SAMPLE_RATE)) >> bits_per_ws_log2) - 1;
+        i2s_instance.channelMode = MXC_I2S_INTERNAL_SCK_WS_0;
+    }
+
+    i2s_instance.justify    = MXC_I2S_LSB_JUSTIFY;
+    i2s_instance.wsPolarity = MXC_I2S_POL_NORMAL;
+    // Get only left channel data from on-board microphone.
+    // Right channel samples are zeros
+    i2s_instance.stereoMode = MXC_I2S_MONO_LEFT_CH;
+    i2s_instance.bitOrder   = MXC_I2S_MSB_FIRST;
+
+    i2s_instance.rawData    = NULL;
+    i2s_instance.txData     = NULL;
+    i2s_instance.rxData     = i2s_rx_buffer;
+    i2s_instance.length     = I2S_RX_BUFFER_SIZE;
+
+    int err;
     if ((err = MXC_I2S_Init(&i2s_instance)) != E_NO_ERROR)
     {
         LOG_MSG_WITH_ARGS(TraceFile::W_HAL_I2S_CPP,
@@ -379,66 +410,80 @@ static uint32_t w_hal_i2s_get_audio_sample(void *    p_buffer,
 {
     uint16_t num_byte_samples = 0; // Total number of bytes of samples
     uint32_t rx_size;              // Number of available samples in FIFO
-    samples_read = 0;
+    samples_read                          = 0;
+    const uint32_t word_size_bytes        = 1 << i2s_instance.wordSize;
+    uint32_t       samples_per_fifo_entry = 4 >> i2s_instance.wordSize;
 
     // Check how many number of samples are available
-    rx_size      = MXC_I2S->dmach0 >> MXC_F_I2S_DMACH0_RX_LVL_POS;
+    rx_size = MXC_I2S->dmach0 >> MXC_F_I2S_DMACH0_RX_LVL_POS;
 
     while ((rx_size) && (size))
     {
-        int32_t sample = MXC_I2S->fifoch0 >> NUM_DISCARD_LOWER_BITS;
-        sample         = hpf.filter(sample);
+        uint32_t fifoEntry = MXC_I2S->fifoch0;
 
-        if (discard_samples >= NUM_DISCARD_SAMPLES)
+        for (uint32_t sample_in_fifo_entry_index = 0;
+             sample_in_fifo_entry_index < samples_per_fifo_entry;
+             sample_in_fifo_entry_index++)
         {
-            if (p_buffer == nullptr)
+            int32_t sample =
+                fifoEntry >>
+                (word_size_bytes * sample_in_fifo_entry_index * CHAR_BIT);
+
+            sample = sample >> num_discard_lower_bits;
+            sample = hpf.filter(sample);
+
+            if (discard_samples >= NUM_DISCARD_SAMPLES)
             {
-                // If there is no buffer available, the i2s fifo
-                // needs to be flushed out, hence dropping samples
-                ++dropped_samples;
+                if (p_buffer == nullptr)
+                {
+                    // If there is no buffer available, the i2s fifo
+                    // needs to be flushed out, hence dropping samples
+                    ++dropped_samples;
+                }
+                else
+                {
+                    switch (BITS_PER_AUDIO_SAMPLE)
+                    {
+                        case BITS_PER_AUDIO_SAMPLE_8:
+                        {
+                            int8_t *inst_p_buffer =
+                                static_cast<int8_t *>(p_buffer);
+                            *inst_p_buffer++ = sample;
+                            p_buffer         = inst_p_buffer;
+                            break;
+                        }
+                        case BITS_PER_AUDIO_SAMPLE_16:
+                        {
+                            int16_t *inst_p_buffer =
+                                static_cast<int16_t *>(p_buffer);
+                            *inst_p_buffer++ = sample;
+                            p_buffer         = inst_p_buffer;
+                            break;
+                        }
+                        case BITS_PER_AUDIO_SAMPLE_32:
+                        {
+                            int32_t *inst_p_buffer =
+                                static_cast<int32_t *>(p_buffer);
+                            *inst_p_buffer++ = sample;
+                            p_buffer         = inst_p_buffer;
+                            break;
+                        }
+                        default:
+                        {
+                            SYSTEM_ASSERT_TRUE(false);
+                            break;
+                        }
+                    }
+
+                    samples_read++;
+                    size -= BYTES_PER_AUDIO_SAMPLE;
+                    num_byte_samples += BYTES_PER_AUDIO_SAMPLE;
+                }
             }
             else
             {
-                switch (BITS_PER_AUDIO_SAMPLE)
-                {
-                    case BITS_PER_AUDIO_SAMPLE_8:
-                    {
-                        int8_t *inst_p_buffer = static_cast<int8_t *>(p_buffer);
-                        *inst_p_buffer++      = sample;
-                        p_buffer              = inst_p_buffer;
-                        break;
-                    }
-                    case BITS_PER_AUDIO_SAMPLE_16:
-                    {
-                        int16_t *inst_p_buffer =
-                            static_cast<int16_t *>(p_buffer);
-                        *inst_p_buffer++ = sample;
-                        p_buffer         = inst_p_buffer;
-                        break;
-                    }
-                    case BITS_PER_AUDIO_SAMPLE_32:
-                    {
-                        int32_t *inst_p_buffer =
-                            static_cast<int32_t *>(p_buffer);
-                        *inst_p_buffer++ = sample;
-                        p_buffer         = inst_p_buffer;
-                        break;
-                    }
-                    default:
-                    {
-                        SYSTEM_ASSERT_TRUE(false);
-                        break;
-                    }
-                }
-
-                samples_read++;
-                size -= BYTES_PER_AUDIO_SAMPLE;
-                num_byte_samples += BYTES_PER_AUDIO_SAMPLE;
+                discard_samples++;
             }
-        }
-        else
-        {
-            discard_samples++;
         }
 
         rx_size--;

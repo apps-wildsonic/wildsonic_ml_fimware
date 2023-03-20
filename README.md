@@ -159,7 +159,21 @@ make TARGET=SIM
 To build for Maxim target (output file should be build/out/MAX78000/MAX78000-combined.elf):
 ```
 cd build
-make -j TARGET=MAX78000
+
+# Only select one of the builds from below.
+# If you need to switch between different FW builds
+# or if a header file has been modified,
+# make sure to do a clean first.
+make clean
+
+# Build FW for WildSonic Board
+make -j TARGET=MAX78000 BOARD=WS_Rev1
+
+# Build FW for MAX78000 FTHR Board (default uses codec max9867)
+make -j TARGET=MAX78000 BOARD=FTHR_RevA
+
+# Build FW for MAX78000 FTHR Board using on-board I2S microphone
+make -j TARGET=MAX78000 BOARD=FTHR_RevA I2S_PERIPHERAL=sph0645
 ```
 
 On WSL2, since you checked out the project folder somewhere in C: drive. You can navigate to that folder via the mounted /mnt/c/ drive in the WSL2 terminal.

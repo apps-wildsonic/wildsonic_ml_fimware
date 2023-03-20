@@ -1,0 +1,315 @@
+#if __CORE__ == AUDIO_CORE
+
+#include "w_hal_i2c.hpp"
+#include "w_hal_i2s.hpp" //I2S header file
+#include "w_hal_i2s_internal.hpp"
+#include "w_hal_system.hpp"
+
+#include "assert.hpp"
+#include "constants.hpp"
+#include "trace.hpp"
+
+static const uint32_t I2C_FREQUENCY         = 100000; // Standard frequency
+
+static const uint8_t  MAX9867_I2C_CHANNEL   = 0x01;
+static const uint16_t MAX9867_SLAVE_ADDRESS = 0x18;
+static const uint8_t  MAX9867_REG_ADDRESS_SIZE_BYTES = 1;
+static const uint8_t  MAX9867_REG_DATA_SIZE_BYTES    = 1;
+
+/**
+ * @brief Register addresses for Maxim MAX9867 Codec
+ */
+enum class MAX9867_CMD : uint8_t
+{
+    STATUS                          = 0x00,
+    JACK_SENSE                      = 0x01,
+    AUX_HIGH                        = 0x02,
+    AUX_LOW                         = 0x03,
+    INTERRUPT_ENABLE                = 0x04,
+    SYSTEM_CLOCK                    = 0x05,
+    STEREO_AUDIO_CLOCK_CONTROL_HIGH = 0x06,
+    STEREO_AUDIO_CLOCK_CONTROL_LOW  = 0x07,
+    INTERFACE_MODE_LOW              = 0x08,
+    INTERFACE_MODE_HIGH             = 0x09,
+    CODEC_FILTERS                   = 0x0A,
+    SIDETONE                        = 0x0B,
+    DAC_LEVEL                       = 0x0C,
+    ADC_LEVEL                       = 0x0D,
+    LEFT_LINE_INPUT_LEVEL           = 0x0E,
+    RIGHT_LINE_INPUT_LEVEL          = 0x0F,
+    LEFT_VOLUME_CONTROL             = 0x10,
+    RIGHT_VOLUME_CONTROL            = 0x11,
+    LEFT_MIC_GAIN                   = 0x12,
+    RIGHT_MIC_GAIN                  = 0x13,
+    ADC_INPUT                       = 0x14,
+    MICROPHONE                      = 0x15,
+    MODE                            = 0x16,
+    SYSTEM_SHUTDOWN                 = 0x17,
+    REVISION                        = 0xFF,
+};
+
+/**
+ * @brief Register address 0x05
+ */
+union system_clock_control_st
+{
+    uint8_t dw;
+    struct
+    {
+        uint8_t freq  : 4;
+        uint8_t psclk : 2;
+        uint8_t rsvd  : 2;
+    } bits;
+};
+
+/**
+ * @brief Register address 0x06
+ */
+union stereo_audio_clock_control_high_st
+{
+    uint8_t dw;
+    struct
+    {
+        uint8_t ni_high : 7;
+        uint8_t pll     : 1;
+    } bits;
+};
+
+/**
+ * @brief Register address 0x08
+ */
+union interface_mode_low_st
+{
+    uint8_t dw;
+    struct
+    {
+        uint8_t rsvd   : 2;
+        uint8_t tdm    : 1;
+        uint8_t hizoff : 1;
+        uint8_t dly    : 1;
+        uint8_t bci    : 1;
+        uint8_t wci    : 1;
+        uint8_t mas    : 1;
+    } bits;
+};
+
+/**
+ * @brief Register address 0x09
+ */
+union interface_mode_high_st
+{
+    uint8_t dw;
+    struct
+    {
+        uint8_t bsel    : 3;
+        uint8_t dmono   : 1;
+        uint8_t lvolfix : 1;
+        uint8_t rsvd    : 3;
+    } bits;
+};
+
+/**
+ * @brief Register address 0x0D
+ */
+union adc_level_st
+{
+    uint8_t dw;
+    struct
+    {
+        uint8_t avr : 4;
+        uint8_t avl : 4;
+    } bits;
+};
+
+/**
+ * @brief Register address 0x0E
+ *
+ */
+union left_line_input_level_st
+{
+    uint8_t dw;
+    struct
+    {
+        uint8_t ligl  : 4;
+        uint8_t rsvd0 : 2;
+        uint8_t lilm  : 1;
+        uint8_t rsvd1 : 1;
+    } bits;
+};
+
+/**
+ * @brief Register address 0x14
+ */
+union adc_input_st
+{
+    uint8_t dw;
+    struct
+    {
+        uint8_t auxen   : 1;
+        uint8_t auxcal  : 1;
+        uint8_t auxgain : 1;
+        uint8_t auxcap  : 1;
+        uint8_t mxinr   : 2;
+        uint8_t mxinl   : 2;
+    } bits;
+};
+
+/**
+ * @brief Register address 0x17
+ */
+union system_shutdown_st
+{
+    uint8_t dw;
+    struct
+    {
+        uint8_t adren : 1;
+        uint8_t adlen : 1;
+        uint8_t daren : 1;
+        uint8_t dalen : 1;
+        uint8_t rsvd  : 1;
+        uint8_t lnren : 1;
+        uint8_t lnlen : 1;
+        uint8_t shdn_ : 1;
+    } bits;
+};
+
+/**
+ * @brief Write to register on codec
+ *
+ * @param address register address
+ * @param word data to write to register
+ */
+static void i2c_write(MAX9867_CMD address, uint8_t word)
+{
+    wHalErrorCode error = w_hal_i2c_write_word<MAX9867_REG_ADDRESS_SIZE_BYTES,
+                                               MAX9867_REG_DATA_SIZE_BYTES>(
+        MAX9867_I2C_CHANNEL,
+        static_cast<uint8_t>(address),
+        word,
+        false,
+        MAX9867_SLAVE_ADDRESS,
+        true);
+    SYSTEM_ASSERT_EQUAL(error, wHalErrorCode::I2C_WRITE_COMPLETE);
+}
+
+/**
+ * @brief Initialization sequence for I2S Peripheral
+ *
+ * @return wHalErrorCode error code
+ */
+wHalErrorCode w_hal_i2s_init_peripheral()
+{
+    wHalErrorCode error = w_hal_i2c_init(MAX9867_I2C_CHANNEL,
+                                         whal_i2c_mode::MASTER,
+                                         I2C_FREQUENCY);
+    if (error != wHalErrorCode::NO_ERROR)
+    {
+        return error;
+    }
+
+    // Shutdown codec before configuration
+    system_shutdown_st system_shutdown;
+    system_shutdown.dw = 0;
+    i2c_write(MAX9867_CMD::SYSTEM_SHUTDOWN, system_shutdown.dw);
+
+    // Reset to POR state
+    i2c_write(MAX9867_CMD::INTERRUPT_ENABLE, 0x0);
+    i2c_write(MAX9867_CMD::SYSTEM_CLOCK, 0x0);
+    i2c_write(MAX9867_CMD::STEREO_AUDIO_CLOCK_CONTROL_HIGH, 0x0);
+    i2c_write(MAX9867_CMD::STEREO_AUDIO_CLOCK_CONTROL_LOW, 0x0);
+    i2c_write(MAX9867_CMD::INTERFACE_MODE_LOW, 0x0);
+    i2c_write(MAX9867_CMD::INTERFACE_MODE_HIGH, 0x0);
+    i2c_write(MAX9867_CMD::CODEC_FILTERS, 0x0);
+    i2c_write(MAX9867_CMD::SIDETONE, 0x0);
+    i2c_write(MAX9867_CMD::DAC_LEVEL, 0x0);
+    i2c_write(MAX9867_CMD::ADC_LEVEL, 0x0);
+    i2c_write(MAX9867_CMD::LEFT_LINE_INPUT_LEVEL, 0x0);
+    i2c_write(MAX9867_CMD::RIGHT_LINE_INPUT_LEVEL, 0x0);
+    i2c_write(MAX9867_CMD::LEFT_VOLUME_CONTROL, 0x0);
+    i2c_write(MAX9867_CMD::RIGHT_VOLUME_CONTROL, 0x0);
+    i2c_write(MAX9867_CMD::LEFT_MIC_GAIN, 0x0);
+    i2c_write(MAX9867_CMD::RIGHT_MIC_GAIN, 0x0);
+    i2c_write(MAX9867_CMD::ADC_INPUT, 0x0);
+    i2c_write(MAX9867_CMD::MICROPHONE, 0x0);
+    i2c_write(MAX9867_CMD::MODE, 0x0);
+
+    static_assert((CODEC_MCLOCK >= 10000000) && (CODEC_MCLOCK < 60000000),
+                  "CODEC M-CLOCK Frequency not supported");
+
+    system_clock_control_st system_clock_control;
+    system_clock_control.dw         = 0;
+    system_clock_control.bits.psclk = 1 + (CODEC_MCLOCK / 20000000);
+    i2c_write(MAX9867_CMD::SYSTEM_CLOCK, system_clock_control.dw);
+
+    // Digital PLL locks on to any externally supplied LRCLK signal
+    stereo_audio_clock_control_high_st stereo_audio_clock_control_high;
+    stereo_audio_clock_control_high.dw       = 0;
+    stereo_audio_clock_control_high.bits.pll = 1;
+    i2c_write(MAX9867_CMD::STEREO_AUDIO_CLOCK_CONTROL_HIGH,
+              stereo_audio_clock_control_high.dw);
+
+    // I2S-compatible mode, Hi-Z mode is off
+    interface_mode_low_st interface_mode_low;
+    interface_mode_low.dw          = 0;
+    interface_mode_low.bits.hizoff = 1;
+    interface_mode_low.bits.dly    = 1;
+    i2c_write(MAX9867_CMD::INTERFACE_MODE_LOW, interface_mode_low.dw);
+
+    // Enable line-in only to audio input mixer, Disable analog mic
+    adc_input_st adc_input;
+    adc_input.dw         = 0;
+    adc_input.bits.mxinl = 2;
+    i2c_write(MAX9867_CMD::ADC_INPUT, adc_input.dw);
+
+    // Set gain 0dB
+    adc_level_st adc_level;
+    adc_level.dw       = 0;
+    adc_level.bits.avl = 3;
+    i2c_write(MAX9867_CMD::ADC_LEVEL, adc_level.dw);
+
+    // Set line-input left gain 0dB
+    left_line_input_level_st left_line_input_level;
+    left_line_input_level.dw        = 0;
+    left_line_input_level.bits.lilm = 1;
+    left_line_input_level.bits.ligl = 12;
+    i2c_write(MAX9867_CMD::LEFT_LINE_INPUT_LEVEL, left_line_input_level.dw);
+
+    // Enable left ADC, left line-in and power up
+    system_shutdown.bits.adlen = 1;
+    system_shutdown.bits.shdn_ = 1;
+    system_shutdown.bits.lnlen = 1;
+    i2c_write(MAX9867_CMD::SYSTEM_SHUTDOWN, system_shutdown.dw);
+
+    error = w_hal_i2c_teardown(MAX9867_I2C_CHANNEL);
+
+    return error;
+}
+
+/**
+ * @brief Get I2S Control Bit lengths
+ *
+ * @param sample_length [out]: bits per sample over interface. Not to be
+ * confused with what software shifts down
+ * @param bits_per_ws [out]: number of cycles per channel when ws/lrclk toggles
+ */
+void w_hal_i2s_get_channel_lengths(uint32_t &sample_length,
+                                   uint32_t &bits_per_ws)
+{
+    static_assert(BITS_PER_AUDIO_SAMPLE == BITS_PER_AUDIO_SAMPLE_16,
+                  "Only 16-bit supported");
+    sample_length = 16;
+    bits_per_ws   = 16;
+}
+
+/**
+ * @brief Check whether SCLK and LRCLK is coming from peripheral
+ *
+ * @return true if SCLK and LRCLK is from peripheral
+ * @return false if SCLK and LRCLK is from controller
+ */
+bool w_hal_i2s_is_sck_from_peripheral()
+{
+    return false;
+}
+
+#endif // __CORE__ == AUDIO_CORE

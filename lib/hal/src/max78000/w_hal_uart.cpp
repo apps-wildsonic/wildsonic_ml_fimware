@@ -58,8 +58,9 @@ struct uart_channel_tracker_t
     mxc_uart_req_t      write_req;   // write request structure to MXC HAL
     uart_read_state_t   read_state;  // state of read operation
     uart_write_state_t  write_state; // state of write operation
-    uint16_t            read_buffer_length; // read buffer size
-    whal_voltage_select voltage_select;     // Voltage selected
+    uint16_t            read_buffer_length;  // read buffer size
+    whal_voltage_select voltage_select;      // Voltage selected
+    bool                flow_control_enable; // Flow Control enabled?
 };
 
 static uart_channel_tracker_t     uart_channel[MXC_UART_INSTANCES];
@@ -159,7 +160,7 @@ wHalErrorCode w_hal_uart_init(uint8_t channel, uint32_t baud_rate)
         uart_channel[channel].write_state = uart_write_state_t::NONE;
     }
     uart_channel[channel].voltage_select = whal_voltage_select::VOLTAGE_1V8;
-
+    uart_channel[channel].flow_control_enable = false;
 #ifdef USE_ASYNC
     NVIC_ClearPendingIRQ(MXC_UART_GET_IRQ(channel));
     NVIC_DisableIRQ(MXC_UART_GET_IRQ(channel));
@@ -226,21 +227,35 @@ wHalErrorCode w_hal_uart_set_voltage(uint32_t            channel,
     switch (channel)
     {
         case 0:
-            p_mxc_gpio_cfg                   = &gpio_cfg_uart0;
-            p_mxc_gpio_cfg_uart_flow         = &gpio_cfg_uart0_flow;
-            p_mxc_gpio_cfg_uart_flow_disable = &gpio_cfg_uart0_flow_disable;
+            p_mxc_gpio_cfg = &gpio_cfg_uart0;
+            if (uart_channel[channel].flow_control_enable)
+            {
+                p_mxc_gpio_cfg_uart_flow = &gpio_cfg_uart0_flow;
+            }
+            else
+            {
+                p_mxc_gpio_cfg_uart_flow_disable = &gpio_cfg_uart0_flow_disable;
+            }
             break;
         case 1:
-            p_mxc_gpio_cfg                   = &gpio_cfg_uart1;
-            p_mxc_gpio_cfg_uart_flow         = &gpio_cfg_uart1_flow;
+            p_mxc_gpio_cfg = &gpio_cfg_uart1;
+#if TARGET_NUM == 78000
+            // Only Channel 0 supports hardware based flow control
             p_mxc_gpio_cfg_uart_flow_disable = &gpio_cfg_uart1_flow_disable;
+#else
+            p_mxc_gpio_cfg_uart_flow = &gpio_cfg_uart1_flow;
+#endif // TARGET_NUM != 78000
             break;
         case 2:
             p_mxc_gpio_cfg = &gpio_cfg_uart2;
 #if defined(BOARD_FTHR_REVA)
-            p_mxc_gpio_cfg_uart_flow         = &gpio_cfg_uart2_flow;
+#if TARGET_NUM == 78000
+            // Only Channel 0 supports hardware based flow control
             p_mxc_gpio_cfg_uart_flow_disable = &gpio_cfg_uart2_flow_disable;
-#endif
+#else
+            p_mxc_gpio_cfg_uart_flow = &gpio_cfg_uart2_flow;
+#endif // TARGET_NUM != 78000
+#endif // defined(BOARD_FTHR_REVA)
             break;
         default:
             return wHalErrorCode::NOT_IMPLEMENTED;
@@ -614,6 +629,8 @@ wHalErrorCode w_hal_uart_set_flow_control(uint8_t channel, bool enable)
         flowCtrl = MXC_UART_FLOW_DIS;
     }
 #endif
+
+    uart_channel[channel].flow_control_enable = enable;
 
     int err = MXC_UART_SetFlowCtrl(MXC_UART_GET_UART(channel),
                                    flowCtrl,

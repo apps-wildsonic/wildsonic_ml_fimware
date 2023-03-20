@@ -122,6 +122,54 @@ wHalErrorCode w_hal_i2c_init(uint8_t       channel,
 }
 
 /**
+ * @brief Teardown a I2C interface
+ *
+ * @param channel I2C channel, must be less than max channels
+ * @return wHalErrorCode I2C_TEARDOWN_FAILED if something went wrong,
+ * NO_ERROR otherwise
+ */
+wHalErrorCode w_hal_i2c_teardown(uint8_t channel)
+{
+    mxc_i2c_regs_t *p_i2c_regs = MXC_I2C_GET_I2C(channel);
+
+    int             error      = MXC_I2C_Shutdown(p_i2c_regs);
+
+    if (error != E_NO_ERROR)
+    {
+        printf("Failed I2C teardown on channel %d with error 0x%x\n",
+               channel,
+               error);
+        return wHalErrorCode::I2C_TEARDOWN_FAILED;
+    }
+
+    switch (channel)
+    {
+        case 0:
+        {
+            NVIC_DisableIRQ(I2C0_IRQn);
+            break;
+        }
+        case 1:
+        {
+            NVIC_DisableIRQ(I2C1_IRQn);
+            break;
+        }
+        case 2:
+        {
+            NVIC_DisableIRQ(I2C2_IRQn);
+            break;
+        }
+        default:
+        {
+            SYSTEM_ASSERT_TRUE(false);
+            break;
+        }
+    }
+
+    return wHalErrorCode::NO_ERROR;
+}
+
+/**
  * @brief Call back function for I2C completion
  *
  * @param req I2C request information
@@ -159,6 +207,8 @@ static void i2c_callback_function(mxc_i2c_req_t *req, int error)
  * @param restart restart start condition after transfer
  * @param slave_address address of the the peripheral device (if this is master
  * mode)
+ * @param blocking should this function block until operation completes?
+ *
  * @return wHalErrorCode I2C_WRITE_FAILED/I2C_READ_FAILED if failed to write or
  * read, BUSY if another operation is occurring,
  * I2C_WRITE_COMPLETE/I2C_READ_COMPLETE if write/read completed,
@@ -170,7 +220,8 @@ wHalErrorCode w_hal_i2c_write_read_data(uint8_t        channel,
                                         uint8_t *      p_read_data,
                                         uint32_t       read_length,
                                         bool           restart,
-                                        uint16_t       slave_address)
+                                        uint16_t       slave_address,
+                                        bool           blocking)
 {
     wHalErrorCode fail_error;
 
@@ -209,19 +260,24 @@ wHalErrorCode w_hal_i2c_write_read_data(uint8_t        channel,
     if (i2c_channel[channel].mode == whal_i2c_mode::MASTER)
     {
 #ifdef USE_ASYNC
-        error = MXC_I2C_MasterTransactionAsync(p_req);
-#else
-        error = MXC_I2C_MasterTransaction(p_req);
-
-        if (read_length > 0)
+        if (!blocking)
         {
-            i2c_channel[channel].state = i2c_state_t::READ_DONE;
+            error = MXC_I2C_MasterTransactionAsync(p_req);
         }
         else
-        {
-            i2c_channel[channel].state = i2c_state_t::WRITE_DONE;
-        }
 #endif
+        {
+            error = MXC_I2C_MasterTransaction(p_req);
+
+            if (read_length > 0)
+            {
+                i2c_channel[channel].state = i2c_state_t::READ_DONE;
+            }
+            else
+            {
+                i2c_channel[channel].state = i2c_state_t::WRITE_DONE;
+            }
+        }
     }
     else
     {
@@ -250,6 +306,8 @@ wHalErrorCode w_hal_i2c_write_read_data(uint8_t        channel,
  * @param restart restart start condition after transfer
  * @param slave_address address of the the peripheral device (if this is master
  * mode)
+ * @param blocking should this function block until operation completes?
+ *
  * @return wHalErrorCode I2C_WRITE_FAILED if failed to write, BUSY if another
  * operation is occurring, I2C_WRITE_COMPLETE if write completed,
  * I2C_WRITE_IN_PROGRESS otherwise
@@ -258,7 +316,8 @@ wHalErrorCode w_hal_i2c_write_data(uint8_t        channel,
                                    const uint8_t *p_data,
                                    uint32_t       length,
                                    bool           restart,
-                                   uint16_t       slave_address)
+                                   uint16_t       slave_address,
+                                   bool           blocking)
 {
     return w_hal_i2c_write_read_data(channel,
                                      p_data,
@@ -266,7 +325,8 @@ wHalErrorCode w_hal_i2c_write_data(uint8_t        channel,
                                      nullptr,
                                      0,
                                      restart,
-                                     slave_address);
+                                     slave_address,
+                                     blocking);
 }
 
 /**
@@ -278,6 +338,8 @@ wHalErrorCode w_hal_i2c_write_data(uint8_t        channel,
  * @param restart restart start condition after transfer
  * @param slave_address address of the the peripheral device (if this is master
  * mode)
+ * @param blocking should this function block until operation completes?
+ *
  * @return wHalErrorCode I2C_READ_FAILED if failed to issue read, BUSY if
  * another operation is occurring, I2C_READ_COMPLETE if read completed,
  * I2C_READ_IN_PROGRESS otherwise
@@ -286,7 +348,8 @@ wHalErrorCode w_hal_i2c_read_data(uint8_t  channel,
                                   uint8_t *p_data,
                                   uint32_t length,
                                   bool     restart,
-                                  uint16_t slave_address)
+                                  uint16_t slave_address,
+                                  bool     blocking)
 {
     return w_hal_i2c_write_read_data(channel,
                                      nullptr,
@@ -294,7 +357,8 @@ wHalErrorCode w_hal_i2c_read_data(uint8_t  channel,
                                      p_data,
                                      length,
                                      restart,
-                                     slave_address);
+                                     slave_address,
+                                     blocking);
 }
 
 /**
