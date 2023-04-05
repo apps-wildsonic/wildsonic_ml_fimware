@@ -23,13 +23,12 @@ globals_t                      glbl;
 
 SHARED shared_t                shared_glbl;
 SHARED_BUFFER shared_buffers_t shared_buffers_glbl;
-TRACE_SHARED Trace::info_st shared_trace_glbl;
 
 /**
  * @brief
  * Initialize hal components
  */
-static void                 hal_init()
+static void                    hal_init()
 {
     wHalErrorCode error_code;
 

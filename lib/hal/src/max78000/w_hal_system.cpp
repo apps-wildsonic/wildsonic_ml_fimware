@@ -254,13 +254,17 @@ void w_hal_system_set_error_led(bool on)
     {
         // Other led need to be off for red to show
         LED_On(LED_RED);
+#ifdef BOARD_FTHR_REVA
         LED_Off(LED_BLUE);
         LED_Off(LED_GREEN);
+#endif
     }
     else
     {
         LED_Off(LED_RED);
+#ifdef BOARD_FTHR_REVA
         LED_On(LED_BLUE);
+#endif
     }
 }
 
@@ -273,13 +277,17 @@ void w_hal_system_set_activity_led(bool on)
 {
     if (on)
     {
+#ifdef BOARD_FTHR_REVA
         // Other led need to be off for green to show
         LED_Off(LED_BLUE);
+#endif
         LED_On(LED_GREEN);
     }
     else
     {
+#ifdef BOARD_FTHR_REVA
         LED_On(LED_BLUE);
+#endif
         LED_Off(LED_GREEN);
     }
 }

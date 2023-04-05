@@ -205,11 +205,16 @@ Then add the following lines to your .vscode/settings.json:
 On **Windows**:
 [Download and install LLVM-12.0.1](https://github.com/llvm/llvm-project/releases/tag/llvmorg-12.0.1)
 
+Note: You will need to add the path to the binaries (e.g. *C:\Program Files\LLVM\bin*) to the System Path environment
+variable.
+
 Then add the following lines to your .vscode/settings.json:
 ```
 "clang-format.executable": "clang-format",
 "editor.formatOnSave": true
 ```
+
+Note: Other plugins may conflict with this one, so make sure to uninstall other extensions that are not mentioned in this README to get the clang-format working in VS code.
 
 ### 2.4 Spellcheck
 
