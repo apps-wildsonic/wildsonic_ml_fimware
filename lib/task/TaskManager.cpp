@@ -1,5 +1,9 @@
 #include "TaskManager.hpp"
 #include "assert.hpp"
+#include "w_hal_rtc.hpp"
+#include "w_hal_system.hpp"
+
+#include <string.h>
 
 /**
  * @brief
@@ -9,6 +13,9 @@ void TaskManager::initialize()
 {
     num_tasks              = 0;
     registration_completed = false;
+
+    memset(task_weights, 0, sizeof(task_weights));
+    memset(pTasks, 0, sizeof(pTasks));
 }
 
 /**
@@ -36,11 +43,21 @@ void TaskManager::add_task(Task &task, uint32_t weight)
 void TaskManager::run_loop()
 {
     registration_completed = true;
+    time_t last_time       = w_hal_rtc_get_time();
 
     while (true)
     {
+        if (w_hal_rtc_get_time() - last_time >= 1)
+        {
+            last_time = w_hal_rtc_get_time();
+            w_hal_system_check_stack_guard();
+        }
+
         for (uint32_t task_iter = 0; task_iter < num_tasks; task_iter++)
         {
+            SYSTEM_ASSERT_NOT_EQUAL(pTasks[task_iter],
+                                    static_cast<Task *>(nullptr));
+
             if (pTasks[task_iter]->is_awake())
             {
                 pTasks[task_iter]->run_for_count(task_weights[task_iter]);

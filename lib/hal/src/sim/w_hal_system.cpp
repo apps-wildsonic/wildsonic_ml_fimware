@@ -25,6 +25,14 @@ wHalErrorCode w_hal_system_post_init()
 }
 
 /**
+ * @brief
+ * Check integrity of the stack memory guard region
+ */
+void w_hal_system_check_stack_guard()
+{
+}
+
+/**
  * @brief Attempts to get the semaphore
  *
  * @param index index of semaphore

@@ -3,6 +3,7 @@
 #include "w_hal_pm.hpp"
 #include "w_hal_rtc.hpp"
 
+#include "assert.hpp"
 #include "trace.hpp"
 
 #include "board.h"
@@ -20,6 +21,16 @@
 #include <time.h>
 
 extern volatile void const *__FlashStart_; // Defined in linker file
+extern volatile void const *__StackLimit;  // Defined in linker file
+
+static const uint32_t       STACK_GUARD_VALUES[] = {0xDEADFEED,
+                                              0x01234567,
+                                              0x89ABCEDE,
+                                              0xAABBCCDD,
+                                              0xEEFF0011,
+                                              0x22334455,
+                                              0x66778899,
+                                              0xFEEDDEAD};
 
 #if __CORE__ == CORE_0
 extern "C" void __attribute__((interrupt("machine"))) DMA0_IRQHandler(void)
@@ -125,6 +136,13 @@ wHalErrorCode w_hal_system_init(time_t *p_time)
     w_hal_pm_init();
 #endif // __CORE__ == PM_CORE
 
+    // Initialize stack guard region to a known value
+    // The stack guard is located at the bottom of the stack
+    // and is 32 bytes long
+    uint32_t *stack_guard =
+        reinterpret_cast<uint32_t *>(const_cast<void **>(&__StackLimit));
+    memcpy(stack_guard, STACK_GUARD_VALUES, sizeof(STACK_GUARD_VALUES));
+
     return error;
 }
 
@@ -144,6 +162,24 @@ wHalErrorCode w_hal_system_post_init()
     LOG_MSG(TraceFile::W_HAL_SYSTEM_CPP, "Post System Init Done\n");
 
     return wHalErrorCode::NO_ERROR;
+}
+
+/**
+ * @brief
+ * Check integrity of the stack memory guard region
+ */
+void w_hal_system_check_stack_guard()
+{
+    // Disable warning for stringop overflow
+    // This is a false positive as the stack guard is 32 bytes long
+#pragma GCC diagnostic push
+#pragma GCC diagnostic ignored "-Wstringop-overflow"
+    uint32_t *stack_guard =
+        reinterpret_cast<uint32_t *>(const_cast<void **>(&__StackLimit));
+    int compare =
+        memcmp(stack_guard, STACK_GUARD_VALUES, sizeof(STACK_GUARD_VALUES));
+    SYSTEM_ASSERT_EQUAL(compare, 0);
+#pragma GCC diagnostic pop
 }
 
 /**

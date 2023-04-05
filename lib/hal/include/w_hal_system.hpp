@@ -20,6 +20,12 @@ wHalErrorCode w_hal_system_init(time_t *p_time);
 
 /**
  * @brief
+ * Check integrity of the stack memory guard region
+ */
+void          w_hal_system_check_stack_guard();
+
+/**
+ * @brief
  * Finish general system-wide initialization
  *
  * @return wHalErrorCode error code if failure, NO_ERROR if successful
