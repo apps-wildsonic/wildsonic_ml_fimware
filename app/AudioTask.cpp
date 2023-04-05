@@ -92,8 +92,12 @@ void AudioTask::initialize(queues_info_t &queues_info)
     m_ocm_detect_done_pointer              = 0;
     m_ocm_start_pointer                    = 0;
 
-    m_ocm_size                             = shared_glbl.external_memory_size;
+#if OFF_CHIP_MEMORY_CORE == INVALID_CORE_NUM
+    m_ocm_size = 0;
+#else
+    m_ocm_size = shared_glbl.external_memory_size;
     SYSTEM_ASSERT_LTEQ(m_ocm_size, OCM_POINTER_WRAP_BIT_MASK);
+#endif
 
     m_stall_detect_requests = false;
     m_num_buffers_to_send   = 0;
@@ -137,6 +141,7 @@ bool AudioTask::handle_detect_response()
         hadResponse = true;
 
         SYSTEM_ASSERT_NOT_EQUAL(detect_response_id, INVALID_DETECT_MSG_ID);
+        SYSTEM_ASSERT_LT(detect_response_id, NUM_DETECT_REQUEST_MSGS);
         DetectRequestMsg &detect_msg   = m_p_detect_msgs[detect_response_id];
         const buffer_id_t buffer_id    = detect_msg.get_buffer_id();
         const MsgResponseStatus status = detect_msg.get_response_status();
@@ -192,7 +197,7 @@ bool AudioTask::handle_detect_response()
 #if DETECT_CORE == INVALID_CORE_NUM
                 detect_msg.set_response_status(
                     MsgResponseStatus::DETECT_SOUND_EVENT_DETECTED);
-                result = m_p_detect_response_queue->push(detect_request_id);
+                result = m_p_detect_response_queue->push(detect_response_id);
 #else
                 result = m_p_detect_request_queue->push(detect_response_id);
 #endif
@@ -449,6 +454,7 @@ void AudioTask::send_storage_request(time_t time, buffer_id_t buffer_id)
     bool result = m_storage_request_pool.pop(storage_request_id);
     SYSTEM_ASSERT_TRUE(result);
     SYSTEM_ASSERT_NOT_EQUAL(storage_request_id, INVALID_STORAGE_MSG_ID);
+    SYSTEM_ASSERT_LT(storage_request_id, NUM_STORAGE_REQUEST_MSGS);
     StorageRequestMsg &storage_msg = m_p_storage_msgs[storage_request_id];
 
     // Setup and send storage message
@@ -477,6 +483,7 @@ void AudioTask::send_comm_request(time_t      time,
     bool              result = m_comm_request_pool.pop(comm_request_id);
     SYSTEM_ASSERT_TRUE(result);
     SYSTEM_ASSERT_NOT_EQUAL(comm_request_id, INVALID_COMM_MSG_ID);
+    SYSTEM_ASSERT_LT(comm_request_id, NUM_COMM_REQUEST_MSGS);
     CommRequestMsg &comm_msg = m_p_comm_msgs[comm_request_id];
 
     comm_msg.initialize(time, buffer_id, remaining_buffers);
@@ -605,7 +612,20 @@ bool AudioTask::process_audio_samples()
             // responses have come back
             ++m_num_active_buffers;
 
+#if DETECT_CORE == INVALID_CORE_NUM
+            SYSTEM_ASSERT_LT(m_buffer_tracker.buffer_id, NUM_BUFFERS);
+            // Switch to direct write without detection
+            SYSTEM_ASSERT_EQUAL(
+                m_buffer_active_count[m_buffer_tracker.buffer_id],
+                0);
+            m_buffer_active_count[m_buffer_tracker.buffer_id] =
+                NUM_EXPECTED_COMM_STORAGE_RESPONSES;
+            m_audio_process_state = audio_process_state_t::SEND_COMM_REQUEST;
+
+            break;
+#else
             m_audio_process_state = audio_process_state_t::SEND_DETECT_REQUEST;
+#endif
         }
         // FALL-THROUGH
         case audio_process_state_t::SEND_DETECT_REQUEST:
@@ -619,6 +639,7 @@ bool AudioTask::process_audio_samples()
             if (m_num_buffers_to_send > 0)
             {
                 // Switch to direct write without detection
+                SYSTEM_ASSERT_LT(m_buffer_tracker.buffer_id, NUM_BUFFERS);
                 SYSTEM_ASSERT_EQUAL(
                     m_buffer_active_count[m_buffer_tracker.buffer_id],
                     0);
@@ -631,6 +652,7 @@ bool AudioTask::process_audio_samples()
             }
             else
             {
+                SYSTEM_ASSERT_LT(m_buffer_tracker.buffer_id, NUM_BUFFERS);
                 SYSTEM_ASSERT_EQUAL(
                     m_buffer_active_count[m_buffer_tracker.buffer_id],
                     0);
@@ -643,6 +665,7 @@ bool AudioTask::process_audio_samples()
                 SYSTEM_ASSERT_TRUE(result);
                 SYSTEM_ASSERT_NOT_EQUAL(detect_request_id,
                                         INVALID_DETECT_MSG_ID);
+                SYSTEM_ASSERT_LT(detect_request_id, NUM_DETECT_REQUEST_MSGS);
                 DetectRequestMsg &detect_msg =
                     m_p_detect_msgs[detect_request_id];
 
@@ -676,6 +699,7 @@ bool AudioTask::process_audio_samples()
             bool             result = m_ocm_request_pool.pop(ocm_request_id);
             SYSTEM_ASSERT_TRUE(result);
             SYSTEM_ASSERT_NOT_EQUAL(ocm_request_id, INVALID_OCM_MSG_ID);
+            SYSTEM_ASSERT_LT(ocm_request_id, NUM_OCM_REQUEST_MSGS);
             OCMRequestMsg &ocm_msg = m_p_ocm_msgs[ocm_request_id];
 
             // Setup and send ocm message
