@@ -30,6 +30,7 @@ static constexpr uint32_t AUDIO_SAMPLE_RATE_16KHz   = 16000;
 static constexpr uint32_t AUDIO_SAMPLE_RATE_32KHz   = 32000;
 static constexpr uint32_t AUDIO_SAMPLE_RATE_44_1KHz = 44100;
 static constexpr uint32_t AUDIO_SAMPLE_RATE_48KHz   = 48000;
+static constexpr uint32_t AUDIO_SAMPLE_RATE_96KHz   = 96000;
 
 // TODO: Below should be changed to dynamically configurable parameters
 static constexpr uint16_t NUM_AUDIO_CHANNELS        = 1;

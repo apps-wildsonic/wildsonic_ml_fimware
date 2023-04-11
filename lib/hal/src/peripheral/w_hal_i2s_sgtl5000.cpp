@@ -403,7 +403,7 @@ union dap_control_st
  */
 static uint16_t i2c_read(SGTL5000_CMD address)
 {
-    uint16_t read_word;
+    uint16_t read_word = 0;
     uint8_t  read_bytes[4];
 
     for (uint32_t index = 0; index < SGTL5000_REG_ADDRESS_SIZE_BYTES; index++)
@@ -620,6 +620,14 @@ wHalErrorCode w_hal_i2s_init_peripheral()
             clk_ctrl_reg.bits.sys_fs    = 2;
             break;
         }
+        case AUDIO_SAMPLE_RATE_96KHz:
+        {
+            // SYS_MCLK is not a standard multiple of Fs. Use PLL
+            clk_ctrl_reg.bits.mclk_freq = 3;
+            // Internal system sample rate is 48 kHz
+            clk_ctrl_reg.bits.sys_fs    = 3;
+            break;
+        }
         default:
         {
             // Unsupported sample rate
@@ -717,9 +725,9 @@ wHalErrorCode w_hal_i2s_init_peripheral()
     chip_pad_strength.bits.ctrl_clk  = 3;
     chip_pad_strength.bits.ctrl_data = 3;
     chip_pad_strength.bits.i2s_dout  = 1;
-    chip_pad_strength.bits.i2s_sclk  = 0;
-    chip_pad_strength.bits.i2s_lrclk = 0;
-    i2c_write(SGTL5000_CMD::CHIP_DAC_VOL, chip_pad_strength.dw);
+    chip_pad_strength.bits.i2s_sclk  = 1;
+    chip_pad_strength.bits.i2s_lrclk = 1;
+    i2c_write(SGTL5000_CMD::CHIP_PAD_STRENGTH, chip_pad_strength.dw);
 
     // set volume (lowest level)
     chip_ana_hp_ctrl_st chip_ana_hp_ctrl;

@@ -163,6 +163,9 @@ wHalErrorCode w_hal_uart_init(uint8_t channel, uint32_t baud_rate)
     uart_channel[channel].flow_control_enable = false;
 #ifdef USE_ASYNC
     NVIC_ClearPendingIRQ(MXC_UART_GET_IRQ(channel));
+#ifdef __riscv
+    NVIC_ClearPendingEVENT(MXC_UART_GET_IRQ(channel));
+#endif
     NVIC_DisableIRQ(MXC_UART_GET_IRQ(channel));
     NVIC_EnableIRQ(MXC_UART_GET_IRQ(channel));
 #endif
@@ -198,6 +201,9 @@ wHalErrorCode w_hal_uart_console_init(whal_uart_new_character_cb callback)
 
     NVIC_DisableIRQ(MXC_UART_GET_IRQ(CONSOLE_UART));
     NVIC_ClearPendingIRQ(MXC_UART_GET_IRQ(CONSOLE_UART));
+#ifdef __riscv
+    NVIC_ClearPendingEVENT(MXC_UART_GET_IRQ(CONSOLE_UART));
+#endif
     MXC_UART_EnableInt(MXC_UART_GET_UART(CONSOLE_UART),
                        MXC_F_UART_INT_EN_RX_THD);
     NVIC_EnableIRQ(MXC_UART_GET_IRQ(CONSOLE_UART));

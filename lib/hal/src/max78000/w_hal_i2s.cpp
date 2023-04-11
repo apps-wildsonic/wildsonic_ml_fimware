@@ -6,7 +6,6 @@
 #include "w_hal_rtc.hpp"
 
 #include "FifoQueue.hpp"
-#include "HPF.hpp"
 #include "assert.hpp"
 #include "constants.hpp"
 #include "trace.hpp"
@@ -22,7 +21,7 @@
 #include <cstring>
 
 // Number of samples to discard due to microphone charging cap effect
-static const uint32_t NUM_DISCARD_SAMPLES        = 10000;
+static const uint32_t NUM_DISCARD_SAMPLES        = AUDIO_SAMPLE_RATE;
 
 // MAX I2S Buffers in HAL
 static const uint32_t MAX_I2S_BUFFERS            = 2;
@@ -65,13 +64,9 @@ static int32_t        i2s_rx_buffer[I2S_RX_BUFFER_SIZE];
 // Struct which stores the configuration of I2S
 static mxc_i2s_req_t  i2s_instance;
 
-// High pass filter and coefficient
-static const uint32_t HPF_COEFF = 32604; // 0.995
-static HPF<int32_t, HPF_COEFF> hpf;
-
-static uint32_t                w_hal_i2s_get_audio_sample(void *    p_buffer,
-                                                          uint32_t  size,
-                                                          uint32_t &samples_read);
+static uint32_t       w_hal_i2s_get_audio_sample(void *    p_buffer,
+                                                 uint32_t  size,
+                                                 uint32_t &samples_read);
 
 extern "C" void __attribute__((interrupt("machine"))) I2S_IRQHandler(void)
 {
@@ -88,8 +83,8 @@ extern "C" void __attribute__((interrupt("machine"))) I2S_IRQHandler(void)
     {
         buffer_filled = false;
 
-        // Check if buffer is available. Otherwise fifo gets overrun and
-        // sample is dropped
+        // Check if buffer is available. Otherwise I2S fifo gets overrun and
+        // samples are dropped
         if (current_buffer_state_index == INVALID_BUFFER_STATE_INDEX)
         {
             uint8_t index;
@@ -148,18 +143,6 @@ extern "C" void __attribute__((interrupt("machine"))) I2S_IRQHandler(void)
  */
 wHalErrorCode w_hal_i2s_init()
 {
-    wHalErrorCode error = w_hal_i2s_init_peripheral();
-
-    if (error != wHalErrorCode::NO_ERROR)
-    {
-        LOG_MSG_WITH_ARGS(TraceFile::W_HAL_I2S_CPP,
-                          "Unable to initialize the codec/microphone. "
-                          "Got error 0x%x\n",
-                          static_cast<int>(error));
-    }
-
-    LOG_MSG(TraceFile::W_HAL_I2S_CPP, "Codec/Microphone enabled!\n");
-
     memset(i2s_rx_buffer, 0, sizeof(i2s_rx_buffer));
     free_index_queue.initialize();
     active_index_queue.initialize();
@@ -179,6 +162,18 @@ wHalErrorCode w_hal_i2s_init()
     discard_samples            = 0;
     dropped_samples            = 0;
     last_dropped_print_time    = 0;
+
+    wHalErrorCode error        = w_hal_i2s_init_peripheral();
+
+    if (error != wHalErrorCode::NO_ERROR)
+    {
+        LOG_MSG_WITH_ARGS(TraceFile::W_HAL_I2S_CPP,
+                          "Unable to initialize the codec/microphone. "
+                          "Got error 0x%x\n",
+                          static_cast<int>(error));
+    }
+
+    LOG_MSG(TraceFile::W_HAL_I2S_CPP, "Codec/Microphone enabled!\n");
 
     // Configure I2S interface parameters
     uint32_t sample_length;
@@ -298,8 +293,6 @@ wHalErrorCode w_hal_i2s_init()
 
     LOG_MSG(TraceFile::W_HAL_I2S_CPP, "I2S Init Done\n");
 
-    hpf.initialize();
-
     return (wHalErrorCode::NO_ERROR);
 }
 
@@ -412,36 +405,69 @@ static uint32_t w_hal_i2s_get_audio_sample(void *    p_buffer,
     uint32_t rx_size;              // Number of available samples in FIFO
     samples_read                          = 0;
     const uint32_t word_size_bytes        = 1 << i2s_instance.wordSize;
-    uint32_t       samples_per_fifo_entry = 4 >> i2s_instance.wordSize;
+    const uint32_t samples_per_fifo_entry = 4 >> i2s_instance.wordSize;
 
     // Check how many number of samples are available
     rx_size = MXC_I2S->dmach0 >> MXC_F_I2S_DMACH0_RX_LVL_POS;
 
     while ((rx_size) && (size))
     {
-        uint32_t fifoEntry = MXC_I2S->fifoch0;
+        uint32_t fifo_entry = MXC_I2S->fifoch0;
 
-        for (uint32_t sample_in_fifo_entry_index = 0;
-             sample_in_fifo_entry_index < samples_per_fifo_entry;
-             sample_in_fifo_entry_index++)
+        if (discard_samples < NUM_DISCARD_SAMPLES)
         {
-            int32_t sample =
-                fifoEntry >>
-                (word_size_bytes * sample_in_fifo_entry_index * CHAR_BIT);
+            discard_samples += samples_per_fifo_entry;
+        }
+        else if (p_buffer == nullptr)
+        {
+            // If there is no buffer available, the i2s fifo
+            // needs to be flushed out, hence dropping samples
+            dropped_samples += samples_per_fifo_entry;
+        }
+        else
+        {
+            // Remaining size in buffer should be aligned in size with the
+            // samples returned from the fifo
+            SYSTEM_ASSERT_GTEQ(size,
+                               BYTES_PER_AUDIO_SAMPLE * samples_per_fifo_entry);
 
-            sample = sample >> num_discard_lower_bits;
-            sample = hpf.filter(sample);
-
-            if (discard_samples >= NUM_DISCARD_SAMPLES)
+            // Optimization here to avoid multiple access to memory in a loop if
+            // the number of usable bits in the fifo entry matches the max
+            // possible bits per fifo entry
+            if ((samples_per_fifo_entry * BITS_PER_AUDIO_SAMPLE) ==
+                (sizeof(fifo_entry) * CHAR_BIT))
             {
-                if (p_buffer == nullptr)
+                switch (BITS_PER_AUDIO_SAMPLE)
                 {
-                    // If there is no buffer available, the i2s fifo
-                    // needs to be flushed out, hence dropping samples
-                    ++dropped_samples;
+                    case BITS_PER_AUDIO_SAMPLE_8:
+                    case BITS_PER_AUDIO_SAMPLE_16:
+                    case BITS_PER_AUDIO_SAMPLE_32:
+                    {
+                        int32_t *inst_p_buffer =
+                            static_cast<int32_t *>(p_buffer);
+                        *inst_p_buffer++ = fifo_entry;
+                        p_buffer         = inst_p_buffer;
+                        break;
+                    }
+                    default:
+                    {
+                        SYSTEM_ASSERT_TRUE(false);
+                        break;
+                    }
                 }
-                else
+            }
+            else
+            {
+                for (uint32_t sample_in_fifo_entry_index = 0;
+                     sample_in_fifo_entry_index < samples_per_fifo_entry;
+                     sample_in_fifo_entry_index++)
                 {
+                    int32_t sample =
+                        fifo_entry >> (word_size_bytes *
+                                       sample_in_fifo_entry_index * CHAR_BIT);
+
+                    sample = sample >> num_discard_lower_bits;
+
                     switch (BITS_PER_AUDIO_SAMPLE)
                     {
                         case BITS_PER_AUDIO_SAMPLE_8:
@@ -474,16 +500,12 @@ static uint32_t w_hal_i2s_get_audio_sample(void *    p_buffer,
                             break;
                         }
                     }
-
-                    samples_read++;
-                    size -= BYTES_PER_AUDIO_SAMPLE;
-                    num_byte_samples += BYTES_PER_AUDIO_SAMPLE;
                 }
             }
-            else
-            {
-                discard_samples++;
-            }
+
+            samples_read += samples_per_fifo_entry;
+            size -= BYTES_PER_AUDIO_SAMPLE * samples_per_fifo_entry;
+            num_byte_samples += BYTES_PER_AUDIO_SAMPLE * samples_per_fifo_entry;
         }
 
         rx_size--;
