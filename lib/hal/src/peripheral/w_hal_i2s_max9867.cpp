@@ -15,6 +15,22 @@ static const uint8_t  MAX9867_I2C_CHANNEL   = 0x01;
 static const uint16_t MAX9867_SLAVE_ADDRESS = 0x18;
 static const uint8_t  MAX9867_REG_ADDRESS_SIZE_BYTES = 1;
 static const uint8_t  MAX9867_REG_DATA_SIZE_BYTES    = 1;
+static const int MIN_GAIN_TIMES_TEN = -180; // Min total gain offered by a codec
+static const int MAX_GAIN_TIMES_TEN = 270;  // Max total gain offered by a codec
+static const int FIRST_CYCLE_ADC_GAIN_MSB      = 120; // 12Db gain at 0xF
+                                                      // ADC_Gain value and
+                                                      // 0x0 LineIn_Gain value
+
+static const int SECOND_CYCLE_ADC_GAIN_MSB     = -40; //-4Db gain at 0xF
+                                                      // ADC_Gain value and
+                                                      // 0x8 LineIn_Gain value
+
+static const int THIRD_CYCLE_ADC_GAIN_LSB      = -50; //-5Db gain at 0x2
+                                                      // ADC_Gain value and
+                                                      // 0xF LineIn_Gain value
+
+static const int DIFFERENCE_BETWEEN_GAINS      = 10;
+static const int HALF_DIFFERENCE_BETWEEN_GAINS = DIFFERENCE_BETWEEN_GAINS / 2;
 
 /**
  * @brief Register addresses for Maxim MAX9867 Codec
@@ -174,6 +190,94 @@ union system_shutdown_st
 };
 
 /**
+ * @brief Get the gain reg field values object
+ *
+ * @param ADC_Gain[out]: a register value to set for specific ADC_Gain
+ * @param LineIn_Gain[out]: a register value to set for specific LineIN_Gain
+ */
+static void get_gain_reg_field_values(uint8_t *ADC_Gain, uint8_t *LineIn_Gain)
+{
+    int quotient, remainder, reg_val;
+    quotient  = AUDIO_GAIN_TIMES_TEN / AUDIO_GAIN_DIVIDER;
+    remainder = abs(AUDIO_GAIN_TIMES_TEN % AUDIO_GAIN_DIVIDER);
+    if (AUDIO_GAIN_TIMES_TEN >= MAX_GAIN_TIMES_TEN)
+    {
+        *LineIn_Gain = 0x0;
+        *ADC_Gain    = 0x0;
+        LOG_MSG_WITH_ARGS(TraceFile::W_HAL_I2S_CPP,
+                          "The gain is out of bound, After clipping the"
+                          "selected gain is : %d\n",
+                          (MAX_GAIN_TIMES_TEN / AUDIO_GAIN_DIVIDER));
+    }
+    else if (AUDIO_GAIN_TIMES_TEN <= MIN_GAIN_TIMES_TEN)
+    {
+        *LineIn_Gain = 0xF;
+        *ADC_Gain    = 0xF;
+        LOG_MSG_WITH_ARGS(TraceFile::W_HAL_I2S_CPP,
+                          "The gain is out of bound, After clipping the"
+                          "selected gain is : %d\n",
+                          (MAX_GAIN_TIMES_TEN / AUDIO_GAIN_DIVIDER));
+    }
+
+    // Here the gain is divided into 3 bands. LineIn_Gain will be constants in
+    // different bands,by varying ADC_Gain we will get full range of values
+    else
+    {
+        // In first cycle the LineIn_Gain is set to 0x00 and by varying ADC_Gain
+        // from 0x00 to 0x0F,we can get the total gain value in the range of
+        // 12Db to 27Db
+        if (AUDIO_GAIN_TIMES_TEN >= FIRST_CYCLE_ADC_GAIN_MSB)
+        {
+            *LineIn_Gain = 0x0;
+            reg_val      = (MAX_GAIN_TIMES_TEN / AUDIO_GAIN_DIVIDER) - quotient;
+        }
+
+        // In Second cycle the LineIn_Gain is set to 0x08 and by varying
+        // ADC_Gain from 0x00 to 0x0F, we can get the total gain value in the
+        // range of -4Db to 11Db.
+        else if (AUDIO_GAIN_TIMES_TEN >= SECOND_CYCLE_ADC_GAIN_MSB)
+        {
+            *LineIn_Gain = 0x8;
+            reg_val =
+                (FIRST_CYCLE_ADC_GAIN_MSB / AUDIO_GAIN_DIVIDER) - quotient - 1;
+        }
+
+        // In third cycle the LineIn_Gain is set to 0x0F and by varying ADC_Gain
+        // from 0x00 to 0x0F, we can get the total gain value in the range of
+        // -18Db to -5Db
+        else
+        {
+            *LineIn_Gain = 0xF;
+            reg_val =
+                2 + (THIRD_CYCLE_ADC_GAIN_LSB / AUDIO_GAIN_DIVIDER) - quotient;
+        }
+        if (remainder == 0)
+        {
+            *ADC_Gain = reg_val;
+        }
+        else
+        {
+            if (remainder < HALF_DIFFERENCE_BETWEEN_GAINS)
+            {
+                LOG_MSG_WITH_ARGS(TraceFile::W_HAL_I2S_CPP,
+                                  "The gain is out of bound, After clipping the"
+                                  "selected gain is : %d\n",
+                                  quotient);
+                *ADC_Gain = reg_val;
+            }
+            else
+            {
+                LOG_MSG_WITH_ARGS(TraceFile::W_HAL_I2S_CPP,
+                                  "The gain is out of bound, After clipping the"
+                                  "selected gain is : %d\n",
+                                  quotient + 1);
+                *ADC_Gain = reg_val + 1;
+            }
+        }
+    }
+}
+
+/**
  * @brief Write to register on codec
  *
  * @param address register address
@@ -261,17 +365,19 @@ wHalErrorCode w_hal_i2s_init_peripheral()
     adc_input.bits.mxinl = 2;
     i2c_write(MAX9867_CMD::ADC_INPUT, adc_input.dw);
 
-    // Set gain 0dB
+    uint8_t ADC_Gain, LineIn_Gain;
+    // Set ADC gain
+    get_gain_reg_field_values(&ADC_Gain, &LineIn_Gain);
     adc_level_st adc_level;
     adc_level.dw       = 0;
-    adc_level.bits.avl = 3;
+    adc_level.bits.avl = ADC_Gain;
     i2c_write(MAX9867_CMD::ADC_LEVEL, adc_level.dw);
 
-    // Set line-input left gain 0dB
+    // Set line-input left gain
     left_line_input_level_st left_line_input_level;
     left_line_input_level.dw        = 0;
     left_line_input_level.bits.lilm = 1;
-    left_line_input_level.bits.ligl = 12;
+    left_line_input_level.bits.ligl = LineIn_Gain;
     i2c_write(MAX9867_CMD::LEFT_LINE_INPUT_LEVEL, left_line_input_level.dw);
 
     // Enable left ADC, left line-in and power up
@@ -290,7 +396,8 @@ wHalErrorCode w_hal_i2s_init_peripheral()
  *
  * @param sample_length [out]: bits per sample over interface. Not to be
  * confused with what software shifts down
- * @param bits_per_ws [out]: number of cycles per channel when ws/lrclk toggles
+ * @param bits_per_ws [out]: number of cycles per channel when ws/lrclk
+ * toggles
  */
 void w_hal_i2s_get_channel_lengths(uint32_t &sample_length,
                                    uint32_t &bits_per_ws)

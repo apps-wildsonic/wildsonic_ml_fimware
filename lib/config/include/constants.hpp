@@ -32,12 +32,17 @@ static constexpr uint32_t AUDIO_SAMPLE_RATE_44_1KHz = 44100;
 static constexpr uint32_t AUDIO_SAMPLE_RATE_48KHz   = 48000;
 static constexpr uint32_t AUDIO_SAMPLE_RATE_96KHz   = 96000;
 
+static constexpr uint8_t  AUDIO_GAIN_DIVIDER = 10; // To get the original value
+                                                   // from AUDIO_GAIN_TIMES_TEN
+
 // TODO: Below should be changed to dynamically configurable parameters
-static constexpr uint16_t NUM_AUDIO_CHANNELS        = 1;
-static constexpr uint32_t AUDIO_SAMPLE_RATE         = AUDIO_SAMPLE_RATE_16KHz;
+static constexpr int      AUDIO_GAIN         = 5;
+static constexpr int      AUDIO_GAIN_TIMES_TEN  = AUDIO_GAIN * 10;
+static constexpr uint16_t NUM_AUDIO_CHANNELS    = 1;
+static constexpr uint32_t AUDIO_SAMPLE_RATE     = AUDIO_SAMPLE_RATE_16KHz;
 
 // Size of audio sample to store in buffer
-static constexpr uint32_t BITS_PER_AUDIO_SAMPLE     = BITS_PER_AUDIO_SAMPLE_16;
+static constexpr uint32_t BITS_PER_AUDIO_SAMPLE = BITS_PER_AUDIO_SAMPLE_16;
 static constexpr uint32_t BYTES_PER_AUDIO_SAMPLE =
     BITS_PER_AUDIO_SAMPLE / CHAR_BIT;
 

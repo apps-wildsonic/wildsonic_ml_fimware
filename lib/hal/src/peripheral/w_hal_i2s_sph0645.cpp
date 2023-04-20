@@ -20,6 +20,12 @@
  */
 wHalErrorCode w_hal_i2s_init_peripheral()
 {
+    // No support for gain adjustments
+    if (GAIN_TIMES_TEN != 0)
+    {
+        LOG_MSG(TraceFile::W_HAL_I2S_SPH_CPP,
+                "No support for gain adjustments\n");
+    }
     static_assert(BITS_PER_AUDIO_SAMPLE == BITS_PER_AUDIO_SAMPLE_16,
                   "Only support 16-bit samples here");
 

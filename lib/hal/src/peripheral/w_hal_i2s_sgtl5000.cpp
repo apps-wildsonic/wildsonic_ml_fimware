@@ -16,6 +16,19 @@ static const uint8_t  SGTL5000_I2C_CHANNEL   = 0x01;
 static const uint16_t SGTL5000_SLAVE_ADDRESS = 0x0A;
 static const uint8_t  SGTL5000_REG_ADDRESS_SIZE_BYTES = 2;
 static const uint8_t  SGTL5000_REG_DATA_SIZE_BYTES    = 2;
+static const int      DIFFERENCE_BETWEEN_GAINS        = 15;
+static const int      HALF_DIFFERENCE_BETWEEN_GAINS =
+    (DIFFERENCE_BETWEEN_GAINS - 1) / 2 + 1;
+static const int MAX_GAIN_TIMES_TEN =
+    225; // Max Gain in multiple of ten in normal operation
+static const int MIN_GAIN_TIMES_TEN =
+    0; // Min Gain in multiple of ten in normal operation
+static const int M6DB_MAX_GAIN_TIMES_TEN =
+    165; // Max Gain in M6DB operation, i.e reduction of gain value by 6Db than
+         // normal operation
+static const int M6DB_MIN_GAIN_TIMES_TEN =
+    -60; // Min Gain in M6DB operation, i.e reduction of gain value by 6Db than
+         // normal operation
 
 /**
  * @brief Register addresses for TI SGTL5000 Codec
@@ -396,6 +409,71 @@ union dap_control_st
 };
 
 /**
+ * @brief Get the gain reg field values object
+ *
+ * @param ADC_Gain[out]: Register value to set for specific ADC_Gain value
+ * @param adc_vol_m6db[out]: set if AUDIO_GAIN_TIMES_TEN is less than zero
+ */
+void static get_gain_reg_field_values(uint8_t *ADC_Gain, uint8_t *adc_vol_m6db)
+{
+    int min_gain_times_ten = MIN_GAIN_TIMES_TEN;
+    int max_gain_times_ten = MAX_GAIN_TIMES_TEN;
+    if (AUDIO_GAIN_TIMES_TEN < 0)
+    {
+        *adc_vol_m6db      = 1;
+        min_gain_times_ten = M6DB_MIN_GAIN_TIMES_TEN;
+        max_gain_times_ten = M6DB_MAX_GAIN_TIMES_TEN;
+    }
+    if (AUDIO_GAIN_TIMES_TEN <= min_gain_times_ten)
+    {
+        LOG_MSG_WITH_ARGS(TraceFile::W_HAL_I2S_SGTL_CPP,
+                          "The gain is out of bounds, After clipping, the "
+                          "selected gain is : %d\n",
+                          min_gain_times_ten);
+        *ADC_Gain = 0x0;
+    }
+    else if (AUDIO_GAIN_TIMES_TEN >= max_gain_times_ten)
+    {
+        LOG_MSG_WITH_ARGS(TraceFile::W_HAL_I2S_SGTL_CPP,
+                          "The gain is out of bounds, After clipping, the "
+                          "selected gain is : %d/10\n",
+                          max_gain_times_ten);
+        *ADC_Gain = 0xF;
+    }
+    else
+    {
+        uint8_t quotient, remainder;
+        quotient  = AUDIO_GAIN_TIMES_TEN / DIFFERENCE_BETWEEN_GAINS;
+        remainder = AUDIO_GAIN_TIMES_TEN % DIFFERENCE_BETWEEN_GAINS;
+        if (remainder == 0)
+        {
+            *ADC_Gain = quotient;
+        }
+        else
+        {
+            if (remainder < HALF_DIFFERENCE_BETWEEN_GAINS)
+            {
+                LOG_MSG_WITH_ARGS(
+                    TraceFile::W_HAL_I2S_SGTL_CPP,
+                    "The gain is out of bounds, After clipping, the "
+                    "selected gain is :%d\n",
+                    DIFFERENCE_BETWEEN_GAINS * quotient);
+                *ADC_Gain = quotient;
+            }
+            else
+            {
+                LOG_MSG_WITH_ARGS(
+                    TraceFile::W_HAL_I2S_SGTL_CPP,
+                    "The gain is out of bounds, After clipping, the "
+                    "selected gain is : %d\n",
+                    DIFFERENCE_BETWEEN_GAINS * (quotient + 1));
+                *ADC_Gain = quotient + 1;
+            }
+        }
+    }
+}
+
+/**
  * @brief Read from register on codec
  *
  * @param address register address
@@ -699,9 +777,14 @@ wHalErrorCode w_hal_i2s_init_peripheral()
     dap_control.bits.mix_en = 0;
     i2c_write(SGTL5000_CMD::DAP_CONTROL, dap_control.dw);
 
+    // Set ADC_Gain
+    uint8_t              ADC_Gain, adc_vol_m6db;
     chip_ana_adc_ctrl_st chip_ana_adc_ctrl;
-    chip_ana_adc_ctrl.dw                = 0;
-    chip_ana_adc_ctrl.bits.adc_vol_left = 5;
+    chip_ana_adc_ctrl.dw = 0;
+    get_gain_reg_field_values(&ADC_Gain, &adc_vol_m6db);
+    chip_ana_adc_ctrl.bits.adc_vol_m6db = adc_vol_m6db; // ADC volume range
+                                                        // reduction by 6.0 Db
+    chip_ana_adc_ctrl.bits.adc_vol_left = ADC_Gain;
     i2c_write(SGTL5000_CMD::CHIP_ANA_ADC_CTRL, chip_ana_adc_ctrl.dw);
 
     // Enable ADC High-Pass Filter, Mute both channels of DAC
