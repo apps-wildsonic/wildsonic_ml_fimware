@@ -540,6 +540,7 @@ static void i2c_write(SGTL5000_CMD address, uint16_t word)
         false,
         SGTL5000_SLAVE_ADDRESS,
         true);
+
     SYSTEM_ASSERT_EQUAL(error, wHalErrorCode::I2C_WRITE_COMPLETE);
 }
 
@@ -861,6 +862,55 @@ void w_hal_i2s_get_channel_lengths(uint32_t &sample_length,
 bool w_hal_i2s_is_sck_from_peripheral()
 {
     return I2S_PERIPHERAL_MASTER;
+}
+
+/**
+ * @brief Teardown sequence for I2S Peripheral
+ *
+ * @return wHalErrorCode error code
+ */
+wHalErrorCode w_hal_i2s_teardown_peripheral()
+{
+    wHalErrorCode error = w_hal_i2c_init(SGTL5000_I2C_CHANNEL,
+                                         whal_i2c_mode::MASTER,
+                                         I2C_FREQUENCY);
+    if (error != wHalErrorCode::NO_ERROR)
+    {
+        return error;
+    }
+
+    // Disable ADC
+    chip_ana_ctrl_st chip_ana_ctrl;
+    chip_ana_ctrl.dw            = 0;
+    chip_ana_ctrl.bits.mute_adc = 1;
+    chip_ana_ctrl.bits.mute_hp  = 1;
+    chip_ana_ctrl.bits.mute_lo  = 1;
+    i2c_write(SGTL5000_CMD::CHIP_ANA_CTRL, chip_ana_ctrl.dw);
+
+    w_hal_system_delay_ms(10);
+
+    // Disable I2S
+    chip_i2s_ctrl_reg_st chip_i2s_ctrl_reg;
+    chip_i2s_ctrl_reg.dw = 0;
+    i2c_write(SGTL5000_CMD::CHIP_I2S_CTRL, chip_i2s_ctrl_reg.dw);
+
+    w_hal_system_delay_ms(10);
+
+    // power down all digital stuff
+    chip_dig_power_st chip_dig_power;
+    chip_dig_power.dw = 0;
+    i2c_write(SGTL5000_CMD::CHIP_DIG_POWER, chip_dig_power.dw);
+
+    w_hal_system_delay_ms(10);
+
+    // Power down everything
+    chip_ana_power_st chip_ana_power;
+    chip_ana_power.dw = 0;
+    i2c_write(SGTL5000_CMD::CHIP_ANA_POWER, chip_ana_power.dw);
+
+    w_hal_system_delay_ms(10);
+
+    return w_hal_i2c_teardown(SGTL5000_I2C_CHANNEL);
 }
 
 #endif // __CORE__ == AUDIO_CORE

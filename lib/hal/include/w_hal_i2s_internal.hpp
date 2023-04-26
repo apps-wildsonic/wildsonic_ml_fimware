@@ -32,4 +32,11 @@ void               w_hal_i2s_get_channel_lengths(uint32_t &sample_length,
  */
 bool               w_hal_i2s_is_sck_from_peripheral();
 
+/**
+ * @brief Teardown sequence for I2S Peripheral
+ *
+ * @return wHalErrorCode error code
+ */
+wHalErrorCode      w_hal_i2s_teardown_peripheral();
+
 #endif // LIB_HAL_INCLUDE_W_HAL_I2S_INTERNAL_HPP

@@ -419,4 +419,32 @@ bool w_hal_i2s_is_sck_from_peripheral()
     return false;
 }
 
+/**
+ * @brief Teardown sequence for I2S Peripheral
+ *
+ * @return wHalErrorCode error code
+ */
+wHalErrorCode w_hal_i2s_teardown_peripheral()
+{
+    wHalErrorCode error = w_hal_i2c_init(MAX9867_I2C_CHANNEL,
+                                         whal_i2c_mode::MASTER,
+                                         I2C_FREQUENCY);
+    if (error != wHalErrorCode::NO_ERROR)
+    {
+        return error;
+    }
+
+    // Turnoff the clock
+    system_clock_control_st system_clock_control;
+    system_clock_control.dw = 0;
+    i2c_write(MAX9867_CMD::SYSTEM_CLOCK, system_clock_control.dw);
+
+    // Shutdown codec
+    system_shutdown_st system_shutdown;
+    system_shutdown.dw = 0;
+    i2c_write(MAX9867_CMD::SYSTEM_SHUTDOWN, system_shutdown.dw);
+
+    return w_hal_i2c_teardown(MAX9867_I2C_CHANNEL);
+}
+
 #endif // __CORE__ == AUDIO_CORE

@@ -21,7 +21,7 @@
 wHalErrorCode w_hal_i2s_init_peripheral()
 {
     // No support for gain adjustments
-    if (GAIN_TIMES_TEN != 0)
+    if (AUDIO_GAIN_TIMES_TEN != 0)
     {
         LOG_MSG(TraceFile::W_HAL_I2S_SPH_CPP,
                 "No support for gain adjustments\n");
@@ -69,6 +69,15 @@ void w_hal_i2s_get_channel_lengths(uint32_t &sample_length,
 bool w_hal_i2s_is_sck_from_peripheral()
 {
     return false;
+}
+
+/**
+ * @brief Teardown sequence for I2S Peripheral
+ *
+ * @return wHalErrorCode error code
+ */
+wHalErrorCode w_hal_i2s_teardown_peripheral()
+{
 }
 
 #endif // __CORE__ == AUDIO_CORE

@@ -521,15 +521,25 @@ static uint32_t w_hal_i2s_get_audio_sample(void *    p_buffer,
  */
 wHalErrorCode w_hal_i2s_teardown()
 {
+    // Disable I2S interrupt
+    NVIC_DisableIRQ(I2S_IRQn);
+#ifdef __riscv
+    NVIC_DisableEVENT(I2S_IRQn);
+#endif
+
+    // Disable RX FIFO Threshold Interrupt
+    MXC_I2S_DisableInt(MXC_F_I2S_INTEN_RX_THD_CH0);
+
     // Shutdown the I2S function
-    if (MXC_I2S_Shutdown() == 1)
-    {
-        return (wHalErrorCode::NO_ERROR);
-    }
-    else
+    if (MXC_I2S_Shutdown() != E_NO_ERROR)
     {
         return (wHalErrorCode::I2S_SHUTDOWN_FAILED);
     }
+
+    // Now turn off the peripheral
+    wHalErrorCode error = w_hal_i2s_teardown_peripheral();
+
+    return error;
 }
 
 #endif // __CORE__ == AUDIO_CORE
