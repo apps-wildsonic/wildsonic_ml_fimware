@@ -114,4 +114,12 @@ void               w_hal_ocm_setup_hold();
  */
 void               w_hal_ocm_set_hold(bool select);
 
+/**
+ * @brief Teardown the OCM peripheral
+ *
+ * @return wHalErrorCode SPI_SHUTDOWN_FAILED if teardown cannot be complete,
+ * NO_ERROR otherwise
+ */
+wHalErrorCode      w_hal_ocm_teardown_peripheral();
+
 #endif // LIB_HAL_W_HAL_OCM_INTERNAL_HPP

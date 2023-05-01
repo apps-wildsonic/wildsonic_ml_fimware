@@ -96,4 +96,12 @@ wHalErrorCode w_hal_spi_check_status(uint8_t channel);
  */
 wHalErrorCode w_hal_spi_clear_completion_status(uint8_t channel);
 
+/**
+ * @brief SPI Teardown function
+ *
+ * @return wHalErrorCode SPI_SHUTDOWN_FAILED if teardown cannot be complete,
+ * NO_ERROR otherwise
+ */
+wHalErrorCode w_hal_spi_teardown(uint8_t channel);
+
 #endif // LIB_HAL_INCLUDE_W_HAL_SPI_HPP

@@ -126,7 +126,29 @@ wHalErrorCode w_hal_sd_card_init()
  */
 wHalErrorCode w_hal_sd_card_tear_down()
 {
-    return w_hal_sd_card_unmount();
+    wHalErrorCode error = wHalErrorCode::BUSY;
+
+    while (error == wHalErrorCode::BUSY)
+    {
+        error = w_hal_sd_card_handler();
+    }
+
+    error = w_hal_sd_card_unmount();
+
+    if (error != wHalErrorCode::NO_ERROR)
+    {
+        return error;
+    }
+
+    // Release SPI baton
+    error = wHalErrorCode::BUSY;
+
+    while (error == wHalErrorCode::BUSY)
+    {
+        error = w_hal_spi_shared_release_baton_for_ocm();
+    }
+
+    return wHalErrorCode::NO_ERROR;
 }
 
 /**

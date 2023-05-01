@@ -403,3 +403,24 @@ wHalErrorCode w_hal_spi_clear_completion_status(uint8_t channel)
 
     return wHalErrorCode::NO_ERROR;
 }
+
+/**
+ * @brief SPI Teardown function
+ *
+ * @return wHalErrorCode SPI_SHUTDOWN_FAILED if teardown cannot be complete,
+ * NO_ERROR otherwise
+ */
+wHalErrorCode w_hal_spi_teardown(uint8_t channel)
+{
+    int retval;
+    retval = MXC_SPI_Shutdown(MXC_SPI_GET_SPI(channel));
+
+    if (retval != E_NO_ERROR)
+    {
+        LOG_MSG_WITH_ARGS(TraceFile::W_HAL_SPI_CPP,
+                          "SPI SHUTDOWN ERROR : %d\n",
+                          retval);
+        return wHalErrorCode::SPI_SHUTDOWN_FAILED;
+    }
+    return wHalErrorCode::NO_ERROR;
+}

@@ -377,4 +377,22 @@ wHalErrorCode w_hal_ocm_handler()
     return return_error;
 }
 
+/**
+ * @brief Teardown the OCM peripheral
+ *
+ * @return wHalErrorCode SPI_SHUTDOWN_FAILED if teardown cannot be complete,
+ * NO_ERROR otherwise
+ */
+wHalErrorCode w_hal_ocm_teardown_peripheral()
+{
+    // Hold the ocm in reset state
+    w_hal_ocm_set_hold(1);
+
+    // Do dummy cycles over SPI
+    ocm_tracker.command_mem[0] = 0xFF;
+    w_hal_ocm_init_dummy_cycles(SPI_CHANNEL, ocm_tracker.command_mem, 1);
+
+    return w_hal_spi_teardown(SPI_CHANNEL);
+}
+
 #endif // __CORE__ == OFF_CHIP_MEMORY_CORE

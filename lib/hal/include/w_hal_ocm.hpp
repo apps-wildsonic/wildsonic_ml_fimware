@@ -62,4 +62,12 @@ wHalErrorCode w_hal_ocm_check_status();
  */
 wHalErrorCode w_hal_ocm_clear_completion_status();
 
+/**
+ * @brief Teardown the OCM
+ *
+ * @return wHalErrorCode SPI_SHUTDOWN_FAILED if teardown cannot be complete,
+ * NO_ERROR otherwise
+ */
+wHalErrorCode w_hal_ocm_teardown();
+
 #endif // LIB_HAL_W_HAL_OCM_HPP

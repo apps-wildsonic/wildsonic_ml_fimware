@@ -218,4 +218,40 @@ wHalErrorCode w_hal_ocm_clear_completion_status()
     return wHalErrorCode::NO_ERROR;
 }
 
+/**
+ * @brief Teardown the OCM
+ *
+ * @return wHalErrorCode SPI_SHUTDOWN_FAILED if teardown cannot be complete,
+ * NO_ERROR otherwise
+ */
+wHalErrorCode w_hal_ocm_teardown()
+{
+    wHalErrorCode error = wHalErrorCode::BUSY;
+
+    while (error == wHalErrorCode::BUSY)
+    {
+        error = w_hal_ocm_handler();
+    }
+
+    // Deselect the peripheral
+    w_hal_ocm_cs(false);
+
+    error = w_hal_ocm_teardown_peripheral();
+
+    if (error != wHalErrorCode::NO_ERROR)
+    {
+        return error;
+    }
+
+    // Release SPI baton for OCM use
+    error = wHalErrorCode::BUSY;
+
+    while (error == wHalErrorCode::BUSY)
+    {
+        error = w_hal_spi_shared_release_baton_for_ocm();
+    }
+
+    return wHalErrorCode::NO_ERROR;
+}
+
 #endif // __CORE__ == OFF_CHIP_MEMORY_CORE
