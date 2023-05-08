@@ -28,6 +28,7 @@ config
 cpin
 crc
 creg
+cscon
 cts
 dac
 dequeue
@@ -88,6 +89,7 @@ pdp
 personalization
 pll
 pmic
+pmos
 por
 pos
 ptr

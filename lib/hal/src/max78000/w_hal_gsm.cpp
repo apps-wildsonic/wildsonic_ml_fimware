@@ -803,7 +803,7 @@ const ublox_command_info_st init_sequence[] = {
      at_command_type_t::ACTION,
      {S3_CHARACTER, S4_CHARACTER},
      "",
-     get_signal_quality,
+     &get_signal_quality,
      &handle_signal_quality_response},
     // Read power saving value
     {"+UPSV",
@@ -1310,6 +1310,25 @@ static bool is_response_empty(char *p_response_buffer, uint32_t response_length)
 
     return (match_index == 0) &&
            (static_cast<uint32_t>(match_length) == response_length);
+}
+
+/**
+ * @brief Check if response is +CSCON URC
+ *
+ * @param p_response_buffer the response from the ublox module
+ * @param response_length the length of the response string
+ * @return true if response is +CSCON URC
+ * @return false otherwise
+ */
+static bool is_connection_status_response(char *   p_response_buffer,
+                                          uint32_t response_length)
+{
+    int match_length;
+
+    return (re_match("\\+CSCON: \\d",
+                     p_response_buffer,
+                     response_length,
+                     &match_length) != RE_NO_MATCH_INDEX);
 }
 
 /**
@@ -1823,7 +1842,9 @@ static bool response_precheck(char *         p_response_buffer,
             memcpy(temp_buffer, p_response_buffer, copy_length);
             temp_buffer[copy_length] = NULL_TERMINATOR;
 
-            LOG_MSG_WITH_ARGS(TraceFile::W_HAL_GSM_CPP, "%s", &temp_buffer[0]);
+            LOG_MSG_WITH_ARGS(TraceFile::W_HAL_GSM_CPP,
+                              "%s\n",
+                              &temp_buffer[0]);
 
             error_code       = wHalErrorCode::GSM_ERROR;
             error_code_valid = true;
@@ -1835,7 +1856,8 @@ static bool response_precheck(char *         p_response_buffer,
     // This response may not be S3/S4 terminated
     if (!error_code_valid)
     {
-        if (is_message_waiting_indicator_response(p_response_buffer,
+        if (is_connection_status_response(p_response_buffer, response_length) ||
+            is_message_waiting_indicator_response(p_response_buffer,
                                                   response_length) ||
             is_http_response(p_response_buffer, response_length) ||
             is_network_registration_status_response(p_response_buffer,
@@ -4134,17 +4156,21 @@ static wHalErrorCode w_hal_gsm_wait_for_modem_ready()
     int           number_of_tries_at_baud = 0;
     const int     MAX_TRIES_PER_BAUD      = 10; // 1 second of time
 
+    // Always wait for at least one second to avoid glitches in CTS
+    w_hal_system_delay(1);
+
     // Wait for CTS to clear before issuing AT commands
-    int           cts_value               = 1;
+    int cts_value = 1;
     while (cts_value)
     {
         error = w_hal_uart_check_cts(GSM_UART_CHANNEL, cts_value);
         SYSTEM_ASSERT_EQUAL(error, wHalErrorCode::NO_ERROR);
     }
-
+#if defined(BOARD_FTHR_REVA)
     // Re-setup flow control
     error = w_hal_uart_set_flow_control(GSM_UART_CHANNEL, true);
     SYSTEM_ASSERT_EQUAL(error, wHalErrorCode::NO_ERROR);
+#endif
 
     error = w_hal_uart_read_data(GSM_UART_CHANNEL,
                                  reinterpret_cast<uint8_t *>(response_buffer),

@@ -12,7 +12,11 @@
 #include "mxc_delay.h"
 #include "mxc_pins.h"
 
-#define ENABLE_GSM_RESET_SEQUENCE (1)
+#define ENABLE_GSM_RESET_SEQUENCE   (1)
+
+// This options is used for WS LARA Board V1 Rev1 only, which does not have a
+// pmos to pull down the reset pin.
+#define RESET_SEQUENCE_LOW_HIGH_LOW (0)
 
 /* This file contains gsm code that references the MAX78000 platform */
 
@@ -62,11 +66,19 @@ void w_hal_gsm_reset()
 #if ENABLE_GSM_RESET_SEQUENCE
     LOG_MSG(TraceFile::W_HAL_GSM_MAXIM_CPP, "Resetting GSM...\n");
 
+#if RESET_SEQUENCE_LOW_HIGH_LOW
+    MXC_GPIO_OutClr(gsm_power_pin_config.port, gsm_power_pin_config.mask);
+    MXC_Delay(MSEC(1));
+    MXC_GPIO_OutSet(gsm_power_pin_config.port, gsm_power_pin_config.mask);
+    MXC_Delay(MSEC(1));
+    MXC_GPIO_OutClr(gsm_power_pin_config.port, gsm_power_pin_config.mask);
+#else
     MXC_GPIO_OutSet(gsm_power_pin_config.port, gsm_power_pin_config.mask);
     MXC_Delay(MSEC(1));
     MXC_GPIO_OutClr(gsm_power_pin_config.port, gsm_power_pin_config.mask);
     MXC_Delay(MSEC(1));
     MXC_GPIO_OutSet(gsm_power_pin_config.port, gsm_power_pin_config.mask);
+#endif
 
     LOG_MSG(TraceFile::W_HAL_GSM_MAXIM_CPP, "Reset GSM Done!\n");
 #else
