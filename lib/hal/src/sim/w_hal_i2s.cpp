@@ -96,5 +96,7 @@ wHalErrorCode w_hal_i2s_get_filled_rx_buffer(void *&p_buffer, uint32_t &size)
 wHalErrorCode w_hal_i2s_teardown()
 {
     // TODO: Replace with real SIM implementation
+    i2s_buffer_state.p_buffer = nullptr;
+    i2s_buffer_state.size     = '\0';
     return wHalErrorCode::NO_ERROR;
 }

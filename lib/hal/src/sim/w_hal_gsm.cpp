@@ -11,6 +11,7 @@
 #include <time.h>
 
 const uint32_t            MAX_OPEN_HANDLES = 2;
+static uint32_t           bytes_received   = 0;
 
 // Handle counter which is incremented with every open post request
 static wGsmTransferHandle handle_counter;
@@ -102,10 +103,9 @@ wHalErrorCode w_hal_gsm_upload(const uint8_t *    p_buffer,
                                uint32_t           size,
                                wGsmTransferHandle handle)
 {
-    const uint32_t  MAX_BIN_SIZE = 32 * 1024 * 1024;
-    static uint8_t  receive_buffer[MAX_BIN_SIZE];
-    static uint32_t bytes_received = 0;
-    uint32_t        index;
+    const uint32_t MAX_BIN_SIZE = 32 * 1024 * 1024;
+    static uint8_t receive_buffer[MAX_BIN_SIZE];
+    uint32_t       index;
 
     // Check if handle is open
     for (index = 0; index < MAX_OPEN_HANDLES; index++)
@@ -284,4 +284,24 @@ wHalErrorCode w_hal_gsm_handler()
 void w_hal_gsm_print_info()
 {
     LOG_MSG(TraceFile::W_HAL_GSM_CPP, "WHAL GSM INFO : SIM\n");
+}
+
+/**
+ * @brief This will teardown the GSM module
+ */
+void w_hal_gsm_teardown()
+{
+    bytes_received      = 0;
+    wHalErrorCode error = wHalErrorCode::BUSY;
+    while (error == wHalErrorCode::BUSY)
+    {
+        error = w_hal_gsm_handler();
+    }
+
+    handle_counter = 0;
+    data_counter   = 0;
+    for (uint32_t index = 0; index < MAX_OPEN_HANDLES; index++)
+    {
+        open_handles[index] = '\0';
+    }
 }

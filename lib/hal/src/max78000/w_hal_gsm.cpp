@@ -1191,6 +1191,20 @@ const ublox_command_info_st file_cleanup_sequence[] = {
      &handle_delete_file_response},
 };
 
+/**
+ * @brief Sequence for shutdown the ublox module
+ */
+const ublox_command_info_st shutdown_sequence[] = {
+    // Shutdown and reset command
+    {"+CFUN",
+     sizeof("+CFUN") - 1,
+     at_command_type_t::SET,
+     {S3_CHARACTER, S4_CHARACTER},
+     "10,0",
+     &generic_send_command,
+     &handle_generic_response},
+};
+
 static init_tracker_st             init_tracker;
 static request_tracker_st          request_tracker;
 static command_tracker_st          command_tracker;          // Command tracker
@@ -5089,6 +5103,34 @@ void w_hal_gsm_print_info()
                       tm_struct.tm_hour,
                       tm_struct.tm_min,
                       tm_struct.tm_sec);
+}
+
+/**
+ * @brief This will teardown the GSM module and set it to minimum functionality
+ * mode
+ */
+void w_hal_gsm_teardown()
+{
+    wHalErrorCode error = wHalErrorCode::BUSY;
+
+    while (error == wHalErrorCode::BUSY)
+    {
+        error = w_hal_gsm_handler();
+    }
+
+    // shutdown setup for ublox
+    w_hal_gsm_setup_sequence(shutdown_sequence,
+                             sizeof(shutdown_sequence) /
+                                 sizeof(ublox_command_info_st));
+
+    send_sequence(command_sequence_tracker.p_sequence,
+                  command_sequence_tracker.count,
+                  true);
+
+    w_hal_system_delay_ms(100);
+
+    // UART Teardown function
+    w_hal_uart_teardown(GSM_UART_CHANNEL);
 }
 
 #endif // __CORE__ == COMM_CORE

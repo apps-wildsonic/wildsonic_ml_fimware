@@ -212,4 +212,12 @@ wHalErrorCode w_hal_uart_clear_read_completion_status(uint8_t channel);
  */
 wHalErrorCode w_hal_uart_stop_read(uint8_t channel);
 
+/**
+ * @brief UART teardown after completing all outstanding function will shutdown
+ * the UART
+ *
+ * @param channel UART channel, must be less than max channels
+ */
+void          w_hal_uart_teardown(uint8_t channel);
+
 #endif // LIB_HAL_INCLUDE_W_HAL_UART_HPP

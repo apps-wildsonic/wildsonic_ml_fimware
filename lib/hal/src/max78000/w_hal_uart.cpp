@@ -934,3 +934,26 @@ wHalErrorCode w_hal_uart_stop_read(uint8_t channel)
 
     return error_code;
 }
+
+/**
+ * @brief UART teardown after completing all outstanding function will shutdown
+ * the UART
+ *
+ * @param channel UART channel, must be less than max channels
+ */
+void w_hal_uart_teardown(uint8_t channel)
+{
+    // Flushes out the buffer
+    w_hal_uart_flush(channel);
+
+#ifdef USE_ASYNC
+    NVIC_ClearPendingIRQ(MXC_UART_GET_IRQ(channel));
+#ifdef __riscv
+    NVIC_ClearPendingEVENT(MXC_UART_GET_IRQ(channel));
+#endif
+#endif
+
+    NVIC_DisableIRQ(MXC_UART_GET_IRQ(channel));
+
+    MXC_UART_Shutdown(MXC_UART_GET_UART(channel));
+}

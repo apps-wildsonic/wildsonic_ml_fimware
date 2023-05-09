@@ -88,4 +88,10 @@ wHalErrorCode w_hal_gsm_handler();
  */
 void          w_hal_gsm_print_info();
 
+/**
+ * @brief This will teardown the GSM module and set it to minimum functionality
+ * mode
+ */
+void          w_hal_gsm_teardown();
+
 #endif // LIB_HAL_W_HAL_GSM_HPP

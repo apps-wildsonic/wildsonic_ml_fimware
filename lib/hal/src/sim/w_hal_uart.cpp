@@ -49,3 +49,15 @@ wHalErrorCode w_hal_uart_console_init(whal_uart_new_character_cb callback)
     // been called earlier
     return wHalErrorCode::NO_ERROR;
 }
+
+/**
+ * @brief UART teardown after completing all outstanding function will shutdown
+ * the UART
+ *
+ * @param channel UART channel, must be less than max channels
+ */
+void w_hal_uart_teardown(uint8_t channel)
+{
+    p_input_thread           = nullptr;
+    uart_console_cb_function = nullptr;
+}

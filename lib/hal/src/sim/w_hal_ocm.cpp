@@ -132,3 +132,16 @@ wHalErrorCode w_hal_ocm_clear_completion_status()
 
     return wHalErrorCode::NO_ERROR;
 }
+
+/**
+ * @brief Teardown the OCM
+ *
+ * @return wHalErrorCode SPI_SHUTDOWN_FAILED if teardown cannot be complete,
+ * NO_ERROR otherwise
+ */
+wHalErrorCode w_hal_ocm_teardown()
+{
+    memset(memory_store, 0, sizeof(memory_store));
+    ocm_state = ocm_state_t::NONE;
+    return wHalErrorCode::NO_ERROR;
+}
