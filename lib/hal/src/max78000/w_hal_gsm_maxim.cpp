@@ -87,4 +87,18 @@ void w_hal_gsm_reset()
 #endif
 }
 
+/**
+ * @brief Voltage will be selected based on the board used
+ *
+ * @param voltage_select whal_voltage_select[out]: Parameter to select voltage
+ */
+void w_hal_gsm_get_voltage(whal_voltage_select &voltage_select)
+{
+#if defined(BOARD_WS_Rev1)
+    voltage_select = whal_voltage_select::VOLTAGE_1V8;
+#else
+    voltage_select = whal_voltage_select::VOLTAGE_3V3;
+#endif
+}
+
 #endif // __CORE__ == COMM_CORE

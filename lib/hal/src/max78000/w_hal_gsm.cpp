@@ -4345,12 +4345,10 @@ wHalErrorCode w_hal_gsm_init()
     error = w_hal_uart_set_flow_control(GSM_UART_CHANNEL, true);
     SYSTEM_ASSERT_EQUAL(error, wHalErrorCode::NO_ERROR);
 
+    // Select Voltage according to board used
     whal_voltage_select voltage_select;
-#if defined(BOARD_WS_Rev1)
-    voltage_select = whal_voltage_select::VOLTAGE_1V8;
-#else
-    voltage_select = whal_voltage_select::VOLTAGE_3V3;
-#endif
+    w_hal_gsm_get_voltage(voltage_select);
+
     error = w_hal_uart_set_voltage(GSM_UART_CHANNEL, voltage_select);
     SYSTEM_ASSERT_EQUAL(error, wHalErrorCode::NO_ERROR);
 
