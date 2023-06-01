@@ -22,6 +22,220 @@
                     "ignoreFailures": true
                 }
             ]
+        },
+        {
+            "name": "GDB (Arm M4)",
+            "type": "cppdbg",
+            "request": "launch",
+            "program": "${workspaceFolder} ${config:program_file}",
+            "args": [],
+            "stopAtEntry": true,
+            "cwd": "${workspaceFolder}",
+            "environment": [],
+            "externalConsole": false,
+            "MIMode": "gdb",
+            "linux": {
+                "miDebuggerPath": "${config:ARM_GCC_path}/bin/arm-none-eabi-gdb",
+                "debugServerPath": "${config:OCD_path}/openocd",
+            },
+            "windows": {
+                "miDebuggerPath": "${config:ARM_GCC_path}/bin/arm-none-eabi-gdb.exe",
+                "debugServerPath": "${config:OCD_path}/openocd.exe",
+            },
+            "osx": {
+                "miDebuggerPath": "${config:ARM_GCC_path}/bin/arm-none-eabi-gdb",
+                "debugServerPath": "${config:OCD_path}/bin/openocd",
+            },
+            "logging": {
+                "exceptions": true,
+                "trace": false,
+                "traceResponse": false,
+                "engineLogging": false
+            },
+            "miDebuggerServerAddress": "localhost:3333",
+            "debugServerArgs": "-s ${config:OCD_path}/scripts -f interface/${config:M4_OCD_interface_file} -f target/${config:M4_OCD_target_file} -c \"init; reset halt\"",
+            "serverStarted": "Info : Listening on port 3333 for gdb connections",
+            "filterStderr": true,
+            "runToEntryPoint": "main",
+            "targetArchitecture": "arm",
+            "customLaunchSetupCommands": [
+                {
+                    "text": "-list-features"
+                }
+            ],
+            "setupCommands": [
+                {
+                    "text": "set logging overwrite on"
+                },
+                {
+                    "text": "set logging file debug-arm.log"
+                },
+                {
+                    "text": "set logging on"
+                },
+                {
+                    "text": "cd ${workspaceFolder}"
+                },
+                {
+                    "text": "exec-file ${config:program_file}"
+                },
+                {
+                    "text": "symbol-file ${config:symbol_file}"
+                },
+                {
+                    "text": "directory ${workspaceFolder}"
+                },
+                {
+                    "text": "target remote localhost:3333"
+                },
+                {
+                    "text": "monitor reset halt"
+                },
+                {
+                    "text": "set $pc=Reset_Handler"
+                },
+                {
+                    "text": "b main"
+                }
+            ]
+        },
+        {
+            "name": "GDB_NO_RESET (Arm M4)",
+            "type": "cppdbg",
+            "request": "launch",
+            "program": "${workspaceFolder} ${config:program_file}",
+            "args": [],
+            "stopAtEntry": false,
+            "cwd": "${workspaceFolder}",
+            "environment": [],
+            "externalConsole": false,
+            "MIMode": "gdb",
+            "linux": {
+                "miDebuggerPath": "${config:ARM_GCC_path}/bin/arm-none-eabi-gdb",
+                "debugServerPath": "${config:OCD_path}/openocd",
+            },
+            "windows": {
+                "miDebuggerPath": "${config:ARM_GCC_path}/bin/arm-none-eabi-gdb.exe",
+                "debugServerPath": "${config:OCD_path}/openocd.exe",
+            },
+            "osx": {
+                "miDebuggerPath": "${config:ARM_GCC_path}/bin/arm-none-eabi-gdb",
+                "debugServerPath": "${config:OCD_path}/bin/openocd",
+            },
+            "logging": {
+                "exceptions": true,
+                "trace": false,
+                "traceResponse": false,
+                "engineLogging": false
+            },
+            "miDebuggerServerAddress": "localhost:3333",
+            "debugServerArgs": "-s ${config:OCD_path}/scripts -f interface/${config:M4_OCD_interface_file} -f target/${config:M4_OCD_target_file}",
+            "serverStarted": "Info : Listening on port 3333 for gdb connections",
+            "filterStderr": true,
+            "targetArchitecture": "arm",
+            "customLaunchSetupCommands": [
+                {
+                    "text": "-list-features"
+                }
+            ],
+            "setupCommands": [
+                {
+                    "text": "set logging overwrite on"
+                },
+                {
+                    "text": "set logging file debug-arm.log"
+                },
+                {
+                    "text": "set logging on"
+                },
+                {
+                    "text": "cd ${workspaceFolder}"
+                },
+                {
+                    "text": "exec-file ${config:program_file}"
+                },
+                {
+                    "text": "symbol-file ${config:symbol_file}"
+                },
+                {
+                    "text": "directory ${workspaceFolder}"
+                },
+                {
+                    "text": "target remote localhost:3333"
+                }
+            ]
+        },
+        {
+            "name": "GDB (RISC-V)",
+            "type": "cppdbg",
+            "request": "launch",
+            "program": "${workspaceFolder} ${config:program_file_riscv}",
+            "args": [],
+            "stopAtEntry": false,
+            "cwd": "${workspaceFolder}",
+            "environment": [],
+            "externalConsole": false,
+            "MIMode": "gdb",
+            "linux": {
+                "miDebuggerPath": "${config:xPack_GCC_path}/bin/riscv-none-embed-gdb",
+                "debugServerPath": "${config:OCD_path}/openocd",
+            },
+            "windows": {
+                "miDebuggerPath": "${config:xPack_GCC_path}/bin/riscv-none-embed-gdb.exe",
+                "debugServerPath": "${config:OCD_path}/openocd.exe",
+            },
+            "osx": {
+                "miDebuggerPath": "${config:xPack_GCC_path}/bin/riscv-none-embed-gdb",
+                "debugServerPath": "${config:OCD_path}/bin/openocd",
+            },
+            "logging": {
+                "exceptions": true,
+                "trace": false,
+                "traceResponse": false,
+                "engineLogging": false
+            },
+            "miDebuggerServerAddress": "localhost:3334",
+            "debugServerArgs": "-c \"gdb_port 3334\" -s ${config:OCD_path}/scripts -f interface/${config:RV_OCD_interface_file} -f target/${config:RV_OCD_target_file}",
+            "serverStarted": "Info : Listening on port 3334 for gdb connections",
+            "filterStderr": true,
+            "customLaunchSetupCommands": [
+                {
+                    "text": "-list-features"
+                }
+            ],
+            "targetArchitecture": "arm",
+            "setupCommands": [
+                {
+                    "text": "set logging overwrite on"
+                },
+                {
+                    "text": "set logging file debug-riscv.log"
+                },
+                {
+                    "text": "set logging on"
+                },
+                {
+                    "text": "cd ${workspaceFolder}"
+                },
+                {
+                    "text": "directory ${workspaceFolder}"
+                },
+                {
+                    "text": "set architecture riscv:rv32",
+                    "ignoreFailures": false
+                },
+                {
+                    "text": "exec-file ${config:program_file_riscv}",
+                    "ignoreFailures": false
+                },
+                {
+                    "text": "symbol-file ${config:program_file_riscv}",
+                    "ignoreFailures": false
+                },
+                {
+                    "text": "target remote localhost:3334"
+                }
+            ]
         }
     ]
 }

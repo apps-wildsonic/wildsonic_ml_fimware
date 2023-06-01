@@ -42,3 +42,4 @@ build/dictionary
 build/buildrv
 tools/bin_unpack/out
 tools/trace_parse/out
+*.log
