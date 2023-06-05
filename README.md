@@ -252,6 +252,7 @@ code .
 5. docs-markdown - Microsoft
 6. Doxygen Document Generator - Christoph Schlosser
 7. PlantUML - jebbs
+8. Cortex-Debug Extension
 
 #### 3.1.2 Running SIM
 
@@ -259,10 +260,39 @@ You need to build the binary first. But then hit the play button in VS code to s
 
 #### 3.1.3 Running Firmware
 
-This debug mode is currently not configured in the repository. Use Eclipse for now.
+Run the Maxim SDK installer executable, and ensure that "Visual Studio Code Support" is enabled for your installation. And
+You need to build the binary first. And then go to Terminal > Run flash task. or the shortcut Ctrl+Shift+B.
+Here are the tasks to run (configured by the .vscode/tasks.json file):
 
-For reference:
-[Installation and startup instructions for the Maxim SDK with VSCode](https://github.com/Analog-Devices-MSDK/VSCode-Maxim)
+**Flash**
+* Launching this task automatically runs the Build task first. Then, it flashes the output binary to the microcontroller.
+* It uses the GDB load and compare-sections commands, and handles launching an OpenOCD internally via a pipe connection.
+* The flashed program will be halted until the microcontroller is reset, power cycled, or a debugger is connected.
+* A debugger must be connected correctly to use this task. Refer to the datasheet of your microcontroller's evaluation board for instructions.
+
+**Flash & Run**
+* This is the same as the Flash task, but it also will launch execution of the program once flashing is complete.
+
+**Erase Flash**
+* Completely erases all of the application code in the flash memory bank.
+* Once complete, the target microcontroller will be effectively "blank".
+* This can be useful for recovering from Low-Power (LP) lockouts, bad firmware, etc.
+
+### 3.1.4 Debugging
+Debugging is enabled by Visual Studio Code's integrated debugger. Launch configurations can be found in the .vscode/launch.json file.
+
+*  Note: Flashing does not happen automatically when launching the debugger. Run the "Flash" build task for your program before debugging.
+
+**Launching the Debugger**
+Attach your debugger to the SWD port on the target microcontroller.
+
+1. Flash the program to the microcontroller with the "Flash" Build Task. Flashing does not happen automatically when launching the debugger.
+2. Launch the debugger with Run > Start Debugging, with the shortcut F5, or via the Run and Debug window (Ctrl + Shift + D) and the green "launch" arrow.
+3. The debugger will launch a GDB client & OpenOCD server, reset the microcontroller, and should break on entry into main if used GDB (ARM M4) debugging mode and if GDB_NO_RESET(ARM M4) used it won't reset the board
+4. Use GDB(RISCV) to debug the RISC V core and it won't reset the system.
+
+For more information look into the below git repository:
+[Analog devices-MAXIM-SDK](https://github.com/Analog-Devices-MSDK/VSCode-Maxim)
 
 ### 3.2 Eclipse
 
@@ -272,7 +302,7 @@ Since the project and launch files are already created, just include the project
 
 Build is not supported on Windows and Eclipse is only used for launching the debug. Use the WSL2 terminal to compile.
 
-#### 3.2.2 Running on Max78000 Fthr Board
+#### 3.2.1 Running on Max78000 Fthr Board
 
 Just hit the debug button for target **WLF** in Eclipse MaximSDK. By default, this will load the executable into the Flash and jump to init. In this view, only the ARM core can be stepped.
 
@@ -286,8 +316,7 @@ Note: The binary must be compiled with **ENABLE_RISCV_DEBUG** set to 1. I2S must
 
 Also check out:
 * [RISCV Debugging Guide](https://github.com/Analog-Devices-MSDK/VSCode-Maxim/wiki/RISC-V-Debugging-Guide)
-* [RISCV Debugger Limitations](https://github.com/Analog-Devices-MSDK/VSCode-Maxim#debugger-limitations)
-
+* [RISCV Debugger Limitations](https://github.com/Analog-Devices-MSDK/VSCode-Maxim#debugger-limitations
 
 ## 4. Trace Log Debugging
 
