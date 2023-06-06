@@ -2,7 +2,7 @@
 
 #include "CommTask.hpp"
 #include "assert.hpp"
-#include "binpack.hpp"
+#include "bson_encode.hpp"
 #include "constants.hpp"
 #include "shared.hpp"
 
@@ -12,13 +12,14 @@
 #include <string.h>
 
 const char CommTask::DEVICE_NAME_FORMAT_STRING[] = "DEVXXXXXXX";
-const char CommTask::FILE_FORMAT_STRING[] = "%10s%04d%02d%02d_%02d%02d%02d.bin";
-const char CommTask::TIME_FORMAT_STRING[] = "%04d/%02d/%02d %02d:%02d:%02d";
+const char CommTask::FILE_FORMAT_STRING[] =
+    "%10s%04d%02d%02d_%02d%02d%02d.bson";
 
 const char *CommTask::SECTION_NAMES[CommTask::NUM_DATA_SECTIONS] = {
-    "DEVICE NAME",
-    "TIME",
-    "WAV",
+    "device_name",
+    "record_time",
+    "created_at",
+    "audio",
 };
 
 /**
@@ -46,14 +47,13 @@ void CommTask::initialize(queues_info_t &queues_info)
                          NUM_AUDIO_CHANNELS,
                          AUDIO_SAMPLE_RATE,
                          BITS_PER_AUDIO_SAMPLE);
-    m_remaining_buffers_to_write = 0;
+    m_remaining_audio_buffers_to_write = 0;
 
-    m_file_name[0]               = '\0';
-    m_time_string[0]             = '\0';
+    m_file_name[0]                     = '\0';
 
     // Set up device name and create file
     // TODO: Proper formatting of device name
-    int retval                   = snprintf(m_device_name,
+    int retval                         = snprintf(m_device_name,
                           DEVICE_NAME_STRING_MAX_LENGTH + 1,
                           DEVICE_NAME_FORMAT_STRING);
 
@@ -61,25 +61,125 @@ void CommTask::initialize(queues_info_t &queues_info)
     SYSTEM_ASSERT_LTEQ(static_cast<uint32_t>(retval),
                        DEVICE_NAME_STRING_MAX_LENGTH);
 
-    binpack::error_t error =
-        binpack::setup_header(m_binary_header, SECTION_NAMES);
-    SYSTEM_ASSERT_EQUAL(error, binpack::error_t::NO_ERROR);
-
     m_section_pointers[static_cast<uint32_t>(data_section_t::DEVICE_NAME)] =
         reinterpret_cast<uint8_t *>(m_device_name);
     m_section_sizes[static_cast<uint32_t>(data_section_t::DEVICE_NAME)] =
-        CommTask::DEVICE_NAME_STRING_MAX_LENGTH + 1;
+        strlen(m_device_name) + 1;
+    m_section_types[static_cast<uint32_t>(data_section_t::DEVICE_NAME)] =
+        bson_encode::type_t::STRING;
 
-    m_section_pointers[static_cast<uint32_t>(data_section_t::TIME)] =
-        reinterpret_cast<uint8_t *>(m_time_string);
-    m_section_sizes[static_cast<uint32_t>(data_section_t::TIME)] =
-        CommTask::TIME_STRING_MAX_LENGTH + 1;
+    // Section pointers for timestamps will be set up later
+    // Section size is predetermined by bson format, so no need to set it up
+    m_section_pointers[static_cast<uint32_t>(data_section_t::RECORD_TIME)] =
+        nullptr;
+    m_section_sizes[static_cast<uint32_t>(data_section_t::RECORD_TIME)] = 0;
+    m_section_types[static_cast<uint32_t>(data_section_t::RECORD_TIME)] =
+        bson_encode::type_t::TIMESTAMP;
 
-    m_section_index = 0;
+    m_section_pointers[static_cast<uint32_t>(data_section_t::TRANSFER_TIME)] =
+        nullptr;
+    m_section_sizes[static_cast<uint32_t>(data_section_t::TRANSFER_TIME)] = 0;
+    m_section_types[static_cast<uint32_t>(data_section_t::TRANSFER_TIME)] =
+        bson_encode::type_t::TIMESTAMP;
+
+    // Section pointers for wavfile is never set up
+    // Section size for wavfile binary will be set up later
+    m_section_pointers[static_cast<uint32_t>(data_section_t::WAV)] = nullptr;
+    m_section_sizes[static_cast<uint32_t>(data_section_t::WAV)]    = 0;
+    m_section_types[static_cast<uint32_t>(data_section_t::WAV)] =
+        bson_encode::type_t::BINARY;
+
+    m_section_index               = 0;
+
+    m_bson_header_populated       = false;
+    m_bson_buffer_bytes_populated = 0;
+    m_bson_document_size          = 0;
 }
 
 /**
- * @brief Prepare data header for transfer
+ * @brief Compute the bson document size based on the data sections populated
+ *
+ * @return uint32_t bson document size
+ */
+uint32_t CommTask::compute_bson_document_size()
+{
+    m_bson_document_size = bson_encode::get_header_size();
+    for (uint32_t field_index = 0; field_index < NUM_DATA_SECTIONS;
+         field_index++)
+    {
+        const uint32_t key_length = strlen(SECTION_NAMES[field_index]);
+        uint32_t       field_size = 0;
+        bool           skip_field_size_check = false;
+
+        switch (m_section_types[field_index])
+        {
+            case bson_encode::type_t::INT32:
+            {
+                field_size = bson_encode::get_int32_field_size(key_length);
+                break;
+            }
+            case bson_encode::type_t::INT64:
+            {
+                field_size = bson_encode::get_int64_field_size(key_length);
+                break;
+            }
+            case bson_encode::type_t::DOUBLE:
+            {
+                field_size = bson_encode::get_double_field_size(key_length);
+                break;
+            }
+            case bson_encode::type_t::STRING:
+            {
+                field_size = bson_encode::get_string_field_size(
+                    key_length,
+                    m_section_sizes[field_index] - 1);
+                break;
+            }
+            case bson_encode::type_t::BINARY:
+            {
+                if (field_index == static_cast<uint32_t>(data_section_t::WAV))
+                {
+                    skip_field_size_check = true;
+                }
+
+                field_size = bson_encode::get_binary_field_size(
+                    key_length,
+                    m_section_sizes[field_index]);
+                break;
+            }
+            case bson_encode::type_t::BOOLEAN:
+            {
+                field_size = bson_encode::get_boolean_field_size(key_length);
+                break;
+            }
+            case bson_encode::type_t::TIMESTAMP:
+            {
+                field_size = bson_encode::get_timestamp_field_size(key_length);
+                break;
+            }
+            default:
+            {
+                SYSTEM_ASSERT_TRUE(false);
+            }
+        }
+
+        if (!skip_field_size_check)
+        {
+            SYSTEM_ASSERT_LTEQ(field_size, BSON_BUFFER_SIZE);
+        }
+
+        m_bson_field_sizes[field_index] = field_size;
+        m_bson_document_size += field_size;
+    }
+
+    // Add end of document field
+    m_bson_document_size += bson_encode::get_end_of_document_field_size();
+
+    return m_bson_document_size;
+}
+
+/**
+ * @brief Prepare a data header for transfer
  *
  * @return the total size of the binary data
  */
@@ -89,15 +189,25 @@ uint32_t CommTask::prepare_data_header()
     CommRequestMsg *p_comm_request = &m_p_comm_msgs[m_request_id];
 
     tm              tm_struct;
-    time_t          current_time = p_comm_request->get_time();
 
-    gmtime_r(&current_time, &tm_struct);
+    // Setup record time
+    m_comm_request_time = p_comm_request->get_time();
+    m_section_pointers[static_cast<uint32_t>(data_section_t::RECORD_TIME)] =
+        reinterpret_cast<uint8_t *>(&m_comm_request_time);
 
-    // Set up time string
+    // Setup transfer time
+    m_comm_request_transfer_time = w_hal_rtc_get_time();
+    m_section_pointers[static_cast<uint32_t>(data_section_t::TRANSFER_TIME)] =
+        reinterpret_cast<uint8_t *>(&m_comm_request_transfer_time);
+
+    gmtime_r(&m_comm_request_transfer_time, &tm_struct);
+
+    // Set up file name
     int retval =
-        snprintf(m_time_string,
-                 TIME_STRING_MAX_LENGTH + 1,
-                 TIME_FORMAT_STRING,
+        snprintf(m_file_name,
+                 FILE_NAME_MAX_LENGTH + 1,
+                 FILE_FORMAT_STRING,
+                 m_device_name,
                  TIME_BASE_YEAR + static_cast<uint32_t>(tm_struct.tm_year),
                  TIME_BASE_MONTH + static_cast<uint32_t>(tm_struct.tm_mon),
                  tm_struct.tm_mday,
@@ -106,53 +216,239 @@ uint32_t CommTask::prepare_data_header()
                  tm_struct.tm_sec);
 
     SYSTEM_ASSERT_GT(retval, 0);
-    SYSTEM_ASSERT_LTEQ(static_cast<uint32_t>(retval), TIME_STRING_MAX_LENGTH);
-
-    // Set up file name
-    retval = snprintf(m_file_name,
-                      FILE_NAME_MAX_LENGTH + 1,
-                      FILE_FORMAT_STRING,
-                      m_device_name,
-                      TIME_BASE_YEAR + static_cast<uint32_t>(tm_struct.tm_year),
-                      TIME_BASE_MONTH + static_cast<uint32_t>(tm_struct.tm_mon),
-                      tm_struct.tm_mday,
-                      tm_struct.tm_hour,
-                      tm_struct.tm_min,
-                      tm_struct.tm_sec);
-
-    SYSTEM_ASSERT_GT(retval, 0);
     SYSTEM_ASSERT_LTEQ(static_cast<uint32_t>(retval), FILE_NAME_MAX_LENGTH);
 
     // Prepare wav header
-    m_remaining_buffers_to_write = p_comm_request->get_remaining_buffers() + 1;
+    m_remaining_audio_buffers_to_write =
+        p_comm_request->get_remaining_buffers() + 1;
 
-    uint32_t wav_data_size       = m_remaining_buffers_to_write;
+    uint32_t wav_data_size = m_remaining_audio_buffers_to_write;
     wav_data_size <<= BUFFER_SIZE_LOG2;
 
     wav_file_set_data_size(m_wav_header, wav_data_size);
 
-    static_assert(static_cast<uint32_t>(data_section_t::WAV) ==
-                      NUM_DATA_SECTIONS - 1,
-                  "WAV DATA should be last section");
+    static_assert(
+        static_cast<uint32_t>(data_section_t::WAV) == NUM_DATA_SECTIONS - 1,
+        "WAV DATA should be last section. We have special handling for it.");
 
     m_section_sizes[static_cast<uint32_t>(data_section_t::WAV)] =
         sizeof(m_wav_header) + wav_data_size;
 
-    binpack::setup_section_headers(m_binary_header, m_section_sizes);
+    // Compute bson document size for bson header
+    return compute_bson_document_size();
+}
 
-    m_section_index     = 0;
+/**
+ * @brief Populate the data footer for transfer
+ */
+void CommTask::populate_end_of_document_field()
+{
+    // Setup end of document
+    bson_encode::error_t error =
+        bson_encode::setup_end_of_document_field(m_bson_buffer,
+                                                 BSON_BUFFER_SIZE);
 
-    uint32_t total_size = sizeof(m_binary_header);
+    // If buffer is too small, then this is a problem that
+    // cannot be recovered from
+    SYSTEM_ASSERT_EQUAL(error, bson_encode::error_t::NO_ERROR);
 
-    for (uint32_t section_index = 0;
-         section_index <
-         static_cast<uint32_t>(data_section_t::NUM_DATA_SECTIONS);
-         section_index++)
+    m_bson_buffer_bytes_populated =
+        bson_encode::get_end_of_document_field_size();
+}
+
+/**
+ * @brief Prepare a data buffer for transfer
+ */
+void CommTask::prepare_data_buffer()
+{
+    uint32_t             offset = 0;
+
+    bson_encode::error_t error  = bson_encode::error_t::NO_ERROR;
+
+    if (m_bson_header_populated == false)
     {
-        total_size += m_section_sizes[section_index];
+        // If buffer is too small, we will try again next time
+        if (error == bson_encode::error_t::BUFFER_TOO_SMALL)
+        {
+            return;
+        }
+        else
+        {
+            SYSTEM_ASSERT_EQUAL(error, bson_encode::error_t::NO_ERROR);
+
+            // Setup header
+            bson_encode::setup_header(m_bson_buffer,
+                                      BSON_BUFFER_SIZE,
+                                      m_bson_document_size);
+
+            m_bson_header_populated       = true;
+            m_section_index               = 0;
+            m_bson_buffer_bytes_populated = offset =
+                bson_encode::get_header_size();
+        }
     }
 
-    return total_size;
+    uint32_t field_index;
+    for (field_index = m_section_index; field_index < NUM_DATA_SECTIONS;
+         field_index++)
+    {
+        uint32_t key_length = strlen(SECTION_NAMES[field_index]);
+
+// The data was initially cast to a uint8_t pointer, so we need to
+// ignore the warning about casting to a pointer with a different alignment
+#pragma GCC diagnostic push
+#pragma GCC diagnostic ignored "-Wcast-align"
+        switch (m_section_types[field_index])
+        {
+            case bson_encode::type_t::INT32:
+            {
+                error = bson_encode::setup_int32_field(
+                    &m_bson_buffer[offset],
+                    BSON_BUFFER_SIZE - offset,
+                    SECTION_NAMES[field_index],
+                    key_length,
+                    *reinterpret_cast<int32_t *>(
+                        m_section_pointers[field_index]));
+                break;
+            }
+            case bson_encode::type_t::INT64:
+            {
+                error = bson_encode::setup_int64_field(
+                    &m_bson_buffer[offset],
+                    BSON_BUFFER_SIZE - offset,
+                    SECTION_NAMES[field_index],
+                    key_length,
+                    *reinterpret_cast<int64_t *>(
+                        m_section_pointers[field_index]));
+                break;
+            }
+            case bson_encode::type_t::DOUBLE:
+            {
+                error = bson_encode::setup_double_field(
+                    &m_bson_buffer[offset],
+                    BSON_BUFFER_SIZE - offset,
+                    SECTION_NAMES[field_index],
+                    key_length,
+                    *reinterpret_cast<double *>(
+                        m_section_pointers[field_index]));
+                break;
+            }
+            case bson_encode::type_t::STRING:
+            {
+                error = bson_encode::setup_string_field(
+                    &m_bson_buffer[offset],
+                    BSON_BUFFER_SIZE - offset,
+                    SECTION_NAMES[field_index],
+                    key_length,
+                    reinterpret_cast<char *>(m_section_pointers[field_index]),
+                    m_section_sizes[field_index] - 1);
+                break;
+            }
+            case bson_encode::type_t::BINARY:
+            {
+                if (field_index == static_cast<uint32_t>(data_section_t::WAV))
+                {
+                    // Set up the field header and the wav header together
+
+                    uint32_t field_header_size =
+                        bson_encode::get_binary_field_header_size(key_length);
+
+                    if ((field_header_size + sizeof(m_wav_header)) <=
+                        (BSON_BUFFER_SIZE - offset))
+                    {
+                        // set up only the header
+                        error = bson_encode::setup_binary_field_header(
+                            &m_bson_buffer[offset],
+                            BSON_BUFFER_SIZE - offset,
+                            SECTION_NAMES[field_index],
+                            key_length,
+                            m_section_sizes[field_index],
+                            bson_encode::binary_subtype_t::GENERIC);
+
+                        SYSTEM_ASSERT_EQUAL(error,
+                                            bson_encode::error_t::NO_ERROR);
+
+                        offset += field_header_size;
+
+                        // Special handling for wav data
+                        memcpy(&m_bson_buffer[offset],
+                               &m_wav_header,
+                               sizeof(m_wav_header));
+
+                        offset += sizeof(m_wav_header);
+
+                        // We will upload the audio sample data directly
+                        // from the audio buffer.
+                        // Since the section size includes the size of the
+                        // audio data, we need to subtract it from the offset
+                        offset -= m_bson_field_sizes[field_index];
+                    }
+                    else
+                    {
+                        // It would be a problem if we can't fit both the bson
+                        // header and wav header in the bson buffer
+                        SYSTEM_ASSERT_NOT_EQUAL(offset, 0);
+
+                        error = bson_encode::error_t::BUFFER_TOO_SMALL;
+                    }
+                }
+                else
+                {
+                    // Set up the entire field in the bson buffer
+                    error = bson_encode::setup_binary_field(
+                        &m_bson_buffer[offset],
+                        BSON_BUFFER_SIZE - offset,
+                        SECTION_NAMES[field_index],
+                        key_length,
+                        m_section_pointers[field_index],
+                        m_section_sizes[field_index],
+                        bson_encode::binary_subtype_t::GENERIC);
+                }
+
+                break;
+            }
+            case bson_encode::type_t::BOOLEAN:
+            {
+                error = bson_encode::setup_boolean_field(
+                    &m_bson_buffer[offset],
+                    BSON_BUFFER_SIZE - offset,
+                    SECTION_NAMES[field_index],
+                    key_length,
+                    *reinterpret_cast<bool *>(m_section_pointers[field_index]));
+                break;
+            }
+            case bson_encode::type_t::TIMESTAMP:
+            {
+                error = bson_encode::setup_timestamp_field(
+                    &m_bson_buffer[offset],
+                    BSON_BUFFER_SIZE - offset,
+                    SECTION_NAMES[field_index],
+                    key_length,
+                    *reinterpret_cast<time_t *>(
+                        m_section_pointers[field_index]));
+                break;
+            }
+            default:
+            {
+                SYSTEM_ASSERT_TRUE(false);
+            }
+        }
+// Restore the warning about casting to a pointer with a different
+// alignment
+#pragma GCC diagnostic pop
+
+        if (error == bson_encode::error_t::BUFFER_TOO_SMALL)
+        {
+            break;
+        }
+        SYSTEM_ASSERT_EQUAL(error, bson_encode::error_t::NO_ERROR);
+
+        offset += m_bson_field_sizes[field_index];
+    }
+
+    m_section_index               = field_index;
+
+    m_bson_buffer_bytes_populated = offset;
 }
 
 /**
@@ -187,47 +483,68 @@ TaskErrorCode CommTask::run()
                 break;
             }
 
+            // Check if post request is open
+            if (m_handle != INVALID_GSM_HANDLE)
+            {
+                // If more data is available, then continue with preparing data
+                // buffer with next data
+                if (m_section_index < NUM_DATA_SECTIONS)
+                {
+                    m_state = State::PREPARE_DATA_BUFFER;
+                }
+                else
+                {
+                    SYSTEM_ASSERT_GT(m_remaining_audio_buffers_to_write, 0);
+                    m_state = State::TRANSFER_WAV_DATA;
+                }
+
+                break;
+            }
+
             m_state = State::OPEN_POST_REQUEST;
         }
         // FALL-THROUGH
         case State::OPEN_POST_REQUEST:
         {
             // Check if post request is open (if not, then open)
-            if (m_handle == INVALID_GSM_HANDLE)
-            {
-                uint32_t total_size = prepare_data_header();
+            SYSTEM_ASSERT_EQUAL(m_handle, INVALID_GSM_HANDLE);
 
-                error =
-                    w_hal_gsm_open_post_request(m_file_name,
+            uint32_t total_size = prepare_data_header();
+
+            error               = w_hal_gsm_open_post_request(m_file_name,
                                                 m_handle,
                                                 static_cast<int>(total_size));
 
-                if (error == wHalErrorCode::GSM_TRANSFER_NO_HANDLE_AVAILABLE)
-                {
-                    SYSTEM_ASSERT_EQUAL(m_handle, INVALID_GSM_HANDLE);
-                    break;
-                }
-                else
-                {
-                    SYSTEM_ASSERT_EQUAL(error, wHalErrorCode::NO_ERROR);
-                    SYSTEM_ASSERT_NOT_EQUAL(m_handle, INVALID_GSM_HANDLE);
-                }
-                m_state = State::TRANSFER_DATA_HEADER;
+            if (error == wHalErrorCode::GSM_TRANSFER_NO_HANDLE_AVAILABLE)
+            {
+                SYSTEM_ASSERT_EQUAL(m_handle, INVALID_GSM_HANDLE);
+                break;
             }
             else
             {
-                m_state = State::TRANSFER_WAV_DATA;
-                break;
+                SYSTEM_ASSERT_EQUAL(error, wHalErrorCode::NO_ERROR);
+                SYSTEM_ASSERT_NOT_EQUAL(m_handle, INVALID_GSM_HANDLE);
             }
+
+            m_bson_header_populated = false;
+            m_state                 = State::PREPARE_DATA_BUFFER;
         }
         // FALL-THROUGH
-        case State::TRANSFER_DATA_HEADER:
+        case State::PREPARE_DATA_BUFFER:
+        {
+            // Prepare data buffer
+            prepare_data_buffer();
+
+            m_state = State::TRANSFER_DATA_BUFFER;
+        }
+        // FALL-THROUGH
+        case State::TRANSFER_DATA_BUFFER:
         {
             // Write data binary header out
             SYSTEM_ASSERT_NOT_EQUAL(m_handle, INVALID_GSM_HANDLE);
             error =
-                w_hal_gsm_upload(reinterpret_cast<uint8_t *>(&m_binary_header),
-                                 sizeof(m_binary_header),
+                w_hal_gsm_upload(reinterpret_cast<uint8_t *>(&m_bson_buffer),
+                                 m_bson_buffer_bytes_populated,
                                  m_handle);
 
             if (error == wHalErrorCode::BUSY)
@@ -239,112 +556,43 @@ TaskErrorCode CommTask::run()
                 SYSTEM_ASSERT_EQUAL(error, wHalErrorCode::NO_ERROR);
             }
 
-            m_state = State::WAITING_FOR_TRANSFER_DATA_HEADER_RESPONSE;
+            m_state = State::WAIT_FOR_TRANSFER_DATA_BUFFER_RESPONSE;
         }
         // FALL-THROUGH
-        case State::WAITING_FOR_TRANSFER_DATA_HEADER_RESPONSE:
+        case State::WAIT_FOR_TRANSFER_DATA_BUFFER_RESPONSE:
         {
-            // Check if data header upload is done. If it is,
-            // then continue with actual data upload
             SYSTEM_ASSERT_NOT_EQUAL(m_handle, INVALID_GSM_HANDLE);
             if (w_hal_gsm_check_active_upload(m_handle))
             {
                 break;
             }
 
-            m_state = State::TRANSFER_DATA_SECTION;
-        }
-        // FALL-THROUGH
-        case State::TRANSFER_DATA_SECTION:
-        {
-            // TODO: Add sections with device status information
-
-            // Write data section out
-            SYSTEM_ASSERT_NOT_EQUAL(m_handle, INVALID_GSM_HANDLE);
-            error = w_hal_gsm_upload(reinterpret_cast<const uint8_t *>(
-                                         m_section_pointers[m_section_index]),
-                                     m_section_sizes[m_section_index],
-                                     m_handle);
-
-            if (error == wHalErrorCode::BUSY)
+            // If more data is available, then continue with preparing data
+            // buffer with next data
+            if (m_section_index < NUM_DATA_SECTIONS)
             {
+                m_state = State::PREPARE_DATA_BUFFER;
+                break;
+            }
+            else if (m_remaining_audio_buffers_to_write == 0)
+            {
+                // This last transfer was for the end of the file, so close
+                // the post request
+                m_state = State::CLOSE_POST_REQUEST;
                 break;
             }
             else
             {
-                SYSTEM_ASSERT_EQUAL(error, wHalErrorCode::NO_ERROR);
+                m_state = State::TRANSFER_WAV_DATA;
             }
-
-            m_state = State::WAITING_FOR_TRANSFER_DATA_SECTION_RESPONSE;
-        }
-        // FALL-THROUGH
-        case State::WAITING_FOR_TRANSFER_DATA_SECTION_RESPONSE:
-        {
-            // Check if wav header upload is done. If it is,
-            // then continue with actual data upload
-            SYSTEM_ASSERT_NOT_EQUAL(m_handle, INVALID_GSM_HANDLE);
-            if (w_hal_gsm_check_active_upload(m_handle))
-            {
-                break;
-            }
-
-            if (++m_section_index == static_cast<uint32_t>(data_section_t::WAV))
-            {
-                m_state = State::TRANSFER_WAV_HEADER;
-            }
-            else
-            {
-                m_state = State::TRANSFER_DATA_SECTION;
-                break;
-            }
-        }
-        // FALL-THROUGH
-        case State::TRANSFER_WAV_HEADER:
-        {
-            // Write wav header out
-            SYSTEM_ASSERT_EQUAL(m_section_index,
-                                static_cast<uint32_t>(data_section_t::WAV));
-
-            SYSTEM_ASSERT_NOT_EQUAL(m_handle, INVALID_GSM_HANDLE);
-            error = w_hal_gsm_upload(reinterpret_cast<uint8_t *>(&m_wav_header),
-                                     sizeof(m_wav_header),
-                                     m_handle);
-
-            if (error == wHalErrorCode::BUSY)
-            {
-                break;
-            }
-            else
-            {
-                SYSTEM_ASSERT_EQUAL(error, wHalErrorCode::NO_ERROR);
-            }
-
-            m_state = State::WAITING_FOR_TRANSFER_WAV_HEADER_RESPONSE;
-        }
-        // FALL-THROUGH
-        case State::WAITING_FOR_TRANSFER_WAV_HEADER_RESPONSE:
-        {
-            // Check if wav header upload is done. If it is,
-            // then continue with actual data upload
-            SYSTEM_ASSERT_EQUAL(m_section_index,
-                                static_cast<uint32_t>(data_section_t::WAV));
-
-            SYSTEM_ASSERT_NOT_EQUAL(m_handle, INVALID_GSM_HANDLE);
-            if (w_hal_gsm_check_active_upload(m_handle))
-            {
-                break;
-            }
-
-            m_state = State::TRANSFER_WAV_DATA;
         }
         // FALL-THROUGH
         case State::TRANSFER_WAV_DATA:
         {
-            // Transfer data. If response status comes back as BUSY, then
-            // save request and come back later If response is NO_ERROR,
-            // then break out and come back
-            SYSTEM_ASSERT_EQUAL(m_section_index,
-                                static_cast<uint32_t>(data_section_t::WAV));
+            // Transfer data. If response status comes back as BUSY,
+            // then save request and come back later. If response is
+            // NO_ERROR, then break out and come back
+            SYSTEM_ASSERT_EQUAL(m_section_index, NUM_DATA_SECTIONS);
 
             SYSTEM_ASSERT_NOT_EQUAL(m_request_id, INVALID_COMM_MSG_ID);
             CommRequestMsg *p_comm_request    = &m_p_comm_msgs[m_request_id];
@@ -373,8 +621,7 @@ TaskErrorCode CommTask::run()
         {
             // Check if current upload is done. If it is,
             // then send the response.
-            SYSTEM_ASSERT_EQUAL(m_section_index,
-                                static_cast<uint32_t>(data_section_t::WAV));
+            SYSTEM_ASSERT_EQUAL(m_section_index, NUM_DATA_SECTIONS);
 
             SYSTEM_ASSERT_NOT_EQUAL(m_handle, INVALID_GSM_HANDLE);
             if (w_hal_gsm_check_active_upload(m_handle))
@@ -389,17 +636,25 @@ TaskErrorCode CommTask::run()
             m_p_comm_response_queue->push(m_request_id);
             m_request_id = INVALID_COMM_MSG_ID;
 
-            // If this is the last in series of transfers for one request,
-            // then proceed to close post request
-            if (--m_remaining_buffers_to_write == 0)
+            // If this is the last in series of transfers for one
+            // request, then proceed to close post request
+            if (--m_remaining_audio_buffers_to_write == 0)
             {
-                m_state = State::CLOSE_POST_REQUEST;
+                m_state = State::PREPARE_END_OF_DATA;
             }
             else
             {
                 m_state = State::WAIT_FOR_COMM_REQUEST;
                 break;
             }
+        }
+        // FALL-THROUGH
+        case State::PREPARE_END_OF_DATA:
+        {
+            populate_end_of_document_field();
+
+            m_state = State::TRANSFER_DATA_BUFFER;
+            break;
         }
         // FALL-THROUGH
         case State::CLOSE_POST_REQUEST:

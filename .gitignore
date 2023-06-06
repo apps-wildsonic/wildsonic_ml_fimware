@@ -35,11 +35,19 @@
 *.out
 *.app
 
+# Backup files
+*~
+*.swp
+*.swo
+*.bak
+*.tmp
+
 # Generated output
 temp*
 build/out
 build/dictionary
 build/buildrv
+lib/bson_encode/test/out
 tools/bin_unpack/out
 tools/trace_parse/out
 *.log

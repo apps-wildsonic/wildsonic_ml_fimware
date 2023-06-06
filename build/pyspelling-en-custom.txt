@@ -5,8 +5,10 @@ apn
 args
 binpack
 bitwise
+bool
 boolean
 bq
+bson
 cclk
 cesq
 cgact
@@ -120,6 +122,7 @@ struct
 subchunk
 subfolder
 submodules
+subtype
 sys
 TBD
 teardown
@@ -156,6 +159,7 @@ vddio
 vsys
 vtable
 wav
+wavfile
 whal
 wildsonic
 ws
