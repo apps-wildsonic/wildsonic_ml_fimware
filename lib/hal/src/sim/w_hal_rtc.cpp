@@ -1,7 +1,7 @@
 #include "w_hal_rtc.hpp"
 
 // pointer to time variable to update
-static time_t *p_current_time = nullptr;
+static w_hal_rtc_time_st *p_current_time = nullptr;
 
 /**
  * @brief
@@ -10,7 +10,7 @@ static time_t *p_current_time = nullptr;
  * @param p_time time variable to update
  * @return wHalErrorCode error code if failure, NO_ERROR if successful
  */
-wHalErrorCode  w_hal_rtc_init(time_t *p_time)
+wHalErrorCode             w_hal_rtc_init(w_hal_rtc_time_st *p_time)
 {
     // Save pointer
     p_current_time = p_time;
@@ -26,7 +26,7 @@ wHalErrorCode  w_hal_rtc_init(time_t *p_time)
  * @param time base time to set
  * @return wHalErrorCode BUSY if could not set up time, NO_ERROR otherwise
  */
-wHalErrorCode w_hal_rtc_set_time(time_t &time)
+wHalErrorCode w_hal_rtc_set_time(w_hal_rtc_time_st &time)
 {
     *p_current_time = time;
 
@@ -35,15 +35,34 @@ wHalErrorCode w_hal_rtc_set_time(time_t &time)
 
 /**
  * @brief Get the time from the system
+ *
+ * @return time_t time in seconds since 1970
  */
 time_t w_hal_rtc_get_time()
+{
+    w_hal_rtc_time_st time;
+
+    w_hal_rtc_get_time(time);
+
+    return time.time_seconds;
+}
+
+/**
+ * @brief Get the time in milliseconds from the system
+ *
+ * @param time [out]: time structure to populate
+ */
+void w_hal_rtc_get_time(w_hal_rtc_time_st &time)
 {
     // TODO: Replace with better implementation
     // For now, just increment second counter every call to this function
     if (p_current_time == nullptr)
     {
-        return static_cast<time_t>(0);
+        time.time_seconds      = static_cast<time_t>(0);
+        time.time_milliseconds = 0;
+
+        return;
     }
 
-    return (*p_current_time)++;
+    time = *p_current_time;
 }

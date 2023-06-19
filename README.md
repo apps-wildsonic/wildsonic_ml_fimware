@@ -54,45 +54,46 @@ As a one-time setup for all repositories, configure git to update submodules on 
 git config --global submodule.recurse true
 ```
 
-### 1.2 Upstream remote repository
-When cloning a forked repository, it is recommended that an **upstream** remote repository is added pointing to the original repository. This allows the developer to merge changes from the main repository into their local code. This is especially needed for resolving conflicts.
+## 1.2 Upstream remote repositories
+When cloning a forked repository, it is recommended that an upstream remote repository is added pointing to the original wildsonic repository. This allows the developer to merge changes from the main repository into their local code. This is especially needed for resolving conflicts.
 
-#### 1.2.1 Setup upstream remote repository
+### 1.2.1 Setup wildsonic remote repository
 
-To add **upstream** remote repository:
+To add **wildsonic** remote repository:
 ```
-git remote add upstream git@github.com:wildsonictech/WildSonic_Firmware.git
+git remote add wildsonic git@github.com:wildsonictech/WildSonic_Firmware.git
 ```
 
-You should now have **origin** and **upstream** remote repositories for your cloned code.
+You should now have **origin** and **wildsonic** remote repositories for your cloned code.
 
-#### 1.2.2 View remote repositories
+### 1.2.2 View remote repositories
 
 To view remote repositories that were set up:
 ```
 git remote -v
 ```
 
-#### 1.2.3 Merge changes that were pushed into upstream repository
+### 1.2.3 Merge changes that were pushed into wildsonic repository
 
-To pull changes from main branch on **upstream** remote repository:
+To pull changes from main branch on **wildsonic** remote repository:
 ```
-git pull upstream main
+git pull wildsonic main
 ```
 
-#### 1.2.4 Pull changes that were pushed into origin repository
+### 1.2.4 Pull changes that were pushed into origin repository
 
 To pull changes from branch on **origin** remote repository:
 ```
 git pull origin <branch name>
 ```
 
-#### 1.2.5 Push changes to origin repository
+### 1.2.5 Push changes to origin repository
 
 To push changes to branch on **origin** remote repository:
 ```
 git push origin HEAD
 ```
+
 
 ### 1.3 Compiler setup
 
@@ -251,7 +252,7 @@ code .
 4. Docker - Microsoft
 5. docs-markdown - Microsoft
 6. Doxygen Document Generator - Christoph Schlosser
-7. PlantUML - jebbs
+7. PlantUML - jebbs (requires [java runtime environment](https://www.java.com/download) to be installed)
 8. Cortex-Debug Extension
 
 #### 3.1.2 Running SIM

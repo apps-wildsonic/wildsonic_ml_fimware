@@ -3,7 +3,7 @@
 
 #include "w_hal_error_code.hpp"
 
-#include <time.h>
+#include "w_hal_rtc.hpp"
 
 #define SHARED        __attribute__((section(".mailbox")))
 #define SHARED_BUFFER __attribute__((section(".shared")))
@@ -16,7 +16,7 @@
  * @param p_time time variable to update
  * @return wHalErrorCode error code if failure, NO_ERROR if successful
  */
-wHalErrorCode w_hal_system_init(time_t *p_time);
+wHalErrorCode w_hal_system_init(w_hal_rtc_time_st *p_time);
 
 /**
  * @brief

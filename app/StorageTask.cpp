@@ -607,7 +607,10 @@ void StorageTask::setup_current_time()
     }
     else
     {
-        error_code = w_hal_rtc_set_time(m_current_time);
+        w_hal_rtc_time_st rtc_time_struct;
+        rtc_time_struct.time_seconds      = m_current_time;
+        rtc_time_struct.time_milliseconds = 0;
+        error_code                        = w_hal_rtc_set_time(rtc_time_struct);
         SYSTEM_ASSERT_EQUAL(error_code, wHalErrorCode::NO_ERROR);
     }
 }

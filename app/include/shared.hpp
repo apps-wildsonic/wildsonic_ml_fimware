@@ -3,6 +3,8 @@
 
 #include "Messages.hpp"
 
+#include "w_hal_rtc.hpp"
+
 #include <time.h>
 
 /**
@@ -11,10 +13,10 @@
  */
 struct shared_t
 {
-    queues_info_t queues_info; // contains all the message arrays and queues
-    time_t        time;        // current time (in seconds)
-    uint32_t      external_memory_size; // external memory size
-    int           core_init_done[NUM_CORES];
+    queues_info_t     queues_info; // contains all the message arrays and queues
+    w_hal_rtc_time_st time;        // current time
+    uint32_t          external_memory_size; // external memory size
+    int               core_init_done[NUM_CORES];
 };
 
 struct shared_buffers_t

@@ -9,14 +9,14 @@
 
 /***** Definitions *****/
 
-#define SUBSECOND_MSEC_0       (250)
-#define SSEC_ALARMS_PER_SECOND (1000 / SUBSECOND_MSEC_0)
-
 // Converts a time in milliseconds to the equivalent RSSA register value.
-#define MSEC_TO_RSSA(x)        (0 - ((x * 4096) / 1000))
+#define MSEC_TO_RSSA(x) (0 - ((x * 4096) / MILLISECONDS_PER_SECOND))
+
+static const uint32_t     MILLISECONDS_PER_SECOND = 1000;
+static const uint32_t     SUBSECOND_MSEC_0        = 10;
 
 // pointer to time variable to update
-static time_t *p_current_time = nullptr;
+static w_hal_rtc_time_st *p_current_time          = nullptr;
 
 #if __CORE__ == RTC_CORE
 /**
@@ -26,18 +26,18 @@ static time_t *p_current_time = nullptr;
  */
 extern "C" void __attribute__((interrupt("machine"))) RTC_IRQHandler(void)
 {
-    static int count = 0;
-    int        flags = MXC_RTC_GetFlags();
+    int flags = MXC_RTC_GetFlags();
 
     /* Check sub-second alarm flag. */
     if (flags & MXC_F_RTC_CTRL_SSEC_ALARM)
     {
         MXC_RTC_ClearFlags(MXC_F_RTC_CTRL_SSEC_ALARM);
 
-        if (++count >= SSEC_ALARMS_PER_SECOND)
+        p_current_time->time_milliseconds += SUBSECOND_MSEC_0;
+        if (p_current_time->time_milliseconds >= 1000)
         {
-            (*p_current_time)++;
-            count = 0;
+            p_current_time->time_seconds++;
+            p_current_time->time_milliseconds -= 1000;
         }
     }
 
@@ -55,7 +55,7 @@ extern "C" void __attribute__((interrupt("machine"))) RTC_IRQHandler(void)
  * @param p_time time variable to update
  * @return wHalErrorCode error code if failure, NO_ERROR if successful
  */
-wHalErrorCode w_hal_rtc_init(time_t *p_time)
+wHalErrorCode w_hal_rtc_init(w_hal_rtc_time_st *p_time)
 {
     // Save pointer
     p_current_time = p_time;
@@ -116,7 +116,7 @@ wHalErrorCode w_hal_rtc_init(time_t *p_time)
  * @param time base time to set
  * @return wHalErrorCode BUSY if could not set up time, NO_ERROR otherwise
  */
-wHalErrorCode w_hal_rtc_set_time(time_t &time)
+wHalErrorCode w_hal_rtc_set_time(w_hal_rtc_time_st &time)
 {
     // stop all interrupts
     __disable_irq();
@@ -152,4 +152,22 @@ time_t w_hal_rtc_get_time()
     }
 
     return *p_current_time;
+}
+
+/**
+ * @brief Get the time in milliseconds from the system
+ *
+ * @param time [out]: time structure to populate
+ */
+void w_hal_rtc_get_time(w_hal_rtc_time_st &time)
+{
+    if (p_current_time == nullptr)
+    {
+        time.time_seconds      = 0;
+        time.time_milliseconds = 0;
+        return;
+    }
+
+    time.time_seconds      = p_current_time->time_seconds;
+    time.time_milliseconds = p_current_time->time_milliseconds;
 }
