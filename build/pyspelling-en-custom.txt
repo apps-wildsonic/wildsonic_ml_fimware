@@ -3,6 +3,7 @@ ai
 api
 apn
 args
+ber
 binpack
 bitwise
 bool
@@ -48,6 +49,7 @@ dir
 dirEntry
 dout
 dte
+ecn
 efs
 enum
 enqueue
@@ -109,6 +111,7 @@ pll
 plmn
 pmic
 pmos
+PN
 por
 pos
 ptr
@@ -118,10 +121,15 @@ qspi
 req
 riff
 riscv
+rscp
+rsrp
+rsrq
 rssa
+rssi
 rtc
 rts
 rx
+rxqual
 runtime
 SCLK
 sd

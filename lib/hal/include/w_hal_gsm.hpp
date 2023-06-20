@@ -94,4 +94,93 @@ void          w_hal_gsm_print_info();
  */
 void          w_hal_gsm_teardown();
 
+/**
+ * @brief Get the gsm modem name string
+ *
+ * @param p_modem_name[out]: GSM modem name string
+ * @param modem_size[out]: size of the modem name string
+ */
+void w_hal_gsm_get_modem_name(const char *&p_modem_name, uint32_t &modem_size);
+
+/**
+ * @brief Get the gsm firmware version string
+ *
+ * @param p_fw_version[out]: GSM firmware version string
+ * @param version_size[out]: size of firmware version string
+ */
+void w_hal_gsm_get_fw_version(const char *&p_fw_version,
+                              uint32_t &   version_size);
+
+/**
+ * @brief Get the gsm imei number string
+ *
+ * @param p_imei_number[out]: imei number string
+ * @param imei_size[out]: size of imei number string
+ */
+void w_hal_gsm_get_imei_number(const char *&p_imei_number, uint32_t &imei_size);
+
+/**
+ * @brief Get the gsm operator name string
+ *
+ * @param p_operator_name[out]: operator name string
+ * @param operator_size[out]: size of operator name string
+ */
+void w_hal_gsm_get_operator_name(const char *&p_operator_name,
+                                 uint32_t &   operator_size);
+
+/**
+ * @brief Get the gsm gprs status
+ *
+ * @return uint8_t: Returns the gprs attachment status
+ */
+uint8_t w_hal_gsm_get_gprs_status();
+
+/**
+ * @brief Get the gsm power status
+ *
+ * @return uint8_t: Returns the gsm power status
+ */
+uint8_t w_hal_gsm_get_power_status();
+
+/**
+ * @brief Get the gsm sim status
+ *
+ * @return uint8_t: Returns SIM status
+ */
+uint8_t w_hal_gsm_get_sim_status();
+
+/**
+ * @brief Get the gsm signal quality
+ *
+ * @param rssi[out]: received signal strength indication
+ * @param rxqual[out]:  bit error rate
+ * @param rscp[out]: received signal code power
+ * @param ecn0[out]: Ratio of received energy per PN chip to the
+ * total received power spectral density
+ * @param rsrp[out]: reference signal received power
+ * @param rsrq[out]: reference signal received quality
+ */
+void    w_hal_gsm_get_signal_quality(int32_t &rssi,
+                                     int32_t &rxqual,
+                                     int32_t &rscp,
+                                     int32_t &ecn0,
+                                     int32_t &rsrp,
+                                     int32_t &rsrq);
+
+/**
+ * @brief Get the gsm carrier time
+ *
+ * @return time_t: Returns the Carrier time
+ */
+time_t  w_hal_gsm_get_carrier_time();
+
+/**
+ * @brief Get the gsm pdp address string
+ *
+ * @param p_pdp_address[out]: PDP address
+ * @param pdp_address_size[out]: size of the PDP address string
+ */
+void    w_hal_gsm_get_pdp_address(const char *&p_pdp_address,
+                                  uint32_t &   pdp_address_size);
+
 #endif // LIB_HAL_W_HAL_GSM_HPP

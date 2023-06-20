@@ -53,7 +53,7 @@ wHalErrorCode             w_hal_gsm_init()
  */
 time_t w_hal_gsm_get_init_time()
 {
-    return time(NULL);
+    return time(nullptr);
 }
 
 /**
@@ -356,6 +356,139 @@ bool w_hal_gsm_check_post_request_closed(wGsmTransferHandle handle)
 wHalErrorCode w_hal_gsm_handler()
 {
     return wHalErrorCode::NO_ERROR;
+}
+
+/**
+ * @brief Get the gsm modem name string
+ *
+ * @param p_modem_name[out]: GSM modem name string
+ * @param modem_size[out]: size of the modem name string
+ */
+void w_hal_gsm_get_modem_name(const char *&p_modem_name, uint32_t &modem_size)
+{
+    static const char *p_name = "Simulation GSM modem";
+    p_modem_name              = p_name;
+    modem_size                = strlen(p_name) + 1;
+}
+
+/**
+ * @brief Get the gsm firmware version string
+ *
+ * @param p_fw_version[out]: GSM firmware version string
+ * @param version_size[out]: size of firmware version string
+ */
+void w_hal_gsm_get_fw_version(const char *&p_fw_version, uint32_t &version_size)
+{
+    static const char *p_version = "1.0.0";
+    p_fw_version                 = p_version;
+    version_size                 = strlen(p_version) + 1;
+}
+
+/**
+ * @brief Get the gsm imei number string
+ *
+ * @param p_imei_number[out]: imei number string
+ * @param imei_size[out]: size of imei number string
+ */
+void w_hal_gsm_get_imei_number(const char *&p_imei_number, uint32_t &imei_size)
+{
+    static const char *p_imei = "012345678912345";
+    p_imei_number             = p_imei;
+    imei_size                 = strlen(p_imei) + 1;
+}
+
+/**
+ * @brief Get the gsm operator name string
+ *
+ * @param p_operator_name[out]: operator name string
+ * @param operator_size[out]: size of operator name string
+ */
+void w_hal_gsm_get_operator_name(const char *&p_operator_name,
+                                 uint32_t &   operator_size)
+{
+    static const char *p_name = "Simulation operator";
+    p_operator_name           = p_name;
+    operator_size             = strlen(p_name) + 1;
+}
+
+/**
+ * @brief Get the gsm gprs status
+ *
+ * @return uint8_t: Returns the gprs attachment status
+ */
+uint8_t w_hal_gsm_get_gprs_status()
+{
+    return 0;
+}
+
+/**
+ * @brief Get the gsm power status
+ *
+ * @return uint8_t: Returns the gsm power status
+ */
+uint8_t w_hal_gsm_get_power_status()
+{
+    return 0;
+}
+
+/**
+ * @brief Get the gsm sim status
+ *
+ * @return uint8_t: Returns SIM status
+ */
+uint8_t w_hal_gsm_get_sim_status()
+{
+    return 0;
+}
+
+/**
+ * @brief Get the gsm signal quality
+ *
+ * @param rssi[out]: received signal strength indication
+ * @param rxqual[out]:  bit error rate
+ * @param rscp[out]: received signal code power
+ * @param ecn0[out]: Ratio of received energy per PN chip to the
+ * total received power spectral density
+ * @param rsrp[out]: reference signal received power
+ * @param rsrq[out]: reference signal received quality
+ */
+void w_hal_gsm_get_signal_quality(int32_t &rssi,
+                                  int32_t &rxqual,
+                                  int32_t &rscp,
+                                  int32_t &ecn0,
+                                  int32_t &rsrp,
+                                  int32_t &rsrq)
+{
+    rssi   = 0;
+    rxqual = 0;
+    rscp   = 0;
+    ecn0   = 0;
+    rsrp   = 0;
+    rsrq   = 0;
+}
+
+/**
+ * @brief Get the gsm carrier time
+ *
+ * @return time_t: Returns the Carrier time
+ */
+time_t w_hal_gsm_get_carrier_time()
+{
+    return time(nullptr);
+}
+
+/**
+ * @brief Get the gsm pdp address string
+ *
+ * @param p_pdp_address[out]: PDP address
+ * @param pdp_address_size[out]: size of the PDP address string
+ */
+void w_hal_gsm_get_pdp_address(const char *&p_pdp_address,
+                               uint32_t &   pdp_address_size)
+{
+    static const char *p_address = "111.222.333.444";
+    p_pdp_address                = p_address;
+    pdp_address_size             = strlen(p_address) + 1;
 }
 
 /**

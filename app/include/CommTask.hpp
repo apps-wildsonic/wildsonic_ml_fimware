@@ -34,6 +34,22 @@ class CommTask :
         DEVICE_NAME,
         RECORD_TIME,
         TRANSFER_TIME,
+        GSM_MODEM_NAME,
+        GSM_FIRMWARE_VERSION,
+        GSM_IMEI_NUMBER,
+        GSM_OPERATOR_NAME,
+        GSM_GPRS_ATTACH,
+        GSM_POWER_STATUS,
+        GSM_SIM_STATUS,
+        GSM_RSSI,
+        GSM_RXQUAL,
+        GSM_RSCP,
+        GSM_ECN0,
+        GSM_RSRP,
+        GSM_RSRQ,
+        GSM_BOOT_TIME,
+        GSM_CARRIER_TIME,
+        GSM_PDP_ADDRESS,
         WAV,
         NUM_DATA_SECTIONS
     };
@@ -76,6 +92,28 @@ class CommTask :
                                                 // request series
     };
 
+    /**
+     * @brief Structure for all GSM information
+     *
+     */
+    struct gsm_info_st
+    {
+        uint8_t  gprs_status;  // Variable to get GPRS status
+        uint8_t  sim_status;   // Variable to get SIM status
+        uint32_t power_status; // Variable to get GSM power status
+
+        // Variables to get GSM signal quality
+        int32_t  rssi;
+        int32_t  rxqual;
+        int32_t  rscp;
+        int32_t  ecn0;
+        int32_t  rsrp;
+        int32_t  rsrq;
+        // Variables to get date and time
+        time_t   boot_time;
+        time_t   carrier_time;
+    };
+
     // Compute the bson document size based on the data sections
     uint32_t           compute_bson_document_size();
 
@@ -97,20 +135,22 @@ class CommTask :
     time_t             m_comm_request_transfer_time; // Time of comm request
                                                      // transfer
     wav_header_t       m_wav_header;                 // Header for WAV file
-    uint16_t m_remaining_audio_buffers_to_write;     // Remaining audio buffers
+    uint16_t    m_remaining_audio_buffers_to_write;  // Remaining audio buffers
                                                      // to transfer
-    uint32_t m_section_index;                        // Indicates current
+    gsm_info_st m_gsm_info;                          // Contains all GSM
+                                                     // status info
+    uint32_t    m_section_index;                     // Indicates current
                                                      // section that is
                                                      // being transferred
 
-    uint8_t *m_section_pointers[NUM_DATA_SECTIONS];         // Section data
-                                                            // pointers
-    uint32_t m_section_sizes[NUM_DATA_SECTIONS];            // Sizes of each
-                                                            // data section
-    uint32_t m_bson_field_sizes[NUM_DATA_SECTIONS];         // Sizes of each
-                                                            // bson field
-    bson_encode::type_t m_section_types[NUM_DATA_SECTIONS]; // Types of each
-                                                            // data section
+    const uint8_t *     m_section_pointers[NUM_DATA_SECTIONS]; // Section data
+                                                               // pointers
+    uint32_t            m_section_sizes[NUM_DATA_SECTIONS];    // Sizes of each
+                                                               // data section
+    uint32_t            m_bson_field_sizes[NUM_DATA_SECTIONS]; // Sizes of each
+                                                               // bson field
+    bson_encode::type_t m_section_types[NUM_DATA_SECTIONS];    // Types of each
+                                                               // data section
 
     uint8_t             m_bson_buffer[BSON_BUFFER_SIZE]; // BSON buffer
     bool                m_bson_header_populated;         // Indicates if BSON

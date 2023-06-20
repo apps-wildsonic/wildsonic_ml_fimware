@@ -1088,6 +1088,14 @@ static const ublox_command_info_st init_sequence[] = {
      "",
      &generic_send_command,
      &handle_power_saving_response},
+    // Get operator information
+    {"+CGDCONT",
+     sizeof("+CGDCONT") - 1,
+     at_command_type_t::READ,
+     {S3_CHARACTER, S4_CHARACTER},
+     "",
+     &generic_send_command,
+     &handle_cgdcont_read_response},
 };
 
 /**
@@ -6654,6 +6662,197 @@ wHalErrorCode w_hal_gsm_handler()
     }
 
     return error;
+}
+
+/**
+ * @brief Get the gsm modem name string
+ *
+ * @param p_modem_name[out]: GSM modem name string
+ * @param modem_size[out]: size of the modem name string
+ */
+void w_hal_gsm_get_modem_name(const char *&p_modem_name, uint32_t &modem_size)
+{
+    p_modem_name = ublox_info.model_name;
+    modem_size   = strlen(ublox_info.model_name) + 1;
+}
+
+/**
+ * @brief Get the gsm firmware version string
+ *
+ * @param p_fw_version[out]: GSM firmware version string
+ * @param version_size[out]: size of firmware version string
+ */
+void w_hal_gsm_get_fw_version(const char *&p_fw_version, uint32_t &version_size)
+{
+    p_fw_version = ublox_info.fw_version;
+    version_size = strlen(ublox_info.fw_version) + 1;
+}
+
+/**
+ * @brief Get the gsm imei number string
+ *
+ * @param p_imei_number[out]: imei number string
+ * @param imei_size[out]: size of imei number string
+ */
+void w_hal_gsm_get_imei_number(const char *&p_imei_number, uint32_t &imei_size)
+{
+    p_imei_number = ublox_info.imei;
+    imei_size     = strlen(ublox_info.imei) + 1;
+}
+
+/**
+ * @brief Get the gsm operator name string
+ *
+ * @param p_operator_name[out]: operator name string
+ * @param operator_size[out]: size of operator name string
+ */
+void w_hal_gsm_get_operator_name(const char *&p_operator_name,
+                                 uint32_t &   operator_size)
+{
+    p_operator_name = ublox_info.operator_name;
+    operator_size   = strlen(ublox_info.operator_name) + 1;
+}
+
+/**
+ * @brief Get the gsm gprs status
+ *
+ * @return uint8_t: Returns the gprs attachment status
+ */
+uint8_t w_hal_gsm_get_gprs_status()
+{
+    return static_cast<uint8_t>(ublox_info.gprs_attachment);
+}
+
+/**
+ * @brief Get the gsm power status
+ *
+ * @return uint8_t: Returns the gsm power status
+ */
+uint8_t w_hal_gsm_get_power_status()
+{
+    return static_cast<uint8_t>(ublox_info.power_saving_mode);
+}
+
+/**
+ * @brief Get the gsm sim status
+ *
+ * @return uint8_t: Returns SIM status
+ */
+uint8_t w_hal_gsm_get_sim_status()
+{
+    return static_cast<uint8_t>(ublox_info.sim_lock_status);
+}
+
+/**
+ * @brief Get the gsm signal quality
+ *
+ * @param rssi[out]: received signal strength indication
+ * @param rxqual[out]:  bit error rate
+ * @param rscp[out]: received signal code power
+ * @param ecn0[out]: Ratio of received energy per PN chip to the
+ * total received power spectral density
+ * @param rsrp[out]: reference signal received power
+ * @param rsrq[out]: reference signal received quality
+ */
+void w_hal_gsm_get_signal_quality(int32_t &rssi,
+                                  int32_t &rxqual,
+                                  int32_t &rscp,
+                                  int32_t &ecn0,
+                                  int32_t &rsrp,
+                                  int32_t &rsrq)
+{
+    // received signal strength indication
+    rssi = ublox_info.signal_quality.rxlev;
+
+    // bit error rate
+    if (ublox_info.signal_quality.ber < 8)
+    {
+        rxqual = ublox_info.signal_quality.ber;
+    }
+    else
+    {
+        rxqual = INT32_MIN;
+    }
+
+    // received signal code power
+    if (ublox_info.signal_quality.rscp < 96)
+    {
+        rscp = -121 + ublox_info.signal_quality.rscp;
+    }
+    else if (ublox_info.signal_quality.rscp < 255)
+    {
+        rscp = -25;
+    }
+    else
+    {
+        rscp = INT32_MIN;
+    }
+
+    // Ratio of received energy per PN chip to the total received power spectral
+    // density
+    if (ublox_info.signal_quality.ecn0 < 49)
+    {
+        ecn0 = (-49 + ublox_info.signal_quality.ecn0) / 2;
+    }
+    else if (ublox_info.signal_quality.ecn0 < 255)
+    {
+        ecn0 = 0;
+    }
+    else
+    {
+        ecn0 = INT32_MIN;
+    }
+
+    // reference signal received power
+    if (ublox_info.signal_quality.rsrp < 97)
+    {
+        rsrp = -141 + ublox_info.signal_quality.rsrp;
+    }
+    else if (ublox_info.signal_quality.rsrp < 255)
+    {
+        rsrp = -44;
+    }
+    else
+    {
+        rsrp = INT32_MIN;
+    }
+
+    // reference signal received quality
+    if (ublox_info.signal_quality.rsrq < 34)
+    {
+        rsrq = (-40 + ublox_info.signal_quality.rsrq) / 2;
+    }
+    else if (ublox_info.signal_quality.rsrq < 255)
+    {
+        rsrq = -3;
+    }
+    else
+    {
+        rsrq = INT32_MIN;
+    }
+}
+
+/**
+ * @brief Get the gsm carrier time
+ *
+ * @return time_t: Returns the Carrier time
+ */
+time_t w_hal_gsm_get_carrier_time()
+{
+    return ublox_info.carrier_time_value;
+}
+
+/**
+ * @brief Get the gsm pdp address string
+ *
+ * @param p_pdp_address[out]: PDP address
+ * @param pdp_address_size[out]: size of the PDP address string
+ */
+void w_hal_gsm_get_pdp_address(const char *&p_pdp_address,
+                               uint32_t &   pdp_address_size)
+{
+    p_pdp_address    = ublox_info.pdp_address;
+    pdp_address_size = strlen(ublox_info.pdp_address) + 1;
 }
 
 /**

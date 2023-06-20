@@ -246,7 +246,7 @@ namespace bson_encode
                                uint32_t         buffer_size,
                                const char *     p_key,
                                uint32_t         key_length,
-                               uint8_t *        p_binary_data,
+                               const uint8_t *  p_binary_data,
                                uint32_t         binary_length,
                                binary_subtype_t subtype);
 
