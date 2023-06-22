@@ -17,4 +17,25 @@ wHalErrorCode w_hal_pm_init();
  */
 wHalErrorCode w_hal_pm_handler();
 
+/**
+ * @brief To get Fuel gauge information
+ *
+ * @param voltage[out]: in mV
+ * @param current[out]: in mA
+ * @param remaining_capacity[out]: in mAh
+ * @param full_charge_capacity[out]:in mAh
+ * @param average_current[out]:in mA
+ * @param time_to_empty[out]:in minutes
+ * @param average_power[out]:in mW
+ * @param temperature[out]: in Centigrade
+ */
+void          w_hal_pm_get_fuel_gauge_info(int32_t &voltage,
+                                           int32_t &current,
+                                           int32_t &remaining_capacity,
+                                           int32_t &full_charge_capacity,
+                                           int32_t &average_current,
+                                           int32_t &time_to_empty,
+                                           int32_t &average_power,
+                                           int32_t &temperature);
+
 #endif // LIB_HAL_INCLUDE_W_HAL_PM_HPP

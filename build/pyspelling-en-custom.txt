@@ -92,6 +92,7 @@ mcc
 mclk
 mcu
 memcpy
+mgmt
 miso
 mosi
 mnc

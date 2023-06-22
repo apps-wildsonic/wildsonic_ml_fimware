@@ -35,6 +35,16 @@ const char *CommTask::SECTION_NAMES[CommTask::NUM_DATA_SECTIONS] = {
     "gsm_boot_time",
     "gsm_carrier_polled_time",
     "gsm_pdp_address",
+    "storage_total_bytes_written",
+    "storage_total_capacity",
+    "battery_voltage",
+    "battery_current",
+    "battery_remaining_capacity",
+    "battery_full_charge_capacity",
+    "battery_average_current",
+    "battery_time_to_empty",
+    "battery_average_power",
+    "battery_temperature",
     "audio",
 };
 
@@ -224,6 +234,103 @@ void CommTask::initialize(queues_info_t &queues_info)
         sizeof(m_gsm_info.carrier_time);
     m_section_types[static_cast<uint32_t>(data_section_t::GSM_CARRIER_TIME)] =
         bson_encode::type_t::TIMESTAMP;
+
+    // Section pointer for storage task to get total_bytes_written and
+    // total_capacity
+    m_section_pointers[static_cast<uint32_t>(
+        data_section_t::STORAGE_TOTAL_BYTES_WRITTEN)] =
+        reinterpret_cast<uint8_t *>(
+            &shared_glbl.storage_info.total_bytes_written);
+    m_section_sizes[static_cast<uint32_t>(
+        data_section_t::STORAGE_TOTAL_BYTES_WRITTEN)] =
+        sizeof(shared_glbl.storage_info.total_bytes_written);
+    m_section_types[static_cast<uint32_t>(
+        data_section_t::STORAGE_TOTAL_BYTES_WRITTEN)] =
+        bson_encode::type_t::INT64;
+
+    m_section_pointers[static_cast<uint32_t>(
+        data_section_t::STORAGE_TOTAL_CAPACITY)] =
+        reinterpret_cast<uint8_t *>(
+            &shared_glbl.storage_info.total_sd_card_capacity);
+    m_section_sizes[static_cast<uint32_t>(
+        data_section_t::STORAGE_TOTAL_CAPACITY)] =
+        sizeof(shared_glbl.storage_info.total_sd_card_capacity);
+    m_section_types[static_cast<uint32_t>(
+        data_section_t::STORAGE_TOTAL_CAPACITY)] = bson_encode::type_t::INT64;
+
+    // Section pointer for admin task to get all the parameters related to power
+    m_section_pointers[static_cast<uint32_t>(data_section_t::BATTERY_VOLTAGE)] =
+        reinterpret_cast<uint8_t *>(&shared_glbl.power_mgmt_info.voltage);
+    m_section_sizes[static_cast<uint32_t>(data_section_t::BATTERY_VOLTAGE)] =
+        sizeof(shared_glbl.power_mgmt_info.voltage);
+    m_section_types[static_cast<uint32_t>(data_section_t::BATTERY_VOLTAGE)] =
+        bson_encode::type_t::INT32;
+
+    m_section_pointers[static_cast<uint32_t>(data_section_t::BATTERY_CURRENT)] =
+        reinterpret_cast<uint8_t *>(&shared_glbl.power_mgmt_info.current);
+    m_section_sizes[static_cast<uint32_t>(data_section_t::BATTERY_CURRENT)] =
+        sizeof(shared_glbl.power_mgmt_info.current);
+    m_section_types[static_cast<uint32_t>(data_section_t::BATTERY_CURRENT)] =
+        bson_encode::type_t::INT32;
+
+    m_section_pointers[static_cast<uint32_t>(
+        data_section_t::BATTERY_REMAINING_CAPACITY)] =
+        reinterpret_cast<uint8_t *>(
+            &shared_glbl.power_mgmt_info.remaining_capacity);
+    m_section_sizes[static_cast<uint32_t>(
+        data_section_t::BATTERY_REMAINING_CAPACITY)] =
+        sizeof(shared_glbl.power_mgmt_info.remaining_capacity);
+    m_section_types[static_cast<uint32_t>(
+        data_section_t::BATTERY_REMAINING_CAPACITY)] =
+        bson_encode::type_t::INT32;
+
+    m_section_pointers[static_cast<uint32_t>(
+        data_section_t::BATTERY_FULL_CHARGE_CAPACITY)] =
+        reinterpret_cast<uint8_t *>(
+            &shared_glbl.power_mgmt_info.full_charge_capacity);
+    m_section_sizes[static_cast<uint32_t>(
+        data_section_t::BATTERY_FULL_CHARGE_CAPACITY)] =
+        sizeof(shared_glbl.power_mgmt_info.full_charge_capacity);
+    m_section_types[static_cast<uint32_t>(
+        data_section_t::BATTERY_FULL_CHARGE_CAPACITY)] =
+        bson_encode::type_t::INT32;
+
+    m_section_pointers[static_cast<uint32_t>(
+        data_section_t::BATTERY_AVERAGE_CURRENT)] =
+        reinterpret_cast<uint8_t *>(
+            &shared_glbl.power_mgmt_info.average_current);
+    m_section_sizes[static_cast<uint32_t>(
+        data_section_t::BATTERY_AVERAGE_CURRENT)] =
+        sizeof(shared_glbl.power_mgmt_info.average_current);
+    m_section_types[static_cast<uint32_t>(
+        data_section_t::BATTERY_AVERAGE_CURRENT)] = bson_encode::type_t::INT32;
+
+    m_section_pointers[static_cast<uint32_t>(
+        data_section_t::BATTERY_AVERAGE_POWER)] =
+        reinterpret_cast<uint8_t *>(&shared_glbl.power_mgmt_info.average_power);
+    m_section_sizes[static_cast<uint32_t>(
+        data_section_t::BATTERY_AVERAGE_POWER)] =
+        sizeof(shared_glbl.power_mgmt_info.average_power);
+    m_section_types[static_cast<uint32_t>(
+        data_section_t::BATTERY_AVERAGE_POWER)] = bson_encode::type_t::INT32;
+
+    m_section_pointers[static_cast<uint32_t>(
+        data_section_t::BATTERY_TIME_TO_EMPTY)] =
+        reinterpret_cast<uint8_t *>(&shared_glbl.power_mgmt_info.time_to_empty);
+    m_section_sizes[static_cast<uint32_t>(
+        data_section_t::BATTERY_TIME_TO_EMPTY)] =
+        sizeof(shared_glbl.power_mgmt_info.time_to_empty);
+    m_section_types[static_cast<uint32_t>(
+        data_section_t::BATTERY_TIME_TO_EMPTY)] = bson_encode::type_t::INT32;
+
+    m_section_pointers[static_cast<uint32_t>(
+        data_section_t::BATTERY_TEMPERATURE)] =
+        reinterpret_cast<uint8_t *>(&shared_glbl.power_mgmt_info.temperature);
+    m_section_sizes[static_cast<uint32_t>(
+        data_section_t::BATTERY_TEMPERATURE)] =
+        sizeof(shared_glbl.power_mgmt_info.temperature);
+    m_section_types[static_cast<uint32_t>(
+        data_section_t::BATTERY_TEMPERATURE)] = bson_encode::type_t::INT32;
 
     // Section pointers for timestamps will be set up later
     // Section size is predetermined by bson format, so no need to set it up

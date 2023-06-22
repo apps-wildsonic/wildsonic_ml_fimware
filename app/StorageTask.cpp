@@ -672,6 +672,12 @@ void StorageTask::initialize(queues_info_t &queues_info)
     setup_trace_log_file();
 
     setup_current_time();
+
+    uint64_t total_size                             = w_hal_sd_card_get_size();
+    shared_glbl.storage_info.total_sd_card_capacity = total_size;
+    shared_glbl.storage_info.total_bytes_written =
+        (total_size - w_hal_sd_card_get_free_space());
+    m_last_capacity_check_time = w_hal_rtc_get_time();
 }
 
 /**
@@ -1381,6 +1387,21 @@ TaskErrorCode StorageTask::run()
             if (error == wHalErrorCode::BUSY)
             {
                 break;
+            }
+
+            // To make this code performance friendly, don't query the total
+            // bytes written for every file. Check it every hour.
+            time_t current_time = w_hal_rtc_get_time();
+            if (current_time - m_last_capacity_check_time > 3600)
+            {
+                shared_glbl.storage_info.total_bytes_written =
+                    w_hal_sd_card_get_size() - w_hal_sd_card_get_free_space();
+                m_last_capacity_check_time = current_time;
+            }
+            else
+            {
+                shared_glbl.storage_info.total_bytes_written +=
+                    TOTAL_WAV_FILE_SIZE;
             }
 
             if (m_request_tracker.current_request_id == INVALID_STORAGE_MSG_ID)

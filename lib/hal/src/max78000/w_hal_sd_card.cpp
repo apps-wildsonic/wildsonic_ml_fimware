@@ -163,8 +163,8 @@ uint64_t w_hal_sd_card_get_size()
     // Create file system object
     file_system  = &file_system_object;
     // Get the total memory
-    total_memory = ((file_system->n_fatent - 2) * file_system->csize) / 2;
-
+    total_memory = static_cast<uint64_t>(file_system->n_fatent - 2) *
+                   file_system->csize * 512;
     return (total_memory);
 }
 
@@ -196,7 +196,8 @@ uint64_t w_hal_sd_card_get_free_space()
     else
     {
         // Calculate the free memory from the free clusters
-        free_memory = (clusters_free * file_system->csize) / 2;
+        free_memory =
+            static_cast<uint64_t>(clusters_free) * file_system->csize * 512;
     }
 
     error = w_hal_spi_shared_release_baton_for_sd_card();

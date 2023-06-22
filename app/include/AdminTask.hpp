@@ -2,6 +2,7 @@
 #define _ADMIN_TASK_HPP
 
 #include "Task.hpp"
+#include <time.h>
 
 /**
  * @brief
@@ -20,6 +21,12 @@ class AdminTask :
     void          initialize();
 
     TaskErrorCode run() override;
+
+  private:
+#if __CORE__ == PM_CORE
+    time_t m_last_power_info_logged_time; // Last time power management was
+                                          // queried for power parameters
+#endif
 };
 
 #endif // _ADMIN_TASK_HPP

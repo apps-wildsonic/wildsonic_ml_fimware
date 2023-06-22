@@ -249,12 +249,15 @@ class StorageTask :
     folder_check_state_t m_folder_check_state;   // Action to perform
                                                  // at current folder level
 
+    time_t m_last_capacity_check_time; // Last time storage was queried for
+                                       // amount of used/free space
+
     // Array of storage request messages
-    StorageRequestMsg *  m_p_storage_msgs;
+    StorageRequestMsg *m_p_storage_msgs;
     // request queue from audio task
-    StorageFifoQueue *   m_p_storage_request_queue;
+    StorageFifoQueue * m_p_storage_request_queue;
     // response queue to audio task
-    StorageFifoQueue *   m_p_storage_response_queue;
+    StorageFifoQueue * m_p_storage_response_queue;
 };
 
 #endif // _STORAGE_TASK_HPP

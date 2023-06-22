@@ -720,4 +720,45 @@ wHalErrorCode w_hal_pm_handler()
     }
 }
 
+/**
+ * @brief To get Fuel gauge information
+ *
+ * @param voltage[out]: in mV
+ * @param current[out]: in mA
+ * @param remaining_capacity[out]: in mAh
+ * @param full_charge_capacity[out]:in mAh
+ * @param average_current[out]:in mA
+ * @param time_to_empty[out]:in minutes
+ * @param average_power[out]:in mW
+ * @param temperature[out]: in Centigrade
+ */
+void w_hal_pm_get_fuel_gauge_info(int32_t &voltage,
+                                  int32_t &current,
+                                  int32_t &remaining_capacity,
+                                  int32_t &full_charge_capacity,
+                                  int32_t &average_current,
+                                  int32_t &time_to_empty,
+                                  int32_t &average_power,
+                                  int32_t &temperature)
+{
+    voltage              = pm_state.fuel_gauge.voltage;
+    current              = pm_state.fuel_gauge.current;
+    remaining_capacity   = pm_state.fuel_gauge.remaining_capacity;
+    full_charge_capacity = pm_state.fuel_gauge.full_charge_capacity;
+    average_current      = pm_state.fuel_gauge.average_current;
+    time_to_empty        = pm_state.fuel_gauge.time_to_empty;
+    average_power =
+        pm_state.fuel_gauge.average_power * 10; // To convert from 10mW to mW
+
+    // If there is no data from fuel gauge, make temperature as invalid
+    if (voltage != 0)
+    {
+        // To convert from 0.1Kelvin to Centigrade
+        temperature = ((pm_state.fuel_gauge.temperature - 2732) / 10);
+    }
+    else
+    {
+        temperature = INT_MIN;
+    }
+}
 #endif // __CORE__ == PM_CORE
