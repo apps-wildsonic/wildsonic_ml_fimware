@@ -38,6 +38,7 @@ cpin
 crc
 creg
 cscon
+csq
 cts
 ctzv
 cusatend
@@ -49,8 +50,9 @@ dir
 dirEntry
 dout
 dte
-ecn
+ecno
 efs
+egprs
 enum
 enqueue
 eps
@@ -88,6 +90,7 @@ ipv
 issi
 loopback
 lrclk
+lte
 mcc
 mclk
 mcu
@@ -165,6 +168,7 @@ uhttpc
 uhttper
 uint
 ulstfile
+umts
 umwi
 unhandled
 unmount

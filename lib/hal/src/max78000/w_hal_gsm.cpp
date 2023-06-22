@@ -77,6 +77,13 @@ static const uint32_t MAX_IMSI_LENGTH        = 15; // IMSI number length is 15
 static const uint32_t MIN_ICCID_LENGTH       = 18; // ICCID number length is 19
 static const uint32_t MAX_ICCID_LENGTH       = 22; // ICCID number length is 22
 
+static const uint8_t  INVALID_RSSI_VALUE     = 99;  // Invalid RSSI value
+static const uint8_t  INVALID_RXQUAL_VALUE   = 99;  // Invalid RXQUAL value
+static const uint8_t  INVALID_RSCP_VALUE     = 255; // Invalid RSCP value
+static const uint8_t  INVALID_ECNO_VALUE     = 255; // Invalid ECNO value
+static const uint8_t  INVALID_RSRQ_VALUE     = 255; // Invalid RSRQ value
+static const uint8_t  INVALID_RSRP_VALUE     = 255; // Invalid RSRP value
+
 static const uint32_t MAX_PDP_ADDRESS_LENGTH = 80; // Max PDP Address length
 
 // Minimum idle time after last response before sending next command
@@ -273,6 +280,25 @@ enum class registration_status_t : uint8_t
 };
 
 /**
+ * @brief Radio access technology status on +CREG URC.
+ */
+enum class radio_access_technology_t : uint8_t
+{
+    GSM,
+    GSM_COMPACT,
+    UTRAN,
+    EDGE,
+    HSDPA,
+    HSUPA,
+    HSDPA_HSUPA,
+    LTE,
+    EC_GSM_IOT,
+    NB_IOT,
+    NUM_RADIO_ACCESS_TECHNOLOGIES,
+    INVALID = 255
+};
+
+/**
  * @brief Reject cause type on +CREG URC.
  */
 enum class reject_cause_type_t : uint8_t
@@ -453,7 +479,7 @@ union signal_quality_t
         uint8_t rxlev; // Received Signal Strength Indicator index
         uint8_t ber;   // Bit error rate
         uint8_t rscp;  // Received Signal Code Power
-        uint8_t ecn0;  // Ratio of received energy per network personalization
+        uint8_t ecno;  // Ratio of received energy per network personalization
                        // chip to the total received power spectral density
         uint8_t rsrq;  // Reference Signal Received Quality
         uint8_t rsrp;  // Current Reference Signal Received Power
@@ -465,30 +491,30 @@ union signal_quality_t
  */
 struct ublox_network_st
 {
-    registration_urc_config_t registration_urc_config;  // Network registration
-                                                        // urc configuration
-    registration_status_t     registration_status;      // Network registration
-                                                        // status
-    char                location_area_code[LAC_LENGTH]; // Two bytes location
-                                                        // area code or
-                                                        // tracking area
-                                                        // code
-                                                        // (if <AcTStatus>=7)
-                                                        // in hexadecimal format
-    char                cell_id[CI_LENGTH];             // From 2-4 bytes cell
-                                                        // ID in hexadecimal
-                                                        // format. The value
-                                                        // FFFF means that
-                                                        // the current value
-                                                        // is invalid
-    uint32_t            radio_access_tech_status;       // Indicates the radio
-                                                        // access technology
-    reject_cause_type_t reject_cause_type;              // Indicates the type of
-                                                        // the reject cause
-    uint32_t            reject_cause;                   // Indicates the
-                                                        // cause of the network
-                                                        // registration
-                                                        // rejection
+    registration_urc_config_t registration_urc_config; // Network registration
+                                                       // urc configuration
+    registration_status_t     registration_status;     // Network registration
+                                                       // status
+    char location_area_code[LAC_LENGTH + 1];           // Two bytes location
+                                                       // area code or
+                                                       // tracking area
+                                                       // code
+                                                       // (if <AcTStatus>=7)
+                                                       // in hexadecimal format
+    char cell_id[CI_LENGTH + 1];                       // From 2-4 bytes cell
+                                                       // ID in hexadecimal
+                                                       // format. The value
+                                                       // FFFF means that
+                                                       // the current value
+                                                       // is invalid
+    radio_access_technology_t radio_access_tech;       // Indicates the radio
+                                                       // access technology
+    reject_cause_type_t       reject_cause_type;       // Indicates the type of
+                                                       // the reject cause
+    uint32_t                  reject_cause;            // Indicates the
+                                                       // cause of the network
+                                                       // registration
+                                                       // rejection
 };
 
 struct ublox_command_info_st;
@@ -724,6 +750,11 @@ disable_message_waiting_urc(char *                       p_command_buffer,
                             const ublox_command_info_st *p_info);
 
 static wHalErrorCode
+enable_signalling_connection_status(char *   p_command_buffer,
+                                    uint32_t buffer_size,
+                                    const ublox_command_info_st *p_info);
+
+static wHalErrorCode
                      send_uart_parity_setup(char *                       p_command_buffer,
                                             uint32_t                     buffer_size,
                                             const ublox_command_info_st *p_info);
@@ -732,9 +763,14 @@ static wHalErrorCode send_uart_baud_setup(char *   p_command_buffer,
                                           uint32_t buffer_size,
                                           const ublox_command_info_st *p_info);
 
-static wHalErrorCode get_signal_quality(char *   p_command_buffer,
-                                        uint32_t buffer_size,
-                                        const ublox_command_info_st *p_info);
+static wHalErrorCode get_temperature(char *   p_command_buffer,
+                                     uint32_t buffer_size,
+                                     const ublox_command_info_st *p_info);
+
+static wHalErrorCode
+                     get_extended_signal_quality(char *                       p_command_buffer,
+                                                 uint32_t                     buffer_size,
+                                                 const ublox_command_info_st *p_info);
 
 static wHalErrorCode set_apn_name(char *                       p_command_buffer,
                                   uint32_t                     buffer_size,
@@ -860,6 +896,12 @@ static wHalErrorCode handle_cgact_response(char *   p_command_buffer,
                                            uint32_t command_length,
                                            char *   p_response_buffer,
                                            uint32_t response_length);
+
+static wHalErrorCode
+handle_extended_signal_quality_response(char *   p_command_buffer,
+                                        uint32_t command_length,
+                                        char *   p_response_buffer,
+                                        uint32_t response_length);
 
 static wHalErrorCode handle_signal_quality_response(char *   p_command_buffer,
                                                     uint32_t command_length,
@@ -1006,22 +1048,6 @@ static const ublox_command_info_st init_sequence[] = {
      "0",
      &generic_send_command,
      &handle_imei_response},
-    // Get the IMSI number
-    {"+CIMI",
-     sizeof("+CIMI") - 1,
-     at_command_type_t::ACTION,
-     {S3_CHARACTER, S4_CHARACTER},
-     "",
-     &generic_send_command,
-     &handle_cimi_response},
-    // Get the ICCID number
-    {"+CCID",
-     sizeof("+CCID") - 1,
-     at_command_type_t::ACTION,
-     {S3_CHARACTER, S4_CHARACTER},
-     "",
-     &generic_send_command,
-     &handle_ccid_response},
     // Enable network registration, location information, and
     // reject cause URC
     {"+CREG",
@@ -1054,7 +1080,7 @@ static const ublox_command_info_st init_sequence[] = {
      at_command_type_t::SET,
      {S3_CHARACTER, S4_CHARACTER},
      "1",
-     &generic_send_command,
+     &enable_signalling_connection_status,
      &handle_generic_response},
     // Route SMS indication to the DTE using +CMTI URC
     {"+CNMI",
@@ -1070,7 +1096,15 @@ static const ublox_command_info_st init_sequence[] = {
      at_command_type_t::ACTION,
      {S3_CHARACTER, S4_CHARACTER},
      "",
-     &get_signal_quality,
+     &get_extended_signal_quality,
+     &handle_extended_signal_quality_response},
+    // Get signal quality information
+    {"+CSQ",
+     sizeof("+CSQ") - 1,
+     at_command_type_t::ACTION,
+     {S3_CHARACTER, S4_CHARACTER},
+     "",
+     &generic_send_command,
      &handle_signal_quality_response},
     // Set modem temperature to be Celsius
     {"+UTEMP",
@@ -1078,7 +1112,7 @@ static const ublox_command_info_st init_sequence[] = {
      at_command_type_t::SET,
      {S3_CHARACTER, S4_CHARACTER},
      "0",
-     &generic_send_command,
+     &get_temperature,
      &handle_temperature_response},
     // Read power saving value
     {"+UPSV",
@@ -1109,7 +1143,15 @@ static const ublox_command_info_st get_signal_quality_sequence[] = {
      at_command_type_t::ACTION,
      {S3_CHARACTER, S4_CHARACTER},
      "",
-     &get_signal_quality,
+     &get_extended_signal_quality,
+     &handle_extended_signal_quality_response},
+    // Get signal quality information
+    {"+CSQ",
+     sizeof("+CSQ") - 1,
+     at_command_type_t::ACTION,
+     {S3_CHARACTER, S4_CHARACTER},
+     "",
+     &generic_send_command,
      &handle_signal_quality_response},
 };
 
@@ -1124,7 +1166,7 @@ static const ublox_command_info_st get_temperature_sequence[] = {
      at_command_type_t::READ,
      {S3_CHARACTER, S4_CHARACTER},
      "",
-     &generic_send_command,
+     &get_temperature,
      &handle_temperature_response},
 };
 
@@ -1264,6 +1306,28 @@ static const ublox_command_info_st check_registration_sequence[] = {
      "",
      &generic_send_command,
      &handle_real_time_clock_response},
+};
+
+/**
+ * @brief Sequence for getting sim information
+ */
+static const ublox_command_info_st get_sim_info_sequence[] = {
+    // Get the IMSI number
+    {"+CIMI",
+     sizeof("+CIMI") - 1,
+     at_command_type_t::ACTION,
+     {S3_CHARACTER, S4_CHARACTER},
+     "",
+     &generic_send_command,
+     &handle_cimi_response},
+    // Get the ICCID number
+    {"+CCID",
+     sizeof("+CCID") - 1,
+     at_command_type_t::ACTION,
+     {S3_CHARACTER, S4_CHARACTER},
+     "",
+     &generic_send_command,
+     &handle_ccid_response},
 };
 
 /**
@@ -2097,6 +2161,8 @@ static bool is_network_registration_status_response(char *   p_response_buffer,
     memcpy(pNetwork->location_area_code,
            &p_response_buffer[match_index + 1],
            match_length - quotes_length);
+    pNetwork->location_area_code[match_length - quotes_length] = '\0';
+
     adjust_string_buffer_position(p_response_buffer,
                                   response_length,
                                   match_index + match_length);
@@ -2127,6 +2193,7 @@ static bool is_network_registration_status_response(char *   p_response_buffer,
     memcpy(pNetwork->cell_id,
            &p_response_buffer[match_index + 1],
            match_length - quotes_length);
+    pNetwork->cell_id[match_length - quotes_length] = '\0';
 
     adjust_string_buffer_position(p_response_buffer,
                                   response_length,
@@ -2147,8 +2214,9 @@ static bool is_network_registration_status_response(char *   p_response_buffer,
         return true;
     }
 
-    // Get ActStatus
-    pNetwork->radio_access_tech_status = atoi(&p_response_buffer[match_index]);
+    // Get radio access technology
+    pNetwork->radio_access_tech = static_cast<radio_access_technology_t>(
+        atoi(&p_response_buffer[match_index]));
 
     adjust_string_buffer_position(p_response_buffer,
                                   response_length,
@@ -3115,8 +3183,8 @@ static wHalErrorCode handle_ccid_response(char *   p_command_buffer,
                                           uint32_t response_length)
 {
     const char prefix_pattern[] = "\\+CCID\\s*:\\s*";
-    return handle_store_response(ublox_info.imsi,
-                                 sizeof(ublox_info.imsi),
+    return handle_store_response(ublox_info.iccid,
+                                 sizeof(ublox_info.iccid),
                                  p_command_buffer,
                                  command_length,
                                  p_response_buffer,
@@ -3678,7 +3746,7 @@ static wHalErrorCode handle_cgact_response(char *   p_command_buffer,
 }
 
 /**
- * @brief Handler for +CESQ command response processing
+ * @brief Handler for +CSQ command response processing
  *
  * @param p_command_buffer the command sent to the ublox module
  * @param command_length the length of the command string
@@ -3692,6 +3760,165 @@ static wHalErrorCode handle_signal_quality_response(char *   p_command_buffer,
                                                     uint32_t command_length,
                                                     char *   p_response_buffer,
                                                     uint32_t response_length)
+{
+    wHalErrorCode error = wHalErrorCode::GSM_UNEXPECTED_RESPONSE;
+    bool          error_code_valid;
+
+    if (response_precheck(p_response_buffer,
+                          response_length,
+                          error,
+                          error_code_valid))
+    {
+        if (error_code_valid)
+        {
+            return error;
+        }
+        else
+        {
+            do
+            {
+                const char prefix_pattern[] = "\\+CSQ\\s*:\\s*\"?";
+
+                int        prefix_length;
+                int        prefix_index;
+
+                // Check if expected prefix has shown up
+                prefix_index = re_match(prefix_pattern,
+                                        p_response_buffer,
+                                        response_length,
+                                        &prefix_length);
+
+                if (prefix_index == RE_NO_MATCH_INDEX)
+                {
+                    break;
+                }
+
+                // skip over the prefix
+                adjust_string_buffer_position(p_response_buffer,
+                                              response_length,
+                                              prefix_index + prefix_length);
+                int match_length;
+                int match_index;
+
+                // Look for RSSI field
+                match_index = re_match("\\d+,?",
+                                       p_response_buffer,
+                                       response_length,
+                                       &match_length);
+
+                if (match_index == RE_NO_MATCH_INDEX)
+                {
+                    break;
+                }
+
+                // Get field
+                int       signal_power = atoi(&p_response_buffer[match_index]);
+                const int invalid_signal_power = 99;
+
+                if (signal_power != invalid_signal_power)
+                {
+                    // Signal power is RSSI in GSM and LTE RATs,
+                    // and is RSCP in UMTS RATs
+                    switch (ublox_info.network.radio_access_tech)
+                    {
+                        case radio_access_technology_t::GSM:
+                        case radio_access_technology_t::GSM_COMPACT:
+                        case radio_access_technology_t::EDGE:
+                        case radio_access_technology_t::LTE:
+                        case radio_access_technology_t::EC_GSM_IOT:
+                        case radio_access_technology_t::NB_IOT:
+                        {
+                            ublox_info.signal_quality.rxlev = signal_power;
+                            break;
+                        }
+                        case radio_access_technology_t::UTRAN:
+                        case radio_access_technology_t::HSDPA:
+                        case radio_access_technology_t::HSUPA:
+                        case radio_access_technology_t::HSDPA_HSUPA:
+                        {
+                            ublox_info.signal_quality.rscp = signal_power;
+                            break;
+                        }
+                        default:
+                        {
+                            break;
+                        }
+                    }
+                }
+
+                adjust_string_buffer_position(p_response_buffer,
+                                              response_length,
+                                              match_index + match_length);
+
+                skip_comma_spaces(p_response_buffer, response_length);
+
+                // Look for BER field
+                match_index = re_match("\\d+",
+                                       p_response_buffer,
+                                       response_length,
+                                       &match_length);
+
+                if (match_index == RE_NO_MATCH_INDEX)
+                {
+                    break;
+                }
+
+                // Get field
+                int       qual         = atoi(&p_response_buffer[match_index]);
+                const int invalid_qual = 99;
+
+                if (qual != invalid_qual)
+                {
+                    switch (ublox_info.network.radio_access_tech)
+                    {
+                        case radio_access_technology_t::GSM:
+                        case radio_access_technology_t::GSM_COMPACT:
+                        case radio_access_technology_t::EDGE:
+                        case radio_access_technology_t::EC_GSM_IOT:
+                        {
+                            // Log ber or mean bit error probability
+                            // for 2G RAT CS/GPRS or 2G RAT EGPRS respectively
+                            ublox_info.signal_quality.ber = qual;
+                            break;
+                        }
+                        case radio_access_technology_t::UTRAN:
+                        case radio_access_technology_t::HSDPA:
+                        case radio_access_technology_t::HSUPA:
+                        case radio_access_technology_t::HSDPA_HSUPA:
+                        case radio_access_technology_t::LTE:
+                        case radio_access_technology_t::NB_IOT:
+                        default:
+                        {
+                            break;
+                        }
+                    }
+                }
+
+                // Wait for OK response
+                error = wHalErrorCode::BUSY;
+            } while (false);
+        }
+    }
+
+    return error;
+}
+
+/**
+ * @brief Handler for +CESQ command response processing
+ *
+ * @param p_command_buffer the command sent to the ublox module
+ * @param command_length the length of the command string
+ * @param p_response_buffer the response from the ublox module
+ * @param response_length the length of the response string
+ * @return wHalErrorCode BUSY if command not complete yet, NO_ERROR if
+ * successful response received, GSM_ERROR if error response received,
+ * GSM_UNEXPECTED_RESPONSE if unknown response received
+ */
+static wHalErrorCode
+handle_extended_signal_quality_response(char *   p_command_buffer,
+                                        uint32_t command_length,
+                                        char *   p_response_buffer,
+                                        uint32_t response_length)
 {
     wHalErrorCode error = wHalErrorCode::GSM_UNEXPECTED_RESPONSE;
     bool          error_code_valid;
@@ -4881,6 +5108,37 @@ disable_message_waiting_urc(char *                       p_command_buffer,
 }
 
 /**
+ * @brief Send command to enable +CSCON URC
+ *
+ * @param p_command_buffer command write buffer
+ * @param buffer_size size of command buffer in bytes
+ * @param p_info command information to prepare into write buffer
+ * @return wHalErrorCode UART_WRITE_FAILED if failed to write, BUSY if
+ * another write is occurring, UART_WRITE_COMPLETE if write completed,
+ * NO_ERROR otherwise
+ */
+static wHalErrorCode
+enable_signalling_connection_status(char *   p_command_buffer,
+                                    uint32_t buffer_size,
+                                    const ublox_command_info_st *p_info)
+{
+    // LARA-R2 and SARA do not support +CSCON command
+    if (!is_lara_R6_module())
+    {
+        return wHalErrorCode::GSM_SKIP_COMMAND;
+    }
+    else
+    {
+        return send_command(p_command_buffer,
+                            buffer_size,
+                            p_info->p_command,
+                            p_info->command_length,
+                            p_info->type,
+                            p_info->p_set_value);
+    }
+}
+
+/**
  * @brief Send command to the ublox module over UART to setup uart frame
  *
  * @param p_command_buffer command write buffer
@@ -4940,6 +5198,38 @@ static wHalErrorCode send_uart_baud_setup(char *   p_command_buffer,
 }
 
 /**
+ * @brief Send command to the ublox module over UART to get temperature
+ *
+ * @param p_command_buffer command write buffer
+ * @param buffer_size size of command buffer in bytes
+ * @param p_info command information to prepare into write buffer
+ * @return wHalErrorCode UART_WRITE_FAILED if failed to write, BUSY if
+ * another write is occurring, UART_WRITE_COMPLETE if write completed,
+ * NO_ERROR otherwise
+ */
+static wHalErrorCode get_temperature(char *   p_command_buffer,
+                                     uint32_t buffer_size,
+                                     const ublox_command_info_st *p_info)
+{
+    if (!is_lara_R6_module())
+    {
+        // Workaround for SARA and LARA-R2
+        // They do not support AT+UTEMP command, so skip this step
+        return wHalErrorCode::GSM_SKIP_COMMAND;
+    }
+    else
+    {
+        // Send AT+UTEMP command
+        return send_command(p_command_buffer,
+                            buffer_size,
+                            p_info->p_command,
+                            p_info->command_length,
+                            p_info->type,
+                            p_info->p_set_value);
+    }
+}
+
+/**
  * @brief Send command to the ublox module over UART to get signal quality
  *
  * @param p_command_buffer command write buffer
@@ -4949,9 +5239,10 @@ static wHalErrorCode send_uart_baud_setup(char *   p_command_buffer,
  * another write is occurring, UART_WRITE_COMPLETE if write completed,
  * NO_ERROR otherwise
  */
-static wHalErrorCode get_signal_quality(char *   p_command_buffer,
-                                        uint32_t buffer_size,
-                                        const ublox_command_info_st *p_info)
+static wHalErrorCode
+get_extended_signal_quality(char *                       p_command_buffer,
+                            uint32_t                     buffer_size,
+                            const ublox_command_info_st *p_info)
 {
     if (is_sara_module())
     {
@@ -5783,6 +6074,12 @@ wHalErrorCode w_hal_gsm_init()
     ublox_info.eps_network.reject_cause_type  = reject_cause_type_t::INVALID;
     ublox_info.gprs_network.reject_cause_type = reject_cause_type_t::INVALID;
     ublox_info.network.reject_cause_type      = reject_cause_type_t::INVALID;
+    ublox_info.signal_quality.rxlev           = INVALID_RSSI_VALUE;
+    ublox_info.signal_quality.ber             = INVALID_RXQUAL_VALUE;
+    ublox_info.signal_quality.rscp            = INVALID_RSCP_VALUE;
+    ublox_info.signal_quality.ecno            = INVALID_ECNO_VALUE;
+    ublox_info.signal_quality.rsrq            = INVALID_RSRQ_VALUE;
+    ublox_info.signal_quality.rsrp            = INVALID_RSRP_VALUE;
 
     memset(command_buffer, 0, sizeof(command_buffer));
     memset(response_buffer, 0, sizeof(response_buffer));
@@ -5949,6 +6246,13 @@ wHalErrorCode w_hal_gsm_init()
     // Setup http profile
     w_hal_gsm_setup_internal_sequence(http_init_profile_sequence,
                                       sizeof(http_init_profile_sequence) /
+                                          sizeof(ublox_command_info_st));
+
+    w_hal_gsm_send_internal_sequence(true);
+
+    // Get sim information sequence
+    w_hal_gsm_setup_internal_sequence(get_sim_info_sequence,
+                                      sizeof(get_sim_info_sequence) /
                                           sizeof(ublox_command_info_st));
 
     w_hal_gsm_send_internal_sequence(true);
@@ -6691,13 +6995,37 @@ void w_hal_gsm_get_fw_version(const char *&p_fw_version, uint32_t &version_size)
 /**
  * @brief Get the gsm imei number string
  *
- * @param p_imei_number[out]: imei number string
+ * @param p_imei[out]: imei number string
  * @param imei_size[out]: size of imei number string
  */
-void w_hal_gsm_get_imei_number(const char *&p_imei_number, uint32_t &imei_size)
+void w_hal_gsm_get_imei(const char *&p_imei, uint32_t &imei_size)
 {
-    p_imei_number = ublox_info.imei;
-    imei_size     = strlen(ublox_info.imei) + 1;
+    p_imei    = ublox_info.imei;
+    imei_size = strlen(ublox_info.imei) + 1;
+}
+
+/**
+ * @brief Get the gsm imsi number string
+ *
+ * @param p_imsi[out]: imsi number string
+ * @param imsi_size[out]: size of imsi number string
+ */
+void w_hal_gsm_get_imsi(const char *&p_imsi, uint32_t &imsi_size)
+{
+    p_imsi    = ublox_info.imsi;
+    imsi_size = strlen(ublox_info.imsi) + 1;
+}
+
+/**
+ * @brief Get the gsm iccid string
+ *
+ * @param p_iccid[out]: iccid string
+ * @param iccid_size[out]: size of iccid string
+ */
+void w_hal_gsm_get_iccid(const char *&p_iccid, uint32_t &iccid_size)
+{
+    p_iccid    = ublox_info.iccid;
+    iccid_size = strlen(ublox_info.iccid) + 1;
 }
 
 /**
@@ -6749,7 +7077,7 @@ uint8_t w_hal_gsm_get_sim_status()
  * @param rssi[out]: received signal strength indication
  * @param rxqual[out]:  bit error rate
  * @param rscp[out]: received signal code power
- * @param ecn0[out]: Ratio of received energy per PN chip to the
+ * @param ecno[out]: Ratio of received energy per PN chip to the
  * total received power spectral density
  * @param rsrp[out]: reference signal received power
  * @param rsrq[out]: reference signal received quality
@@ -6757,12 +7085,23 @@ uint8_t w_hal_gsm_get_sim_status()
 void w_hal_gsm_get_signal_quality(int32_t &rssi,
                                   int32_t &rxqual,
                                   int32_t &rscp,
-                                  int32_t &ecn0,
+                                  int32_t &ecno,
                                   int32_t &rsrp,
                                   int32_t &rsrq)
 {
     // received signal strength indication
-    rssi = ublox_info.signal_quality.rxlev;
+    if (ublox_info.signal_quality.rxlev < 32)
+    {
+        rssi = -113 + 2 * ublox_info.signal_quality.rxlev;
+    }
+    else if (ublox_info.signal_quality.rxlev < INVALID_RSSI_VALUE)
+    {
+        rssi = -51;
+    }
+    else
+    {
+        rssi = INT32_MIN;
+    }
 
     // bit error rate
     if (ublox_info.signal_quality.ber < 8)
@@ -6779,7 +7118,7 @@ void w_hal_gsm_get_signal_quality(int32_t &rssi,
     {
         rscp = -121 + ublox_info.signal_quality.rscp;
     }
-    else if (ublox_info.signal_quality.rscp < 255)
+    else if (ublox_info.signal_quality.rscp < INVALID_RSCP_VALUE)
     {
         rscp = -25;
     }
@@ -6790,17 +7129,17 @@ void w_hal_gsm_get_signal_quality(int32_t &rssi,
 
     // Ratio of received energy per PN chip to the total received power spectral
     // density
-    if (ublox_info.signal_quality.ecn0 < 49)
+    if (ublox_info.signal_quality.ecno < 49)
     {
-        ecn0 = (-49 + ublox_info.signal_quality.ecn0) / 2;
+        ecno = (-49 + ublox_info.signal_quality.ecno) / 2;
     }
-    else if (ublox_info.signal_quality.ecn0 < 255)
+    else if (ublox_info.signal_quality.ecno < INVALID_ECNO_VALUE)
     {
-        ecn0 = 0;
+        ecno = 0;
     }
     else
     {
-        ecn0 = INT32_MIN;
+        ecno = INT32_MIN;
     }
 
     // reference signal received power
@@ -6808,7 +7147,7 @@ void w_hal_gsm_get_signal_quality(int32_t &rssi,
     {
         rsrp = -141 + ublox_info.signal_quality.rsrp;
     }
-    else if (ublox_info.signal_quality.rsrp < 255)
+    else if (ublox_info.signal_quality.rsrp < INVALID_RSRP_VALUE)
     {
         rsrp = -44;
     }
@@ -6822,7 +7161,7 @@ void w_hal_gsm_get_signal_quality(int32_t &rssi,
     {
         rsrq = (-40 + ublox_info.signal_quality.rsrq) / 2;
     }
-    else if (ublox_info.signal_quality.rsrq < 255)
+    else if (ublox_info.signal_quality.rsrq < INVALID_RSRQ_VALUE)
     {
         rsrq = -3;
     }
@@ -6853,6 +7192,31 @@ void w_hal_gsm_get_pdp_address(const char *&p_pdp_address,
 {
     p_pdp_address    = ublox_info.pdp_address;
     pdp_address_size = strlen(ublox_info.pdp_address) + 1;
+}
+
+/**
+ * @brief Get the gsm location area code string
+ *
+ * @param p_location_area_code[out]: location area code
+ * @param location_area_code_size[out]: size of the location area code string
+ */
+void w_hal_gsm_get_location_area_code(const char *&p_location_area_code,
+                                      uint32_t &   location_area_code_size)
+{
+    p_location_area_code    = ublox_info.network.location_area_code;
+    location_area_code_size = strlen(ublox_info.network.location_area_code) + 1;
+}
+
+/**
+ * @brief Get the gsm cell id string
+ *
+ * @param p_cell_id[out]: cell id
+ * @param cell_id_size[out]: size of the cell id string
+ */
+void w_hal_gsm_get_cell_id(const char *&p_cell_id, uint32_t &cell_id_size)
+{
+    p_cell_id    = ublox_info.network.cell_id;
+    cell_id_size = strlen(ublox_info.network.cell_id) + 1;
 }
 
 /**
@@ -6890,7 +7254,7 @@ void w_hal_gsm_print_info()
                       ublox_info.network.registration_status,
                       ublox_info.network.location_area_code,
                       ublox_info.network.cell_id,
-                      ublox_info.network.radio_access_tech_status);
+                      ublox_info.network.radio_access_tech);
     LOG_MSG_WITH_ARGS(TraceFile::W_HAL_GSM_CPP,
                       "GPRS Reg URC Cfg: %d, Status: %d, LAC: %s, "
                       "Cell ID: %s, RAT Status: %d\n",
@@ -6898,7 +7262,7 @@ void w_hal_gsm_print_info()
                       ublox_info.gprs_network.registration_status,
                       ublox_info.gprs_network.location_area_code,
                       ublox_info.gprs_network.cell_id,
-                      ublox_info.gprs_network.radio_access_tech_status);
+                      ublox_info.gprs_network.radio_access_tech);
     LOG_MSG_WITH_ARGS(TraceFile::W_HAL_GSM_CPP,
                       "EPS Reg URC Cfg: %d, Status: %d, LAC: %s, "
                       "Cell ID: %s, RAT Status: %d\n",
@@ -6906,14 +7270,14 @@ void w_hal_gsm_print_info()
                       ublox_info.eps_network.registration_status,
                       ublox_info.eps_network.location_area_code,
                       ublox_info.eps_network.cell_id,
-                      ublox_info.eps_network.radio_access_tech_status);
+                      ublox_info.eps_network.radio_access_tech);
     LOG_MSG_WITH_ARGS(TraceFile::W_HAL_GSM_CPP,
                       "RSSI index: %d, BER: %d, RSCP: %d, "
-                      "ECN0 :%d, RSRQ: %d, RSRP: %d\n",
+                      "ECNO :%d, RSRQ: %d, RSRP: %d\n",
                       ublox_info.signal_quality.rxlev,
                       ublox_info.signal_quality.ber,
                       ublox_info.signal_quality.rscp,
-                      ublox_info.signal_quality.ecn0,
+                      ublox_info.signal_quality.ecno,
                       ublox_info.signal_quality.rsrq,
                       ublox_info.signal_quality.rsrp);
     LOG_MSG_WITH_ARGS(TraceFile::W_HAL_GSM_CPP,

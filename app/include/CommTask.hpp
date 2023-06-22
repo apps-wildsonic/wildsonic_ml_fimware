@@ -37,6 +37,8 @@ class CommTask :
         GSM_MODEM_NAME,
         GSM_FIRMWARE_VERSION,
         GSM_IMEI_NUMBER,
+        GSM_IMSI,
+        GSM_ICCID,
         GSM_OPERATOR_NAME,
         GSM_GPRS_ATTACH,
         GSM_POWER_STATUS,
@@ -44,12 +46,14 @@ class CommTask :
         GSM_RSSI,
         GSM_RXQUAL,
         GSM_RSCP,
-        GSM_ECN0,
+        GSM_ECNO,
         GSM_RSRP,
         GSM_RSRQ,
         GSM_BOOT_TIME,
         GSM_CARRIER_TIME,
         GSM_PDP_ADDRESS,
+        GSM_LOCATION_AREA_CODE,
+        GSM_CELL_ID,
         STORAGE_TOTAL_BYTES_WRITTEN,
         STORAGE_TOTAL_CAPACITY,
         BATTERY_VOLTAGE,
@@ -116,7 +120,7 @@ class CommTask :
         int32_t  rssi;
         int32_t  rxqual;
         int32_t  rscp;
-        int32_t  ecn0;
+        int32_t  ecno;
         int32_t  rsrp;
         int32_t  rsrq;
         // Variables to get date and time

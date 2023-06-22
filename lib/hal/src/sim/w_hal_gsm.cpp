@@ -387,14 +387,40 @@ void w_hal_gsm_get_fw_version(const char *&p_fw_version, uint32_t &version_size)
 /**
  * @brief Get the gsm imei number string
  *
- * @param p_imei_number[out]: imei number string
+ * @param p_imei[out]: imei number string
  * @param imei_size[out]: size of imei number string
  */
-void w_hal_gsm_get_imei_number(const char *&p_imei_number, uint32_t &imei_size)
+void w_hal_gsm_get_imei(const char *&p_imei, uint32_t &imei_size)
 {
-    static const char *p_imei = "012345678912345";
-    p_imei_number             = p_imei;
-    imei_size                 = strlen(p_imei) + 1;
+    static const char *p_id = "012345678912345";
+    p_imei                  = p_id;
+    imei_size               = strlen(p_id) + 1;
+}
+
+/**
+ * @brief Get the gsm imsi number string
+ *
+ * @param p_imsi[out]: imsi number string
+ * @param imsi_size[out]: size of imsi number string
+ */
+void w_hal_gsm_get_imsi(const char *&p_imsi, uint32_t &imsi_size)
+{
+    static const char *p_number = "123456789012345";
+    p_imsi                      = p_number;
+    imsi_size                   = strlen(p_number) + 1;
+}
+
+/**
+ * @brief Get the gsm iccid string
+ *
+ * @param p_iccid[out]: iccid string
+ * @param iccid_size[out]: size of iccid string
+ */
+void w_hal_gsm_get_iccid(const char *&p_iccid, uint32_t &iccid_size)
+{
+    static const char *p_id = "1234567890123456789012";
+    p_iccid                 = p_id;
+    iccid_size              = strlen(p_id) + 1;
 }
 
 /**
@@ -447,7 +473,7 @@ uint8_t w_hal_gsm_get_sim_status()
  * @param rssi[out]: received signal strength indication
  * @param rxqual[out]:  bit error rate
  * @param rscp[out]: received signal code power
- * @param ecn0[out]: Ratio of received energy per PN chip to the
+ * @param ecno[out]: Ratio of received energy per PN chip to the
  * total received power spectral density
  * @param rsrp[out]: reference signal received power
  * @param rsrq[out]: reference signal received quality
@@ -455,14 +481,14 @@ uint8_t w_hal_gsm_get_sim_status()
 void w_hal_gsm_get_signal_quality(int32_t &rssi,
                                   int32_t &rxqual,
                                   int32_t &rscp,
-                                  int32_t &ecn0,
+                                  int32_t &ecno,
                                   int32_t &rsrp,
                                   int32_t &rsrq)
 {
     rssi   = 0;
     rxqual = 0;
     rscp   = 0;
-    ecn0   = 0;
+    ecno   = 0;
     rsrp   = 0;
     rsrq   = 0;
 }
@@ -489,6 +515,33 @@ void w_hal_gsm_get_pdp_address(const char *&p_pdp_address,
     static const char *p_address = "111.222.333.444";
     p_pdp_address                = p_address;
     pdp_address_size             = strlen(p_address) + 1;
+}
+
+/**
+ * @brief Get the gsm location area code string
+ *
+ * @param p_location_area_code[out]: location area code
+ * @param location_area_code_size[out]: size of the location area code string
+ */
+void w_hal_gsm_get_location_area_code(const char *&p_location_area_code,
+                                      uint32_t &   location_area_code_size)
+{
+    static const char *p_code = "A1B2";
+    p_location_area_code      = p_code;
+    location_area_code_size   = strlen(p_code) + 1;
+}
+
+/**
+ * @brief Get the gsm cell id string
+ *
+ * @param p_cell_id[out]: cell id
+ * @param cell_id_size[out]: size of the cell id string
+ */
+void w_hal_gsm_get_cell_id(const char *&p_cell_id, uint32_t &cell_id_size)
+{
+    static const char *p_id = "ABCDEF01";
+    p_cell_id               = p_id;
+    cell_id_size            = strlen(p_id) + 1;
 }
 
 /**

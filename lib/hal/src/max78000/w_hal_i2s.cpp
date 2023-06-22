@@ -20,8 +20,9 @@
 #include <climits>
 #include <cstring>
 
-// Number of samples to discard due to microphone charging cap effect
-static const uint32_t NUM_DISCARD_SAMPLES        = AUDIO_SAMPLE_RATE;
+// Number of samples to discard due to microphone charging cap effect and also
+// this gives time to other modules to start up
+static const uint32_t NUM_DISCARD_SAMPLES        = AUDIO_SAMPLE_RATE * 2;
 
 // MAX I2S Buffers in HAL
 static const uint32_t MAX_I2S_BUFFERS            = 2;

@@ -22,6 +22,8 @@ const char *CommTask::SECTION_NAMES[CommTask::NUM_DATA_SECTIONS] = {
     "gsm_modem_name",
     "gsm_firmware_version",
     "gsm_imei",
+    "gsm_imsi",
+    "gsm_iccid",
     "gsm_operator_name",
     "gsm_gprs_attachment",
     "gsm_power_status",
@@ -29,12 +31,14 @@ const char *CommTask::SECTION_NAMES[CommTask::NUM_DATA_SECTIONS] = {
     "gsm_rssi",
     "gsm_rxqual",
     "gsm_rscp",
-    "gsm_ecn0",
+    "gsm_ecno",
     "gsm_rsrp",
     "gsm_rsrq",
     "gsm_boot_time",
     "gsm_carrier_polled_time",
     "gsm_pdp_address",
+    "gsm_location_area_code",
+    "gsm_cell_id",
     "storage_total_bytes_written",
     "storage_total_capacity",
     "battery_voltage",
@@ -124,8 +128,24 @@ void CommTask::initialize(queues_info_t &queues_info)
             data_section_t::GSM_IMEI_NUMBER)]);
     p_size = &m_section_sizes[static_cast<uint32_t>(
         data_section_t::GSM_IMEI_NUMBER)];
-    w_hal_gsm_get_imei_number(*p_section_pointer, *p_size);
+    w_hal_gsm_get_imei(*p_section_pointer, *p_size);
     m_section_types[static_cast<uint32_t>(data_section_t::GSM_IMEI_NUMBER)] =
+        bson_encode::type_t::STRING;
+
+    // Section pointers for IMSI number of gsm
+    p_section_pointer = reinterpret_cast<const char **>(
+        &m_section_pointers[static_cast<uint32_t>(data_section_t::GSM_IMSI)]);
+    p_size = &m_section_sizes[static_cast<uint32_t>(data_section_t::GSM_IMSI)];
+    w_hal_gsm_get_imsi(*p_section_pointer, *p_size);
+    m_section_types[static_cast<uint32_t>(data_section_t::GSM_IMSI)] =
+        bson_encode::type_t::STRING;
+
+    // Section pointers for ICCID number of gsm
+    p_section_pointer = reinterpret_cast<const char **>(
+        &m_section_pointers[static_cast<uint32_t>(data_section_t::GSM_ICCID)]);
+    p_size = &m_section_sizes[static_cast<uint32_t>(data_section_t::GSM_ICCID)];
+    w_hal_gsm_get_iccid(*p_section_pointer, *p_size);
+    m_section_types[static_cast<uint32_t>(data_section_t::GSM_ICCID)] =
         bson_encode::type_t::STRING;
 
     // Section pointers for operator name for gsm
@@ -136,16 +156,6 @@ void CommTask::initialize(queues_info_t &queues_info)
         data_section_t::GSM_OPERATOR_NAME)];
     w_hal_gsm_get_operator_name(*p_section_pointer, *p_size);
     m_section_types[static_cast<uint32_t>(data_section_t::GSM_OPERATOR_NAME)] =
-        bson_encode::type_t::STRING;
-
-    // Section pointers for PDP address
-    p_section_pointer = reinterpret_cast<const char **>(
-        &m_section_pointers[static_cast<uint32_t>(
-            data_section_t::GSM_PDP_ADDRESS)]);
-    p_size = &m_section_sizes[static_cast<uint32_t>(
-        data_section_t::GSM_PDP_ADDRESS)];
-    w_hal_gsm_get_pdp_address(*p_section_pointer, *p_size);
-    m_section_types[static_cast<uint32_t>(data_section_t::GSM_PDP_ADDRESS)] =
         bson_encode::type_t::STRING;
 
     // Section for gprs status
@@ -195,11 +205,11 @@ void CommTask::initialize(queues_info_t &queues_info)
     m_section_types[static_cast<uint32_t>(data_section_t::GSM_RSCP)] =
         bson_encode::type_t::INT32;
 
-    m_section_pointers[static_cast<uint32_t>(data_section_t::GSM_ECN0)] =
-        reinterpret_cast<uint8_t *>(&m_gsm_info.ecn0);
-    m_section_sizes[static_cast<uint32_t>(data_section_t::GSM_ECN0)] =
-        sizeof(m_gsm_info.ecn0);
-    m_section_types[static_cast<uint32_t>(data_section_t::GSM_ECN0)] =
+    m_section_pointers[static_cast<uint32_t>(data_section_t::GSM_ECNO)] =
+        reinterpret_cast<uint8_t *>(&m_gsm_info.ecno);
+    m_section_sizes[static_cast<uint32_t>(data_section_t::GSM_ECNO)] =
+        sizeof(m_gsm_info.ecno);
+    m_section_types[static_cast<uint32_t>(data_section_t::GSM_ECNO)] =
         bson_encode::type_t::INT32;
 
     m_section_pointers[static_cast<uint32_t>(data_section_t::GSM_RSRP)] =
@@ -234,6 +244,36 @@ void CommTask::initialize(queues_info_t &queues_info)
         sizeof(m_gsm_info.carrier_time);
     m_section_types[static_cast<uint32_t>(data_section_t::GSM_CARRIER_TIME)] =
         bson_encode::type_t::TIMESTAMP;
+
+    // Section pointers for PDP address
+    p_section_pointer = reinterpret_cast<const char **>(
+        &m_section_pointers[static_cast<uint32_t>(
+            data_section_t::GSM_PDP_ADDRESS)]);
+    p_size = &m_section_sizes[static_cast<uint32_t>(
+        data_section_t::GSM_PDP_ADDRESS)];
+    w_hal_gsm_get_pdp_address(*p_section_pointer, *p_size);
+    m_section_types[static_cast<uint32_t>(data_section_t::GSM_PDP_ADDRESS)] =
+        bson_encode::type_t::STRING;
+
+    // Section pointers for location area code
+    p_section_pointer = reinterpret_cast<const char **>(
+        &m_section_pointers[static_cast<uint32_t>(
+            data_section_t::GSM_LOCATION_AREA_CODE)]);
+    p_size = &m_section_sizes[static_cast<uint32_t>(
+        data_section_t::GSM_LOCATION_AREA_CODE)];
+    w_hal_gsm_get_location_area_code(*p_section_pointer, *p_size);
+    m_section_types[static_cast<uint32_t>(
+        data_section_t::GSM_LOCATION_AREA_CODE)] = bson_encode::type_t::STRING;
+
+    // Section pointers for gsm cell id
+    p_section_pointer = reinterpret_cast<const char **>(
+        &m_section_pointers[static_cast<uint32_t>(
+            data_section_t::GSM_CELL_ID)]);
+    p_size =
+        &m_section_sizes[static_cast<uint32_t>(data_section_t::GSM_CELL_ID)];
+    w_hal_gsm_get_cell_id(*p_section_pointer, *p_size);
+    m_section_types[static_cast<uint32_t>(data_section_t::GSM_CELL_ID)] =
+        bson_encode::type_t::STRING;
 
     // Section pointer for storage task to get total_bytes_written and
     // total_capacity
@@ -467,7 +507,7 @@ uint32_t CommTask::prepare_data_header()
     w_hal_gsm_get_signal_quality(m_gsm_info.rssi,
                                  m_gsm_info.rxqual,
                                  m_gsm_info.rscp,
-                                 m_gsm_info.ecn0,
+                                 m_gsm_info.ecno,
                                  m_gsm_info.rsrp,
                                  m_gsm_info.rsrq);
 
