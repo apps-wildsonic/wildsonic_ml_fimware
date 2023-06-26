@@ -22,7 +22,8 @@
 
 // Number of samples to discard due to microphone charging cap effect and also
 // this gives time to other modules to start up
-static const uint32_t NUM_DISCARD_SAMPLES        = AUDIO_SAMPLE_RATE * 2;
+static const uint32_t NUM_DISCARD_SAMPLES =
+    2 * AUDIO_SAMPLE_RATE * NUM_AUDIO_CHANNELS;
 
 // MAX I2S Buffers in HAL
 static const uint32_t MAX_I2S_BUFFERS            = 2;
@@ -56,6 +57,7 @@ static uint32_t       num_discard_lower_bits = 0;
 
 static uint32_t       discard_samples;
 static uint32_t       dropped_samples;
+static uint32_t       dropped_samples_for_print;
 static time_t         last_dropped_print_time;
 
 // Size of receiving buffer and the buffer declaration
@@ -162,6 +164,7 @@ wHalErrorCode w_hal_i2s_init()
 
     discard_samples            = 0;
     dropped_samples            = 0;
+    dropped_samples_for_print  = 0;
     last_dropped_print_time    = 0;
 
     wHalErrorCode error        = w_hal_i2s_init_peripheral();
@@ -338,7 +341,7 @@ wHalErrorCode w_hal_i2s_get_filled_rx_buffer(void *&p_buffer, uint32_t &size)
 {
     // Log samples that have been dropped. Avoid performing
     // logging in the interrupt handler.
-    if (dropped_samples > 0)
+    if (dropped_samples_for_print > 0)
     {
         // To avoid excessive printing, print every
         // 10 seconds whether samples have been dropped.
@@ -348,8 +351,8 @@ wHalErrorCode w_hal_i2s_get_filled_rx_buffer(void *&p_buffer, uint32_t &size)
             // Disable I2S interrupt to capture samples
             // dropped and clear the count
             NVIC_DisableIRQ(I2S_IRQn);
-            uint32_t captured_drops = dropped_samples;
-            dropped_samples         = 0;
+            uint32_t captured_drops   = dropped_samples_for_print;
+            dropped_samples_for_print = 0;
             NVIC_EnableIRQ(I2S_IRQn);
 
             LOG_MSG_WITH_ARGS(TraceFile::W_HAL_I2S_CPP,
@@ -384,6 +387,29 @@ wHalErrorCode w_hal_i2s_get_filled_rx_buffer(void *&p_buffer, uint32_t &size)
     SYSTEM_ASSERT_TRUE(result);
 
     return wHalErrorCode::NO_ERROR;
+}
+
+/**
+ * @brief Get the number of samples dropped internally by the I2S driver
+ *
+ * @return uint32_t : number of samples dropped
+ */
+uint32_t w_hal_i2s_samples_dropped()
+{
+    uint32_t captured_drops = 0;
+    // Log samples that have been dropped. Avoid performing
+    // logging in the interrupt handler.
+    if (dropped_samples > 0)
+    {
+        // Disable I2S interrupt to capture samples
+        // dropped and clear the count
+        NVIC_DisableIRQ(I2S_IRQn);
+        captured_drops  = dropped_samples;
+        dropped_samples = 0;
+        NVIC_EnableIRQ(I2S_IRQn);
+    }
+
+    return captured_drops;
 }
 
 /**
@@ -424,6 +450,7 @@ static uint32_t w_hal_i2s_get_audio_sample(void *    p_buffer,
             // If there is no buffer available, the i2s fifo
             // needs to be flushed out, hence dropping samples
             dropped_samples += samples_per_fifo_entry;
+            dropped_samples_for_print += samples_per_fifo_entry;
         }
         else
         {

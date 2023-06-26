@@ -17,6 +17,19 @@
 class w_hal_rtc_time_delta_st
 {
   public:
+    // Default constructor
+    w_hal_rtc_time_delta_st()                                     = default;
+
+    // Default copy constructor
+    w_hal_rtc_time_delta_st(const w_hal_rtc_time_delta_st &delta) = default;
+
+    // Constructor from seconds and milliseconds
+    w_hal_rtc_time_delta_st(const time_t &time, const uint32_t ms)
+    {
+        seconds      = time;
+        milliseconds = ms;
+    }
+
     bool operator>(const w_hal_rtc_time_delta_st &delta)
     {
         return (seconds > delta.seconds) ||

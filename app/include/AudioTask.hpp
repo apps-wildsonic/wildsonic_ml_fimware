@@ -96,12 +96,13 @@ class AudioTask :
     void     decrement_active_count(buffer_id_t buffer_id);
 
     // Send storage request to Storage Task
-    void     send_storage_request(time_t time, buffer_id_t buffer_id);
+    void     send_storage_request(const w_hal_rtc_time_st &time,
+                                  buffer_id_t              buffer_id);
 
     // Send comm request to Comm Task
-    void     send_comm_request(time_t      time,
-                               buffer_id_t buffer_id,
-                               uint32_t    remaining_buffers);
+    void     send_comm_request(const w_hal_rtc_time_st &time,
+                               buffer_id_t              buffer_id,
+                               uint32_t                 remaining_buffers);
 
     // Handle response from Detect Task
     bool     handle_detect_response();
@@ -147,11 +148,12 @@ class AudioTask :
     audio_process_state_t m_audio_process_state; // Audio processing routine
                                                  // state machine state
 
-    time_t                m_fill_start_time; // Buffer fill start time
-    time_t                m_store_time;      // Time to use when sending
+    w_hal_rtc_time_st     m_fill_start_time; // Buffer fill start time
+    w_hal_rtc_time_st     m_store_time;      // Time to use when sending
                                              // next storage or comm request
     uint32_t              m_store_sample_counter; // Store sample counter for
                                                   // incrementing store time
+    w_hal_rtc_time_st     m_led_toggle_time;      // Time to toggle activity led
 
     FifoQueue<buffer_id_t, NUM_BUFFERS> m_ocm_read_response_buffers_queue;
 
@@ -160,7 +162,8 @@ class AudioTask :
     uint8_t  m_buffer_active_count[NUM_BUFFERS]; // Number of modules using each
                                                  // buffer
 
-    bool     m_activity_led; // State of activity led
+    bool     m_activity_led;        // State of activity led
+    bool     m_first_buffer_filled; // Flag to indicate first buffer is filled
 
     buffer_tracker_st  m_buffer_tracker; // Tracker information
                                          // for managing a buffer

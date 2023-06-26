@@ -1,6 +1,5 @@
 import argparse
 import bson
-import datetime
 
 if __name__ == '__main__':
 
@@ -15,10 +14,7 @@ if __name__ == '__main__':
 
     for key in doc.keys():
 
-        if key == 'TIMESTAMP':
-            # Format as datetime
-            formatted_doc[key] = datetime.datetime.fromtimestamp(doc['TIMESTAMP'])
-        elif type(doc[key]) == int:
+        if type(doc[key]) == int:
             # Format as 64-bit unsigned hex integer
             formatted_doc[key] = hex(int(doc[key]))
         elif hasattr(doc[key], 'decode'):

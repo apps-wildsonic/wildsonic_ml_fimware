@@ -89,6 +89,16 @@ wHalErrorCode w_hal_i2s_get_filled_rx_buffer(void *&p_buffer, uint32_t &size)
 }
 
 /**
+ * @brief Get the number of samples dropped internally by the I2S driver
+ *
+ * @return uint32_t : number of samples dropped
+ */
+uint32_t w_hal_i2s_samples_dropped()
+{
+    return 0;
+}
+
+/**
  * @brief : Shutdown the I2S
  *
  * @return wHalErrorCode : return enum type error code value

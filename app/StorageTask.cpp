@@ -24,7 +24,7 @@ const char StorageTask::ROOT_DIR[]                 = "/";
 
 const char StorageTask::TRACE_FILE_FORMAT_STRING[] = "%10s_log.bin";
 const char StorageTask::FILE_FORMAT_STRING[] =
-    "%10s%04d%02d%02d_%02d%02d%02d.wav";
+    "%10s%04d%02d%02d_%02d%02d%02d_%03d.wav";
 const char StorageTask::FILE_FOLDER_SEARCH_PREFIX[]         = "DEV";
 const char StorageTask::WAV_FILE_SEARCH_SUFFIX[]            = ".wav";
 
@@ -424,10 +424,19 @@ void StorageTask::setup_current_time()
         }
 
         // Get latest timestamp
-        m_current_time =
-            std::max(w_hal_rtc_timegm(&last_tm), w_hal_rtc_get_time());
+        w_hal_rtc_get_time(m_current_time);
 
-        gmtime_r(&m_current_time, &last_tm);
+        // Compare with last timestamp from file system
+        w_hal_rtc_time_st last_time;
+        last_time.time_seconds      = w_hal_rtc_timegm(&last_tm);
+        last_time.time_milliseconds = 0;
+
+        if (last_time > m_current_time)
+        {
+            m_current_time = last_time;
+        }
+
+        gmtime_r(&m_current_time.time_seconds, &last_tm);
 
         // Create folder directory structure from latest timestamp
         error_code =
@@ -520,7 +529,7 @@ void StorageTask::setup_current_time()
                 static_cast<folder_level_t>(static_cast<int>(folder_level) - 1);
         }
 
-        gmtime_r(&m_current_time, &last_tm);
+        gmtime_r(&m_current_time.time_seconds, &last_tm);
         m_current_minute     = last_tm.tm_min;
         m_current_hour       = last_tm.tm_hour;
         m_current_dayInMonth = last_tm.tm_mday;
@@ -594,13 +603,14 @@ void StorageTask::setup_current_time()
         // Otherwise, time should be for the next file
         if (error_code != wHalErrorCode::SD_CARD_FOLDER_EMPTY)
         {
-            m_current_time += SECONDS_PER_AUDIO_FILE;
+            m_current_time.time_seconds += SECONDS_PER_AUDIO_FILE;
         }
     }
 
     // Filename should be based on max time between gprs and last file
     // created
-    time_t rtc_time = w_hal_rtc_get_time();
+    w_hal_rtc_time_st rtc_time;
+    w_hal_rtc_get_time(rtc_time);
     if (rtc_time > m_current_time)
     {
         m_current_time = rtc_time;
@@ -654,11 +664,11 @@ void StorageTask::initialize(queues_info_t &queues_info)
     wav_file_set_data_size(m_wav_header, TOTAL_WAV_FILE_SAMPLE_DATA_SIZE);
 
     // File and folder name initialized to empty string
-    m_folder_name[0]       = '\0';
-    m_file_name[0]         = '\0';
+    m_folder_name[0] = '\0';
+    m_file_name[0]   = '\0';
 
     // Default current time and hour values
-    m_current_time         = static_cast<time_t>(-1);
+    m_current_time.invalidate();
     m_current_minute       = static_cast<uint8_t>(-1);
     m_current_hour         = static_cast<uint8_t>(-1);
     m_current_dayInMonth   = static_cast<uint8_t>(-1);
@@ -677,7 +687,7 @@ void StorageTask::initialize(queues_info_t &queues_info)
     shared_glbl.storage_info.total_sd_card_capacity = total_size;
     shared_glbl.storage_info.total_bytes_written =
         (total_size - w_hal_sd_card_get_free_space());
-    m_last_capacity_check_time = w_hal_rtc_get_time();
+    w_hal_rtc_get_time(m_last_capacity_check_time);
 }
 
 /**
@@ -1093,8 +1103,8 @@ TaskErrorCode StorageTask::run()
             StorageRequestMsg *p_storage_request =
                 &m_p_storage_msgs[m_request_tracker.current_request_id];
 
-            m_current_time = p_storage_request->get_time();
-            gmtime_r(&m_current_time, &m_time_struct);
+            p_storage_request->get_time(m_current_time);
+            gmtime_r(&m_current_time.time_seconds, &m_time_struct);
 
             // Set up file name and create file
             int retval = snprintf(
@@ -1107,7 +1117,8 @@ TaskErrorCode StorageTask::run()
                 m_time_struct.tm_mday,
                 m_time_struct.tm_hour,
                 m_time_struct.tm_min,
-                m_time_struct.tm_sec);
+                m_time_struct.tm_sec,
+                m_current_time.time_milliseconds);
 
             SYSTEM_ASSERT_GT(retval, 0);
             SYSTEM_ASSERT_LT(static_cast<uint32_t>(retval),
@@ -1129,7 +1140,7 @@ TaskErrorCode StorageTask::run()
             }
 
             // Move time ahead
-            m_current_time += SECONDS_PER_AUDIO_FILE;
+            m_current_time.time_seconds += SECONDS_PER_AUDIO_FILE;
             m_current_minute        = m_time_struct.tm_min;
             m_current_hour          = m_time_struct.tm_hour;
             m_current_dayInMonth    = m_time_struct.tm_mday;
@@ -1391,7 +1402,8 @@ TaskErrorCode StorageTask::run()
 
             // To make this code performance friendly, don't query the total
             // bytes written for every file. Check it every hour.
-            time_t current_time = w_hal_rtc_get_time();
+            w_hal_rtc_time_st current_time;
+            w_hal_rtc_get_time(current_time);
             if (current_time - m_last_capacity_check_time > 3600)
             {
                 shared_glbl.storage_info.total_bytes_written =

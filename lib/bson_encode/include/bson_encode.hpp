@@ -107,16 +107,7 @@ namespace bson_encode
     };
 
     /**
-     * @brief Description of timestamp field with data
-     */
-    struct __attribute((packed)) timestamp_field_subheader_t
-    {
-        uint32_t timestamp; // timestamp
-        uint32_t ordinal;   // ordinal number
-    };
-
-    /**
-     * @brief Set the up end of document field object
+     * @brief Set up the end of document field object
      *
      * @param p_buffer pointer to buffer
      * @param size size of buffer
@@ -125,7 +116,7 @@ namespace bson_encode
     error_t setup_end_of_document_field(uint8_t *p_buffer, uint32_t size);
 
     /**
-     * @brief Set the up key field common object
+     * @brief Set up the key field common object
      *
      * @param p_buffer pointer to buffer
      * @param buffer_size size of buffer
@@ -141,7 +132,7 @@ namespace bson_encode
                                    uint32_t    key_length);
 
     /**
-     * @brief Set the up primitive field object
+     * @brief Set up the primitive field object
      *
      * @param p_buffer pointer to buffer
      * @param buffer_size size of buffer
@@ -161,7 +152,7 @@ namespace bson_encode
                                   uint32_t    data_size);
 
     /**
-     * @brief Set the up double field object
+     * @brief Set up the double field object
      *
      * @param p_buffer pointer to buffer
      * @param buffer_size size of buffer
@@ -177,7 +168,7 @@ namespace bson_encode
                                double      data);
 
     /**
-     * @brief Set the up string field object
+     * @brief Set up the string field object
      *
      * @param p_buffer pointer to buffer
      * @param buffer_size size of buffer
@@ -194,7 +185,7 @@ namespace bson_encode
                                       uint32_t    string_length);
 
     /**
-     * @brief Set the up string field object
+     * @brief Set up the string field object
      *
      * @param p_buffer pointer to buffer
      * @param buffer_size size of buffer
@@ -213,7 +204,7 @@ namespace bson_encode
                                uint32_t    string_length);
 
     /**
-     * @brief Set the up binary field header object
+     * @brief Set up the binary field header object
      *
      * @param p_buffer pointer to buffer
      * @param buffer_size size of buffer
@@ -231,7 +222,7 @@ namespace bson_encode
                                       binary_subtype_t subtype);
 
     /**
-     * @brief Set the up binary field header object
+     * @brief Set up the binary field header object
      *
      * @param p_buffer pointer to buffer
      * @param buffer_size size of buffer
@@ -251,7 +242,7 @@ namespace bson_encode
                                binary_subtype_t subtype);
 
     /**
-     * @brief Set the up boolean field object
+     * @brief Set up the boolean field object
      *
      * @param p_buffer pointer to buffer
      * @param buffer_size size of buffer
@@ -267,7 +258,7 @@ namespace bson_encode
                                 bool        data);
 
     /**
-     * @brief Set the up int32 field object
+     * @brief Set up the int32 field object
      *
      * @param p_buffer pointer to buffer
      * @param buffer_size size of buffer
@@ -283,23 +274,23 @@ namespace bson_encode
                               int32_t     data);
 
     /**
-     * @brief Set the up timestamp field object
+     * @brief Set up the datetime field object
      *
      * @param p_buffer pointer to buffer
      * @param buffer_size size of buffer
      * @param key string key
      * @param key_length the length of the key (not including null terminator)
-     * @param time the number of seconds since the UNIX epoch
+     * @param time_ms the number of milliseconds since the UNIX epoch
      * @return error_t error code if set up of field failed, NO_ERROR otherwise
      */
-    error_t setup_timestamp_field(uint8_t *   p_buffer,
-                                  uint32_t    buffer_size,
-                                  const char *p_key,
-                                  uint32_t    key_length,
-                                  time_t      time);
+    error_t setup_datetime_field(uint8_t *   p_buffer,
+                                 uint32_t    buffer_size,
+                                 const char *p_key,
+                                 uint32_t    key_length,
+                                 uint64_t    time_ms);
 
     /**
-     * @brief Set the up int64 field object
+     * @brief Set up the int64 field object
      *
      * @param p_buffer pointer to buffer
      * @param buffer_size size of buffer
@@ -315,7 +306,7 @@ namespace bson_encode
                               int64_t     data);
 
     /**
-     * @brief Set the up decimal128 field object
+     * @brief Set up the decimal128 field object
      *
      * @param p_buffer pointer to buffer
      * @param buffer_size size of buffer
@@ -446,10 +437,16 @@ namespace bson_encode
         return get_primitive_field_size(key_length, sizeof(int32_t));
     }
 
-    inline uint32_t get_timestamp_field_size(uint32_t key_length)
+    /**
+     * @brief Get the datetime field size object
+     *
+     * @param key_length the length of the key string (not including null
+     * terminator)
+     * @return uint32_t size of field
+     */
+    inline uint32_t get_datetime_field_size(uint32_t key_length)
     {
-        return sizeof(key_field_common_t) + key_length +
-               sizeof(timestamp_field_subheader_t);
+        return get_primitive_field_size(key_length, sizeof(uint64_t));
     }
 
     /**
@@ -503,7 +500,7 @@ namespace bson_encode
     }
 
     /**
-     * @brief Set the up header object
+     * @brief Set up the header object
      *
      * @param p_buffer pointer to buffer
      * @param buffer_size size of buffer

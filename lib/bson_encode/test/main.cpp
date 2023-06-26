@@ -19,7 +19,7 @@ const bson_encode::type_t FIELD_TYPES[NUM_FIELDS] = {
     bson_encode::type_t::STRING,
     bson_encode::type_t::BINARY,
     bson_encode::type_t::BOOLEAN,
-    bson_encode::type_t::TIMESTAMP};
+    bson_encode::type_t::UTC_DATETIME};
 
 const char *   STRING_DATA              = "This is a string";
 
@@ -103,11 +103,10 @@ int            main(int argc, char *argv[])
                     KEY_LENGTHS[field_index]);
                 break;
             }
-            case bson_encode::type_t::TIMESTAMP:
+            case bson_encode::type_t::UTC_DATETIME:
             {
-                FIELD_SIZES[field_index] =
-                    bson_encode::get_timestamp_field_size(
-                        KEY_LENGTHS[field_index]);
+                FIELD_SIZES[field_index] = bson_encode::get_datetime_field_size(
+                    KEY_LENGTHS[field_index]);
                 break;
             }
             default:
@@ -201,16 +200,16 @@ int            main(int argc, char *argv[])
                                                      true);
                 break;
             }
-            case bson_encode::type_t::TIMESTAMP:
+            case bson_encode::type_t::UTC_DATETIME:
             {
 
                 time_t time = std::time(nullptr);
-                error =
-                    bson_encode::setup_timestamp_field(&BUFFER[offset],
-                                                       MAX_FILE_SIZE - offset,
-                                                       FIELD_KEYS[field_index],
-                                                       KEY_LENGTHS[field_index],
-                                                       time);
+                error       = bson_encode::setup_datetime_field(
+                    &BUFFER[offset],
+                    MAX_FILE_SIZE - offset,
+                    FIELD_KEYS[field_index],
+                    KEY_LENGTHS[field_index],
+                    static_cast<uint64_t>(time) * 1000);
                 break;
             }
             default:

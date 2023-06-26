@@ -73,10 +73,12 @@ void AudioTask::initialize(queues_info_t &queues_info)
         m_ocm_request_pool.push(id);
     }
 
-    m_audio_process_state  = audio_process_state_t::FIRST;
-    m_fill_start_time      = 0;
-    m_store_time           = 0;
+    m_audio_process_state = audio_process_state_t::FIRST;
+    m_fill_start_time.clear();
+    m_store_time.clear();
     m_store_sample_counter = 0;
+    m_led_toggle_time.clear();
+    m_first_buffer_filled = false;
 
     m_ocm_read_response_buffers_queue.initialize();
 
@@ -174,7 +176,7 @@ bool AudioTask::handle_detect_response()
                     diff * (BUFFER_SIZE / BYTES_PER_AUDIO_SAMPLE);
                 while (m_store_sample_counter >= AUDIO_SAMPLE_RATE)
                 {
-                    m_store_time++;
+                    m_store_time.time_seconds++;
                     m_store_sample_counter -= AUDIO_SAMPLE_RATE;
                 }
 
@@ -192,7 +194,9 @@ bool AudioTask::handle_detect_response()
                 release_detect_request  = false;
 
                 // Use same msg to request detect result
-                detect_msg.initialize(w_hal_rtc_get_time(), true);
+                w_hal_rtc_time_st time;
+                w_hal_rtc_get_time(time);
+                detect_msg.initialize(time, true);
                 bool result;
 #if DETECT_CORE == INVALID_CORE_NUM
                 detect_msg.set_response_status(
@@ -415,7 +419,9 @@ bool AudioTask::process_ocm_reads()
                 (m_ocm_start_pointer & ~OCM_POINTER_WRAP_BIT_MASK) +
                     BUFFER_SIZE,
                 m_ocm_size);
-            ocm_msg.initialize(w_hal_rtc_get_time(),
+            w_hal_rtc_time_st time;
+            w_hal_rtc_get_time(time);
+            ocm_msg.initialize(time,
                                buffer_id,
                                m_ocm_read_request_pointer &
                                    ~OCM_POINTER_WRAP_BIT_MASK,
@@ -447,7 +453,8 @@ bool AudioTask::process_ocm_reads()
  * @param time time
  * @param buffer_id id of the buffer
  */
-void AudioTask::send_storage_request(time_t time, buffer_id_t buffer_id)
+void AudioTask::send_storage_request(const w_hal_rtc_time_st &time,
+                                     buffer_id_t              buffer_id)
 {
     // Get a storage message
     storage_request_id_t storage_request_id = INVALID_STORAGE_MSG_ID;
@@ -475,9 +482,9 @@ void AudioTask::send_storage_request(time_t time, buffer_id_t buffer_id)
  * @param remaining_buffers remaining buffers after this one in comm request
  * series
  */
-void AudioTask::send_comm_request(time_t      time,
-                                  buffer_id_t buffer_id,
-                                  uint32_t    remaining_buffers)
+void AudioTask::send_comm_request(const w_hal_rtc_time_st &time,
+                                  buffer_id_t              buffer_id,
+                                  uint32_t                 remaining_buffers)
 {
     comm_request_id_t comm_request_id = INVALID_COMM_MSG_ID;
     bool              result = m_comm_request_pool.pop(comm_request_id);
@@ -533,18 +540,32 @@ bool AudioTask::process_store_buffers()
         SYSTEM_ASSERT_GT(m_num_buffers_to_send, 0);
         --m_num_buffers_to_send;
 
-        time_t time = m_store_time;
+        w_hal_rtc_time_st time = m_store_time;
         m_store_sample_counter += BUFFER_SIZE / BYTES_PER_AUDIO_SAMPLE;
-        if (m_store_sample_counter >= AUDIO_SAMPLE_RATE)
+        const uint32_t half_second_samples = AUDIO_SAMPLE_RATE / 2;
+        if (m_store_sample_counter >= half_second_samples)
         {
-            while (m_store_sample_counter >= AUDIO_SAMPLE_RATE)
+            // Update time coarsely
+            // The purpose of this is to speed up the time update
+            const uint32_t coarse_time_samples = AUDIO_SAMPLE_RATE * 4;
+            const w_hal_rtc_time_delta_st coarse_time_delta(4, 0);
+            while (m_store_sample_counter >= coarse_time_samples)
             {
-                m_store_time++;
-                m_store_sample_counter -= AUDIO_SAMPLE_RATE;
+                m_store_time += coarse_time_delta;
+                m_store_sample_counter -= coarse_time_samples;
+            }
+
+            // Update time finely
+            const w_hal_rtc_time_delta_st half_second_time_delta(0, 500);
+            while (m_store_sample_counter >= half_second_samples)
+            {
+                m_store_time += half_second_time_delta;
+                m_store_sample_counter -= half_second_samples;
             }
 
             m_activity_led = !m_activity_led;
             w_hal_system_set_activity_led(m_activity_led);
+            m_led_toggle_time = time;
         }
 
         send_storage_request(time, buffer_id);
@@ -574,7 +595,23 @@ bool AudioTask::process_audio_samples()
         case audio_process_state_t::ACQUIRE:
         {
             m_audio_process_state = audio_process_state_t::FILL;
-            m_fill_start_time     = w_hal_rtc_get_time();
+            // If samples were dropped or this is the first buffer being filled
+            // since power-on, reacquire the current time.
+            if (!m_first_buffer_filled || (w_hal_i2s_samples_dropped() > 0))
+            {
+                w_hal_rtc_get_time(m_fill_start_time);
+            }
+            else
+            {
+                // Otherwise, increment the time by the number of samples
+                // in the last buffer.
+                const uint32_t milliseconds =
+                    1000 * BUFFER_SIZE / AUDIO_DATA_BYTE_RATE;
+                const w_hal_rtc_time_delta_st buffer_time_delta(
+                    milliseconds / 1000,
+                    milliseconds % 1000);
+                m_fill_start_time += buffer_time_delta;
+            }
         }
         // FALL-THROUGH
         case audio_process_state_t::FILL:
@@ -740,6 +777,12 @@ bool AudioTask::process_audio_samples()
             m_buffer_tracker.buffer_id = INVALID_BUFFER_ID;
 
             m_audio_process_state      = audio_process_state_t::FIRST;
+
+            if (!m_first_buffer_filled)
+            {
+                m_first_buffer_filled = true;
+            }
+
             break;
         }
         case audio_process_state_t::SEND_COMM_REQUEST:
@@ -754,10 +797,14 @@ bool AudioTask::process_audio_samples()
         {
             send_storage_request(m_fill_start_time, m_buffer_tracker.buffer_id);
 
-            if (m_store_time != m_fill_start_time)
+            // Check if 0.5 seconds has passed since last LED toggle
+            w_hal_rtc_time_delta_st time_delta;
+            m_store_time.subtract(m_led_toggle_time, time_delta);
+            if (time_delta >= w_hal_rtc_time_delta_st(0, 500))
             {
                 m_activity_led = !m_activity_led;
                 w_hal_system_set_activity_led(m_activity_led);
+                m_led_toggle_time = m_store_time;
             }
             m_store_time           = m_fill_start_time;
             m_store_sample_counter = 0;

@@ -56,10 +56,10 @@ class RequestMsg
     RequestMsg() = default;
 
     // Initialize the request message
-    void              initialize(time_t time, buffer_id_t buffer_id);
+    void initialize(const w_hal_rtc_time_st &time, buffer_id_t buffer_id);
 
     // Get time
-    time_t            get_time() const;
+    void get_time(w_hal_rtc_time_st &time) const;
 
     // Get buffer id
     buffer_id_t       get_buffer_id() const;
@@ -71,7 +71,7 @@ class RequestMsg
     void              set_response_status(MsgResponseStatus status);
 
   private:
-    time_t            m_time;        // Timestamp
+    w_hal_rtc_time_st m_time;        // Timestamp
     buffer_id_t       m_buffer_id;   // Buffer id
     MsgResponseStatus m_resp_status; // status on response
 };
@@ -83,7 +83,8 @@ class RequestMsg
  * @param time time
  * @param buffer_id id of the data buffer
  */
-inline void RequestMsg::initialize(time_t time, buffer_id_t buffer_id)
+inline void RequestMsg::initialize(const w_hal_rtc_time_st &time,
+                                   buffer_id_t              buffer_id)
 {
     m_time        = time;
     m_buffer_id   = buffer_id;
@@ -94,11 +95,11 @@ inline void RequestMsg::initialize(time_t time, buffer_id_t buffer_id)
  * @brief
  * Get time
  *
- * @return time_t time
+ * @param time[out] : time
  */
-inline time_t RequestMsg::get_time() const
+inline void RequestMsg::get_time(w_hal_rtc_time_st &time) const
 {
-    return m_time;
+    time = m_time;
 }
 
 /**
@@ -145,8 +146,9 @@ class CommRequestMsg :
     CommRequestMsg() = default;
 
     // Initialize the request message
-    void
-    initialize(time_t time, buffer_id_t buffer_id, uint32_t remaining_buffers);
+    void     initialize(const w_hal_rtc_time_st &time,
+                        buffer_id_t              buffer_id,
+                        uint32_t                 remaining_buffers);
 
     // Is this message indicates the last in series of comm request
     bool     is_last() const;
@@ -168,9 +170,9 @@ class CommRequestMsg :
  * @param remaining_buffers remaining buffers after this one in comm request
  * series
  */
-inline void CommRequestMsg::initialize(time_t      time,
-                                       buffer_id_t buffer_id,
-                                       uint32_t    remaining_buffers)
+inline void CommRequestMsg::initialize(const w_hal_rtc_time_st &time,
+                                       buffer_id_t              buffer_id,
+                                       uint32_t remaining_buffers)
 {
     RequestMsg::initialize(time, buffer_id);
     m_remaining_buffers = remaining_buffers;
@@ -208,10 +210,10 @@ class OCMRequestMsg :
     OCMRequestMsg() = default;
 
     // Initialize the request message
-    void     initialize(time_t      time,
-                        buffer_id_t buffer_id,
-                        uint32_t    external_address,
-                        bool        is_write);
+    void     initialize(const w_hal_rtc_time_st &time,
+                        buffer_id_t              buffer_id,
+                        uint32_t                 external_address,
+                        bool                     is_write);
 
     // Get the external memory address to write or read
     uint32_t get_external_address() const;
@@ -233,10 +235,10 @@ class OCMRequestMsg :
  * @param external_address external memory address
  * @param is_write indicates if request is for write
  */
-inline void OCMRequestMsg::initialize(time_t      time,
-                                      buffer_id_t buffer_id,
-                                      uint32_t    external_address,
-                                      bool        is_write)
+inline void OCMRequestMsg::initialize(const w_hal_rtc_time_st &time,
+                                      buffer_id_t              buffer_id,
+                                      uint32_t                 external_address,
+                                      bool                     is_write)
 {
     RequestMsg::initialize(time, buffer_id);
     m_external_address = external_address;
@@ -275,9 +277,9 @@ class DetectRequestMsg :
     DetectRequestMsg() = default;
 
     // Initialize the request message
-    void initialize(time_t      time,
-                    bool        is_detect,
-                    buffer_id_t buffer_id = INVALID_BUFFER_ID);
+    void initialize(const w_hal_rtc_time_st &time,
+                    bool                     is_detect,
+                    buffer_id_t              buffer_id = INVALID_BUFFER_ID);
 
     // Is this message for getting detection result?
     bool is_detect_msg() const;
@@ -295,8 +297,9 @@ class DetectRequestMsg :
  * should not be provided.
  * @param buffer_id id of the data buffer
  */
-inline void
-DetectRequestMsg::initialize(time_t time, bool is_detect, buffer_id_t buffer_id)
+inline void DetectRequestMsg::initialize(const w_hal_rtc_time_st &time,
+                                         bool                     is_detect,
+                                         buffer_id_t              buffer_id)
 {
     if (is_detect)
     {

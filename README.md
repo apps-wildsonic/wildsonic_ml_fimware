@@ -317,7 +317,7 @@ Note: The binary must be compiled with **ENABLE_RISCV_DEBUG** set to 1. I2S must
 
 Also check out:
 * [RISCV Debugging Guide](https://github.com/Analog-Devices-MSDK/VSCode-Maxim/wiki/RISC-V-Debugging-Guide)
-* [RISCV Debugger Limitations](https://github.com/Analog-Devices-MSDK/VSCode-Maxim#debugger-limitations
+* [RISCV Debugger Limitations](https://github.com/Analog-Devices-MSDK/VSCode-Maxim#debugger-limitations)
 
 ## 4. Trace Log Debugging
 

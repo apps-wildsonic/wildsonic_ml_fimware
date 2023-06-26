@@ -69,7 +69,7 @@ namespace binpack
     };
 
     /**
-     * @brief Set the up header object
+     * @brief Set up the header object
      *
      * @tparam NUM_DATA_SECTIONS number of sections
      * @tparam SECTION_NAMES_SIZE size of all section names data
@@ -121,7 +121,7 @@ namespace binpack
     }
 
     /**
-     * @brief Set the up section headers object
+     * @brief Set up the section headers object
      *
      * @tparam NUM_DATA_SECTIONS number of sections
      * @tparam SECTION_NAMES_SIZE size of all section names data

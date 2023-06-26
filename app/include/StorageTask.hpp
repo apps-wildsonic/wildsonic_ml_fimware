@@ -38,7 +38,7 @@ class StorageTask :
 
     static const uint32_t FOLDER_NAME_MAX_LENGTH = 40;
     static const uint32_t FILE_NAME_MAX_LENGTH   = 40;
-    static const uint32_t AUDIO_FILE_NAME_LENGTH = 29;
+    static const uint32_t AUDIO_FILE_NAME_LENGTH = 33;
 
     static const char     DEVICE_NAME[]; // Device name string
 
@@ -223,41 +223,46 @@ class StorageTask :
 
     wav_header_t m_wav_header; // Header for WAV file
 
-    char     m_folder_name[FOLDER_NAME_MAX_LENGTH + 1]; // Folder name string
-    char     m_file_name[FILE_NAME_MAX_LENGTH + 1];     // File name string
+    char m_folder_name[FOLDER_NAME_MAX_LENGTH + 1]; // Folder name string
+    char m_file_name[FILE_NAME_MAX_LENGTH + 1];     // File name string
 
-    time_t   m_current_time;       // Current time to use to
-                                   // populate file and folder name
-    uint8_t  m_current_minute;     // Last seen minute of time.
-                                   // Used to compare against hour of
-                                   // current time after update.
-    uint8_t  m_current_hour;       // Last seen hour of time.
-                                   // Used to compare against hour of
-                                   // current time after update.
-    uint8_t  m_current_dayInMonth; // Last seen day of time.
-                                   // Used to compare against hour of
-                                   // current time after update.
-    uint8_t  m_current_month;      // Last seen month of time.
-                                   // Used to compare against hour of
-                                   // current time after update.
-    uint16_t m_current_year;       // Last seen year of time.
-                                   // Used to compare against hour of
-                                   // current time after update.
+    w_hal_rtc_time_st    m_current_time;   // Current time to use to
+                                           // populate file and folder name
+    uint8_t              m_current_minute; // Last seen minute of time.
+                                           // Used to compare against hour of
+                                           // current time after update.
+    uint8_t              m_current_hour;   // Last seen hour of time.
+                                           // Used to compare against hour of
+                                           // current time after update.
+    uint8_t              m_current_dayInMonth; // Last seen day of time.
+                                               // Used to compare against
+                                               // hour of current time
+                                               // after update.
+    uint8_t              m_current_month;      // Last seen month of time.
+                                               // Used to compare against
+                                               // hour of current time
+                                               // after update.
+    uint16_t             m_current_year;       // Last seen year of time.
+                                               // Used to compare against
+                                               // hour of current time
+                                               // after update.
 
-    tm       m_time_struct;                      // Current time structure
+    tm                   m_time_struct;          // Current time structure
     folder_level_t       m_current_folder_level; // Current folder level
     folder_check_state_t m_folder_check_state;   // Action to perform
                                                  // at current folder level
 
-    time_t m_last_capacity_check_time; // Last time storage was queried for
-                                       // amount of used/free space
+    w_hal_rtc_time_st    m_last_capacity_check_time; // Last time storage
+                                                     // was queried for
+                                                     // amount of
+                                                     // used/free space
 
     // Array of storage request messages
-    StorageRequestMsg *m_p_storage_msgs;
+    StorageRequestMsg *  m_p_storage_msgs;
     // request queue from audio task
-    StorageFifoQueue * m_p_storage_request_queue;
+    StorageFifoQueue *   m_p_storage_request_queue;
     // response queue to audio task
-    StorageFifoQueue * m_p_storage_response_queue;
+    StorageFifoQueue *   m_p_storage_response_queue;
 };
 
 #endif // _STORAGE_TASK_HPP

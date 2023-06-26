@@ -124,8 +124,8 @@ class CommTask :
         int32_t  rsrp;
         int32_t  rsrq;
         // Variables to get date and time
-        time_t   boot_time;
-        time_t   carrier_time;
+        time_t   boot_time_ms;
+        time_t   carrier_time_ms;
     };
 
     // Compute the bson document size based on the data sections
@@ -145,17 +145,17 @@ class CommTask :
     wGsmTransferHandle m_handle;     // Transfer handle
     comm_request_id_t  m_request_id; // Request tracker
 
-    time_t             m_comm_request_time;          // Time of comm request
-    time_t             m_comm_request_transfer_time; // Time of comm request
-                                                     // transfer
-    wav_header_t       m_wav_header;                 // Header for WAV file
-    uint16_t    m_remaining_audio_buffers_to_write;  // Remaining audio buffers
-                                                     // to transfer
-    gsm_info_st m_gsm_info;                          // Contains all GSM
-                                                     // status info
-    uint32_t    m_section_index;                     // Indicates current
-                                                     // section that is
-                                                     // being transferred
+    uint64_t           m_comm_request_time_ms;          // Time of comm request
+    uint64_t           m_comm_request_transfer_time_ms; // Time of comm request
+                                                        // transfer
+    wav_header_t       m_wav_header;                    // Header for WAV file
+    uint16_t    m_remaining_audio_buffers_to_write; // Remaining audio buffers
+                                                    // to transfer
+    gsm_info_st m_gsm_info;                         // Contains all GSM
+                                                    // status info
+    uint32_t    m_section_index;                    // Indicates current
+                                                    // section that is
+                                                    // being transferred
 
     const uint8_t *     m_section_pointers[NUM_DATA_SECTIONS]; // Section data
                                                                // pointers
