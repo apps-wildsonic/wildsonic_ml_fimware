@@ -670,6 +670,11 @@ struct request_tracker_st
     uint8_t  upload_index;                         // Current handle
                                                    // for uploading
 
+    bool     http_error_code_needed;                 // Indicates that
+                                                     // error reason
+                                                     // for last failed
+                                                     // command should be
+                                                     // retrieved
     uint8_t  closing_queue_head;                     // Closing queue
                                                      // head pointer
     uint8_t  closing_queue_tail;                     // Closing queue
@@ -953,6 +958,11 @@ static wHalErrorCode handle_delete_file_response(char *   p_command_buffer,
                                                  uint32_t command_length,
                                                  char *   p_response_buffer,
                                                  uint32_t response_length);
+
+static wHalErrorCode handle_http_error_response(char *   p_command_buffer,
+                                                uint32_t command_length,
+                                                char *   p_response_buffer,
+                                                uint32_t response_length);
 
 static void          w_hal_gsm_repeat_close_request();
 
@@ -1667,6 +1677,20 @@ static const ublox_command_info_st http_post_sequence[] = {
                                                                       // route
      &send_post_command,
      &handle_generic_response},
+};
+
+/**
+ * @brief Sequence for getting protocol error of last http request
+ */
+static const ublox_command_info_st http_protocol_error_sequence[] = {
+    // Get protocol error after HTTP command failure
+    {"+UHTTPER",
+     sizeof("+UHTTPER") - 1,
+     at_command_type_t::SET,
+     {S3_CHARACTER, S4_CHARACTER},
+     "1",
+     &generic_send_command,
+     &handle_http_error_response},
 };
 
 /**
@@ -2633,7 +2657,9 @@ static bool is_http_response(char *p_response_buffer, uint32_t response_length)
                     "Failed to perform HTTP request for file %s. "
                     "Retrying...\n",
                     request_tracker.handle_trackers[closing_index].filename);
-                // TODO : Send +UHTTPER to check error status
+
+                // Flag to send +UHTTPER to check error status
+                request_tracker.http_error_code_needed = true;
 
                 w_hal_gsm_repeat_close_request();
             }
@@ -4653,6 +4679,114 @@ static wHalErrorCode handle_delete_file_response(char *   p_command_buffer,
 }
 
 /**
+ * @brief Handler for parsing +UHTTPER response
+ *
+ * @param p_command_buffer the command sent to the ublox module
+ * @param command_length the length of the command string
+ * @param p_response_buffer the response from the ublox module
+ * @param response_length the length of the response string
+ * @return wHalErrorCode BUSY if command not complete yet, NO_ERROR if
+ * successful response received, GSM_ERROR if error response received,
+ * GSM_UNEXPECTED_RESPONSE if unknown response received
+ */
+static wHalErrorCode handle_http_error_response(char *   p_command_buffer,
+                                                uint32_t command_length,
+                                                char *   p_response_buffer,
+                                                uint32_t response_length)
+{
+    wHalErrorCode error = wHalErrorCode::GSM_UNEXPECTED_RESPONSE;
+    bool          error_code_valid;
+
+    if (response_precheck(p_response_buffer,
+                          response_length,
+                          error,
+                          error_code_valid))
+    {
+        if (error_code_valid)
+        {
+            return error;
+        }
+        else
+        {
+            do
+            {
+                const char prefix_pattern[] = "\\+UHTTPER\\s*:\\s*";
+
+                int        prefix_length;
+                int        prefix_index;
+
+                // Check if expected prefix has shown up
+                prefix_index = re_match(prefix_pattern,
+                                        p_response_buffer,
+                                        response_length,
+                                        &prefix_length);
+
+                if (prefix_index == RE_NO_MATCH_INDEX)
+                {
+                    break;
+                }
+
+                // skip over the prefix
+                adjust_string_buffer_position(p_response_buffer,
+                                              response_length,
+                                              prefix_index + prefix_length);
+
+                int match_length;
+                int match_index;
+
+                // Look for number
+                match_index = re_match("\\d+",
+                                       p_response_buffer,
+                                       response_length,
+                                       &match_length);
+
+                if (match_index == RE_NO_MATCH_INDEX)
+                {
+                    break;
+                }
+
+                // Get number
+                int protocol_error_class =
+                    static_cast<int>(atoi(&p_response_buffer[match_index]));
+
+                // skip over the number
+                adjust_string_buffer_position(p_response_buffer,
+                                              response_length,
+                                              match_index + match_length);
+
+                // skip over the commas and spaces
+                skip_comma_spaces(p_response_buffer, response_length);
+
+                // Look for number
+                match_index = re_match("\\d+",
+                                       p_response_buffer,
+                                       response_length,
+                                       &match_length);
+
+                if (match_index == RE_NO_MATCH_INDEX)
+                {
+                    break;
+                }
+
+                // Get number
+                int protocol_error_code =
+                    static_cast<int>(atoi(&p_response_buffer[match_index]));
+
+                LOG_MSG_WITH_ARGS(TraceFile::W_HAL_GSM_CPP,
+                                  "HTTP Protocol Error Class: %d, Code: %d\n",
+                                  protocol_error_class,
+                                  protocol_error_code);
+
+                // Wait for OK response
+                error = wHalErrorCode::BUSY;
+            } while (false);
+        }
+    }
+
+    return error;
+}
+
+/**
  * @brief Check for response
  *
  * @param response_handler response handler for specific command
@@ -6049,6 +6183,7 @@ wHalErrorCode w_hal_gsm_init()
     request_tracker.closing_queue_tail        = 0;
     request_tracker.deleting_queue_head       = 0;
     request_tracker.deleting_queue_tail       = 0;
+    request_tracker.http_error_code_needed    = false;
 
     foreground_command_sequence_tracker.count = 0;
     foreground_command_sequence_tracker.current_index = 0;
@@ -6512,6 +6647,44 @@ static bool w_hal_gsm_check_sms_cleanup()
 }
 
 /**
+ * @brief Check if http error reason needs to be retrieved
+ *
+ * @return true if http error reason in progress, false otherwise
+ */
+static bool w_hal_gsm_check_http_error_reason()
+{
+    if (internal_command_sequence_tracker.p_sequence != nullptr)
+    {
+        // Current sequence is active
+        return false;
+    }
+
+    if (request_tracker.cmd_bytes_transferred != request_tracker.cmd_size)
+    {
+        // Can't issue command in between file transfers
+        return false;
+    }
+
+    if (!request_tracker.http_error_code_needed)
+    {
+        // No error reason to retrieve
+        return false;
+    }
+
+    // Setup sequence tracker for http error reason
+    w_hal_gsm_setup_internal_sequence(http_protocol_error_sequence,
+                                      sizeof(http_protocol_error_sequence) /
+                                          sizeof(ublox_command_info_st));
+
+    w_hal_gsm_send_internal_sequence(false);
+
+    // Clear flag since the sequence has been setup
+    request_tracker.http_error_code_needed = false;
+
+    return true;
+}
+
+/**
  * @brief Check if reactivation of PDP context is needed
  *
  * @return true if reactivation is needed, false otherwise
@@ -6914,9 +7087,15 @@ wHalErrorCode w_hal_gsm_handler()
              (request_tracker.cmd_bytes_transferred == 0) &&
              (request_tracker.send_size == 0))
     {
+        // If an HTTP request failed on a protocol error, we need to
+        // get the error reason
+        if (w_hal_gsm_check_http_error_reason())
+        {
+            error = wHalErrorCode::BUSY;
+        }
         // If we are not in the middle of a sequence or a +UDWNFILE command,
         // we can start a background operation
-        if (w_hal_gsm_check_reactivation())
+        else if (w_hal_gsm_check_reactivation())
         {
             error = wHalErrorCode::BUSY;
         }
