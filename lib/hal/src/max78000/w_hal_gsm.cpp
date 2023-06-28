@@ -43,6 +43,9 @@ static const char     ASCII_MAX           = 127;     // Maximum ASCII
 
 static const int      GSM_COMMAND_TIMEOUT_SECONDS = 120; // Timeout time for
                                                          // GSM commands
+static const int      TCP_LINGER_TIMER_SECONDS    = 120; // Time to wait for
+                                                         // TCP socket to close
+                                                         // before closing it
 
 static const int MAX_REGISTRATION_TIME_SECONDS    = 20; // Timeout time for GSM
                                                         // registration
@@ -438,6 +441,31 @@ static_assert(sizeof(OPERATOR_APNS) / sizeof(OPERATOR_APNS[0]) ==
               "OPERATOR_APNS size does not match NUM_OPERATORS");
 
 /**
+ * @brief supported bands expressed as bit masks where the lowest bit
+ * represents band 1 and the highest bit represents band 128
+ */
+struct band_mask_st
+{
+    uint64_t mask1; // bands 1-64
+    uint64_t mask2; // bands 65-128
+};
+
+static const band_mask_st OPERATOR_SUPPORTED_LTE_BANDS[] = {
+    {.mask1 = 0x81A, .mask2 = 0x42},         // US_TMOBILE - 2,4,5,12,66,71
+    {.mask1 = 0x3001281A, .mask2 = 0},       // US_ATT - 2,4,5,12,14,17,29,30
+    {.mask1 = 0x8000000085ULL, .mask2 = 0},  // INDIA_AIRTEL - 1,3,8,40
+    {.mask1 = 0x10000000081ULL, .mask2 = 0}, // INDIA_BSNL - 1,8,41
+    {.mask1 = 0x85ULL, .mask2 = 0},          // INDIA_IDEA - 1,3,8
+    {.mask1 = 0x8000000014ULL, .mask2 = 0},  // INDIA_JIO - 3,5,40
+    {.mask1 = 0x85ULL, .mask2 = 0},          // INDIA_VODAFONE - 1,3,8
+};
+
+static_assert(sizeof(OPERATOR_SUPPORTED_LTE_BANDS) /
+                      sizeof(OPERATOR_SUPPORTED_LTE_BANDS[0]) ==
+                  static_cast<uint16_t>(operator_t::NUM_OPERATORS),
+              "OPERATOR_SUPPORTED_LTE_BANDS size does not match NUM_OPERATORS");
+
+/**
  * @brief Tracker for current command
  */
 struct command_tracker_st
@@ -627,6 +655,7 @@ struct init_tracker_st
 {
     uint32_t          activation_error_code; // CME error code on UPSDA
     operator_t        operator_type;         // Operator type enum
+    band_mask_st      lte_bands;             // Current lte band configuration
     bool              has_files_to_delete;   // Indicates the file system
                                              // needs cleanup
     bool              activation_needed;     // Indicates if PDP activation
@@ -773,9 +802,19 @@ static wHalErrorCode get_temperature(char *   p_command_buffer,
                                      const ublox_command_info_st *p_info);
 
 static wHalErrorCode
-                     get_extended_signal_quality(char *                       p_command_buffer,
-                                                 uint32_t                     buffer_size,
-                                                 const ublox_command_info_st *p_info);
+get_extended_signal_quality(char *                       p_command_buffer,
+                            uint32_t                     buffer_size,
+                            const ublox_command_info_st *p_info);
+
+static wHalErrorCode
+send_uband_mask_read_command(char *                       p_command_buffer,
+                             uint32_t                     buffer_size,
+                             const ublox_command_info_st *p_info);
+
+static wHalErrorCode
+                     send_uband_mask_write_command(char *                       p_command_buffer,
+                                                   uint32_t                     buffer_size,
+                                                   const ublox_command_info_st *p_info);
 
 static wHalErrorCode set_apn_name(char *                       p_command_buffer,
                                   uint32_t                     buffer_size,
@@ -901,6 +940,11 @@ static wHalErrorCode handle_cgact_response(char *   p_command_buffer,
                                            uint32_t command_length,
                                            char *   p_response_buffer,
                                            uint32_t response_length);
+
+static wHalErrorCode handle_uband_mask_read_response(char *   p_command_buffer,
+                                                     uint32_t command_length,
+                                                     char *   p_response_buffer,
+                                                     uint32_t response_length);
 
 static wHalErrorCode
 handle_extended_signal_quality_response(char *   p_command_buffer,
@@ -1132,7 +1176,7 @@ static const ublox_command_info_st init_sequence[] = {
      "",
      &generic_send_command,
      &handle_power_saving_response},
-    // Get operator information
+    // Get profile information
     {"+CGDCONT",
      sizeof("+CGDCONT") - 1,
      at_command_type_t::READ,
@@ -1292,6 +1336,14 @@ static const ublox_command_info_st check_registration_sequence[] = {
      "",
      &generic_send_command,
      &handle_cgatt_read_response},
+    // Band selection
+    {"+UBANDMASK",
+     sizeof("+UBANDMASK") - 1,
+     at_command_type_t::READ,
+     {S3_CHARACTER, S4_CHARACTER},
+     "",
+     &send_uband_mask_read_command,
+     &handle_uband_mask_read_response},
     // Get sim lock status
     {"+CLCK",
      sizeof("+CLCK") - 1,
@@ -1373,6 +1425,14 @@ static const ublox_command_info_st network_deregistration_sequence[] = {
  * ublox module
  */
 static const ublox_command_info_st auto_registration_sequence[] = {
+    // Band selection
+    {"+UBANDMASK",
+     sizeof("+UBANDMASK") - 1,
+     at_command_type_t::SET,
+     {S3_CHARACTER, S4_CHARACTER},
+     "3,%llu,%llu",
+     &send_uband_mask_write_command,
+     &handle_generic_response},
     // Start network registration
     {"+COPS",
      sizeof("+COPS") - 1,
@@ -1647,7 +1707,7 @@ static const ublox_command_info_st http_init_profile_sequence[] = {
      sizeof("+UHTTP") - 1,
      at_command_type_t::SET,
      {S3_CHARACTER, S4_CHARACTER},
-     "1,7,%d",
+     "1,7,%d,%d",
      &set_http_timeout,
      &handle_generic_response},
     // Set no username/password authentication
@@ -3772,6 +3832,152 @@ static wHalErrorCode handle_cgact_response(char *   p_command_buffer,
 }
 
 /**
+ * @brief Handler for +UBANDMASK command response processing
+ *
+ * @param p_command_buffer the command sent to the ublox module
+ * @param command_length the length of the command string
+ * @param p_response_buffer the response from the ublox module
+ * @param response_length the length of the response string
+ * @return wHalErrorCode BUSY if command not complete yet, NO_ERROR if
+ * successful response received, GSM_ERROR if error response received,
+ * GSM_UNEXPECTED_RESPONSE if unknown response received
+ */
+static wHalErrorCode handle_uband_mask_read_response(char *   p_command_buffer,
+                                                     uint32_t command_length,
+                                                     char *   p_response_buffer,
+                                                     uint32_t response_length)
+{
+    wHalErrorCode error = wHalErrorCode::GSM_UNEXPECTED_RESPONSE;
+    bool          error_code_valid;
+
+    if (response_precheck(p_response_buffer,
+                          response_length,
+                          error,
+                          error_code_valid))
+    {
+        if (error_code_valid)
+        {
+            return error;
+        }
+        else
+        {
+
+            const char prefix_pattern[] = "\\+UBANDMASK\\s*:\\s*";
+
+            int        prefix_length;
+            int        prefix_index;
+
+            // Check if expected prefix has shown up
+            prefix_index = re_match(prefix_pattern,
+                                    p_response_buffer,
+                                    response_length,
+                                    &prefix_length);
+
+            if (prefix_index != RE_NO_MATCH_INDEX)
+            {
+                const int lte_rat = 3;
+
+                while (true)
+                {
+
+                    // Response is a list with each entry having the form
+                    // <RAT>,<BAND1_MASK>,<BAND2_MASK>. RAT is a number from 0
+                    // to 7. BAND1_MASK and BAND2_MASK are 64 bit decimal
+                    // numbers
+                    int match_length;
+                    int match_index;
+
+                    // Scan for RAT
+                    match_index = re_match("\\d+",
+                                           p_response_buffer,
+                                           response_length,
+                                           &match_length);
+
+                    if (match_index == RE_NO_MATCH_INDEX)
+                    {
+                        break;
+                    }
+
+                    // Parse the RAT
+                    int rat = atoi(&p_response_buffer[match_index]);
+
+                    // Skip over RAT
+                    adjust_string_buffer_position(p_response_buffer,
+                                                  response_length,
+                                                  match_index + match_length);
+
+                    // Skip over spaces and commas
+                    if (!skip_comma_spaces(p_response_buffer, response_length))
+                    {
+                        break;
+                    }
+
+                    // Scan for BAND1_MASK
+                    match_index = re_match("\\d+",
+                                           p_response_buffer,
+                                           response_length,
+                                           &match_length);
+
+                    if (match_index == RE_NO_MATCH_INDEX)
+                    {
+                        break;
+                    }
+
+                    // Parse the BAND1_MASK
+                    if (rat == lte_rat)
+                    {
+                        init_tracker.lte_bands.mask1 =
+                            strtoull(&p_response_buffer[match_index],
+                                     nullptr,
+                                     10);
+                    }
+
+                    // Skip over BAND1_MASK
+                    adjust_string_buffer_position(p_response_buffer,
+                                                  response_length,
+                                                  match_index + match_length);
+
+                    // Skip over spaces and commas
+                    if (!skip_comma_spaces(p_response_buffer, response_length))
+                    {
+                        break;
+                    }
+
+                    // Only look at the LTE bands
+                    if (rat != lte_rat)
+                    {
+                        // Other RATs only describe BAND1 mask, which why the
+                        // code jumps out here
+                        continue;
+                    }
+
+                    // Scan for BAND2_MASK
+                    match_index = re_match("\\d+",
+                                           p_response_buffer,
+                                           response_length,
+                                           &match_length);
+
+                    if (match_index == RE_NO_MATCH_INDEX)
+                    {
+                        break;
+                    }
+
+                    // Parse the BAND2_MASK
+                    init_tracker.lte_bands.mask2 =
+                        strtoull(&p_response_buffer[match_index], nullptr, 10);
+
+                    // Wait for OK response
+                    error = wHalErrorCode::BUSY;
+                    break;
+                }
+            }
+        }
+    }
+
+    return error;
+}
+
+/**
  * @brief Handler for +CSQ command response processing
  *
  * @param p_command_buffer the command sent to the ublox module
@@ -5397,12 +5603,103 @@ get_extended_signal_quality(char *                       p_command_buffer,
 }
 
 /**
+ * @brief Read the configured bands for this modem
+ *
+ * @param p_command_buffer command write buffer
+ * @param buffer_size size of command buffer in bytes
+ * @param p_info command information to prepare into write buffer
+ * @return wHalErrorCode UART_WRITE_FAILED if failed to write, BUSY if
+ * another write is occurring, UART_WRITE_COMPLETE if write completed,
+ * NO_ERROR otherwise
+ */
+static wHalErrorCode
+send_uband_mask_read_command(char *                       p_command_buffer,
+                             uint32_t                     buffer_size,
+                             const ublox_command_info_st *p_info)
+{
+    if (!is_lara_R6_module())
+    {
+        // Only LARA-R6 supports this command
+        return wHalErrorCode::GSM_SKIP_COMMAND;
+    }
+    else
+    {
+        // Send AT+UBANDMASK? command
+        return send_command(p_command_buffer,
+                            buffer_size,
+                            p_info->p_command,
+                            p_info->command_length,
+                            p_info->type);
+    }
+}
+
+/**
+ * @brief Write the configured bands for this modem
+ *
+ * @param p_command_buffer command write buffer
+ * @param buffer_size size of command buffer in bytes
+ * @param p_info command information to prepare into write buffer
+ * @return wHalErrorCode UART_WRITE_FAILED if failed to write, BUSY if
+ * another write is occurring, UART_WRITE_COMPLETE if write completed,
+ * NO_ERROR otherwise
+ */
+static wHalErrorCode
+send_uband_mask_write_command(char *                       p_command_buffer,
+                              uint32_t                     buffer_size,
+                              const ublox_command_info_st *p_info)
+{
+    if (!is_lara_R6_module())
+    {
+        // Only LARA-R6 supports this command
+        return wHalErrorCode::GSM_SKIP_COMMAND;
+    }
+    else
+    {
+        if (init_tracker.operator_type == operator_t::NUM_OPERATORS)
+        {
+            // Skip setting band mask since operator type is not set
+            return wHalErrorCode::GSM_SKIP_COMMAND;
+        }
+
+        SYSTEM_ASSERT_LT(static_cast<uint32_t>(init_tracker.operator_type),
+                         static_cast<uint32_t>(operator_t::NUM_OPERATORS));
+
+        // Set band mask
+        const uint64_t band_mask_1 =
+            OPERATOR_SUPPORTED_LTE_BANDS[static_cast<uint32_t>(
+                                             init_tracker.operator_type)]
+                .mask1;
+        const uint64_t band_mask_2 =
+            OPERATOR_SUPPORTED_LTE_BANDS[static_cast<uint32_t>(
+                                             init_tracker.operator_type)]
+                .mask2;
+
+        LOG_MSG_WITH_ARGS(TraceFile::W_HAL_GSM_CPP,
+                          "Setting band masks 1: %llu %llu\n",
+                          band_mask_1,
+                          band_mask_2);
+
+        // Send AT+UBANDMASK command
+        return send_command(p_command_buffer,
+                            buffer_size,
+                            p_info->p_command,
+                            p_info->command_length,
+                            p_info->type,
+                            p_info->p_set_value,
+                            band_mask_1,
+                            band_mask_2);
+    }
+}
+
+/**
  * @brief Set the apn name for the operator
  *
  * @param p_command_buffer command write buffer
  * @param buffer_size size of command buffer in bytes
  * @param p_info command information to prepare into write buffer
- * @return wHalErrorCode
+ * @return wHalErrorCode UART_WRITE_FAILED if failed to write, BUSY if
+ * another write is occurring, UART_WRITE_COMPLETE if write completed,
+ * NO_ERROR otherwise
  */
 static wHalErrorCode set_apn_name(char *                       p_command_buffer,
                                   uint32_t                     buffer_size,
@@ -5485,7 +5782,8 @@ static wHalErrorCode set_http_timeout(char *   p_command_buffer,
                         p_info->command_length,
                         p_info->type,
                         p_info->p_set_value,
-                        GSM_COMMAND_TIMEOUT_SECONDS);
+                        GSM_COMMAND_TIMEOUT_SECONDS,
+                        TCP_LINGER_TIMER_SECONDS);
 }
 
 /**
@@ -6273,6 +6571,7 @@ wHalErrorCode w_hal_gsm_init()
 
         // If there are any anomalies with operator setup, try to
         // register
+        // Bands are only checked for LARA-R6 modules
         tm tm_struct;
         gmtime_r(&ublox_info.init_time_value, &tm_struct);
         if ((ublox_info.operator_mode == operator_mode_t::AUTOMATIC) &&
@@ -6280,7 +6579,17 @@ wHalErrorCode w_hal_gsm_init()
             ((TIME_BASE_YEAR + static_cast<uint32_t>(tm_struct.tm_year)) >
              2022) &&
             (ublox_info.network.registration_status ==
-             registration_status_t::REGISTERED))
+             registration_status_t::REGISTERED) &&
+            (init_tracker.operator_type != operator_t::NUM_OPERATORS) &&
+            (!is_lara_R6_module() ||
+             ((init_tracker.lte_bands.mask1 ==
+               OPERATOR_SUPPORTED_LTE_BANDS[static_cast<int>(
+                                                init_tracker.operator_type)]
+                   .mask1) &&
+              (init_tracker.lte_bands.mask2 ==
+               OPERATOR_SUPPORTED_LTE_BANDS[static_cast<int>(
+                                                init_tracker.operator_type)]
+                   .mask2))))
         {
             break;
         }
