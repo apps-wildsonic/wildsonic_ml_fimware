@@ -2223,9 +2223,10 @@ static bool is_network_registration_status_response(char *   p_response_buffer,
                                   response_length,
                                   match_index + match_length);
 
-    // Parse location area code
-    const uint32_t quotes_length = 2; // Two quotes
-    match_index                  = re_match("\"[a-fA-F0-9]+\"",
+    // Parse location area code. Because of a bug in LARA-R6 where sometimes
+    // the opening quote is missing, the regex pattern does not scan for
+    // any quote.
+    match_index = re_match("[a-fA-F0-9]+",
                            p_response_buffer,
                            response_length,
                            &match_length);
@@ -2236,16 +2237,13 @@ static bool is_network_registration_status_response(char *   p_response_buffer,
     }
 
     // Get location area code
-    SYSTEM_ASSERT_GT(static_cast<uint32_t>(match_length), quotes_length);
-    SYSTEM_ASSERT_LTEQ(static_cast<uint32_t>(match_length - quotes_length),
-                       LAC_LENGTH);
+    SYSTEM_ASSERT_LTEQ(static_cast<uint32_t>(match_length), LAC_LENGTH);
 
-    // copy everything except beginning quote,
-    // end quote, and tail comma
+    // copy location area code
     memcpy(pNetwork->location_area_code,
-           &p_response_buffer[match_index + 1],
-           match_length - quotes_length);
-    pNetwork->location_area_code[match_length - quotes_length] = '\0';
+           &p_response_buffer[match_index],
+           match_length);
+    pNetwork->location_area_code[match_length] = NULL_TERMINATOR;
 
     adjust_string_buffer_position(p_response_buffer,
                                   response_length,
@@ -2257,8 +2255,10 @@ static bool is_network_registration_status_response(char *   p_response_buffer,
         return true;
     }
 
-    // Parse cell ID
-    match_index = re_match("\"[a-fA-F0-9]+\"",
+    // Parse cell ID. Because of a bug in LARA-R6 where sometimes
+    // the opening quote is missing, the regex pattern does not scan for
+    // any quote.
+    match_index = re_match("[a-fA-F0-9]",
                            p_response_buffer,
                            response_length,
                            &match_length);
@@ -2269,15 +2269,10 @@ static bool is_network_registration_status_response(char *   p_response_buffer,
     }
 
     // Get cell ID
-    SYSTEM_ASSERT_GT(static_cast<uint32_t>(match_length), quotes_length);
-    SYSTEM_ASSERT_LTEQ(static_cast<uint32_t>(match_length - quotes_length),
-                       CI_LENGTH);
-    // copy everything except beginning quote,
-    // end quote, and tail comma
-    memcpy(pNetwork->cell_id,
-           &p_response_buffer[match_index + 1],
-           match_length - quotes_length);
-    pNetwork->cell_id[match_length - quotes_length] = '\0';
+    SYSTEM_ASSERT_LTEQ(static_cast<uint32_t>(match_length), CI_LENGTH);
+    // copy cellular identifier
+    memcpy(pNetwork->cell_id, &p_response_buffer[match_index], match_length);
+    pNetwork->cell_id[match_length] = NULL_TERMINATOR;
 
     adjust_string_buffer_position(p_response_buffer,
                                   response_length,
@@ -2756,7 +2751,7 @@ static bool is_sara_module()
     int match_index;
     int match_length;
 
-    SYSTEM_ASSERT_NOT_EQUAL(ublox_info.model_name[0], '\0');
+    SYSTEM_ASSERT_NOT_EQUAL(ublox_info.model_name[0], NULL_TERMINATOR);
 
     match_index = re_match("SARA",
                            ublox_info.model_name,
@@ -2777,7 +2772,7 @@ static bool is_lara_R6_module()
     int match_index;
     int match_length;
 
-    SYSTEM_ASSERT_NOT_EQUAL(ublox_info.model_name[0], '\0');
+    SYSTEM_ASSERT_NOT_EQUAL(ublox_info.model_name[0], NULL_TERMINATOR);
 
     match_index = re_match("LARA-R6",
                            ublox_info.model_name,
@@ -5074,20 +5069,65 @@ static wHalErrorCode check_for_response(ublox_response_func_t response_handler)
         wHalErrorCode::UART_READ_COMPLETE};
 
     // Search for the end
-    uint32_t scan_index;
+    uint32_t scan_index                = command_tracker.response_scan_index;
     bool     found_response_terminator = false;
     bool     found_null_terminator     = false;
-    for (scan_index = command_tracker.response_scan_index;
-         scan_index < BUFF_SIZE;
-         scan_index++)
+    char     response_char             = response_buffer[scan_index];
+    for (scan_index = scan_index; scan_index < BUFF_SIZE; scan_index++)
     {
-        char response_char = response_buffer[scan_index];
+        char next_char;
+
+        if (scan_index + 1 < BUFF_SIZE)
+        {
+            next_char = response_buffer[scan_index + 1];
+        }
+        else
+        {
+            next_char = NULL_TERMINATOR;
+        }
 
         // If null terminator is found, then there is nothing more to scan
         if (response_char == NULL_TERMINATOR)
         {
-            found_null_terminator = true;
-            break;
+            // Sometimes LARA-R6 will send sequence 0x00-0xFF as a response
+            // to a command. This is not a valid response, so it should be
+            // ignored.
+            if (next_char == 0xFF)
+            {
+                // Known invalid character sequences at the beginning of a
+                // response can be easily skipped.
+                if ((scan_index == command_tracker.response_processed_index) &&
+                    (scan_index == command_tracker.response_scan_index))
+                {
+                    LOG_MSG(TraceFile::W_HAL_GSM_CPP,
+                            "Unexpected 0x00-0xFF at beginning of response\n");
+                    command_tracker.response_scan_index += 2;
+                    command_tracker.response_processed_index += 2;
+
+                    // scan_index will be incremented once more by loop
+                    scan_index    = scan_index + 1;
+
+                    // Move on to next characters
+                    response_char = response_buffer[scan_index + 1];
+                    continue;
+                }
+                else
+                {
+                    // Invalid character sequences in the middle of a response
+                    // are unhandled, because it is not clear how to recover
+                    // from this situation, where there may be partly valid
+                    // characters in the response buffer.
+                    SYSTEM_ASSERT_TRUE(false);
+                }
+            }
+            else
+            {
+                found_null_terminator = true;
+                // If corruption did not happen, then next character should also
+                // be null terminator.
+                SYSTEM_ASSERT_EQUAL(next_char, NULL_TERMINATOR);
+                break;
+            }
         }
 
         // Check if character is in range of ASCII characters
@@ -5114,16 +5154,24 @@ static wHalErrorCode check_for_response(ublox_response_func_t response_handler)
                 break;
             }
         }
+
+        // Move on to next character
+        response_char = next_char;
     }
 
-    command_tracker.response_scan_index = scan_index;
+    if (scan_index != command_tracker.response_scan_index)
+    {
+        // Update structure with new scan index
+        command_tracker.response_scan_index = scan_index;
+
+        // Need to wait 20 ms before sending next command to
+        // avoid collision with a URC response.
+        // Record the time that the response was received.
+        w_hal_rtc_get_time(command_tracker.last_response_time);
+    }
 
     if (found_response_terminator)
     {
-        // Need to wait 20 ms before sending next command
-        // Record the time that the response was received
-        w_hal_rtc_get_time(command_tracker.last_response_time);
-
         response_error = response_handler(
             command_buffer,
             command_tracker.command_buffer_length,
