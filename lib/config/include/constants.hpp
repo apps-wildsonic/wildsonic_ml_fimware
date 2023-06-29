@@ -26,11 +26,13 @@ static constexpr uint32_t TIME_BASE_MONTH = 1;    // The base offset month
 static constexpr uint32_t SECTOR_SIZE_512 = 512;
 static constexpr uint32_t SECTOR_SIZE_4K  = 4096;
 
-static constexpr uint32_t AUDIO_SAMPLE_RATE_16KHz   = 16000;
-static constexpr uint32_t AUDIO_SAMPLE_RATE_32KHz   = 32000;
-static constexpr uint32_t AUDIO_SAMPLE_RATE_44_1KHz = 44100;
-static constexpr uint32_t AUDIO_SAMPLE_RATE_48KHz   = 48000;
-static constexpr uint32_t AUDIO_SAMPLE_RATE_96KHz   = 96000;
+static constexpr uint32_t AUDIO_SAMPLE_RATE_16KHz    = 16000;
+static constexpr uint32_t AUDIO_SAMPLE_RATE_22_05KHz = 22050;
+static constexpr uint32_t AUDIO_SAMPLE_RATE_24KHz    = 24000;
+static constexpr uint32_t AUDIO_SAMPLE_RATE_32KHz    = 32000;
+static constexpr uint32_t AUDIO_SAMPLE_RATE_44_1KHz  = 44100;
+static constexpr uint32_t AUDIO_SAMPLE_RATE_48KHz    = 48000;
+static constexpr uint32_t AUDIO_SAMPLE_RATE_96KHz    = 96000;
 
 static constexpr uint8_t  AUDIO_GAIN_DIVIDER = 10; // To get the original value
                                                    // from AUDIO_GAIN_TIMES_TEN

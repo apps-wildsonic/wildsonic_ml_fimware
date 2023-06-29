@@ -600,6 +600,13 @@ wHalErrorCode w_hal_i2s_init_peripheral()
     chip_ana_ctrl.bits.mute_lo    = 1;
     i2c_write(SGTL5000_CMD::CHIP_ANA_CTRL, chip_ana_ctrl.dw);
 
+    // Enable mic bias
+    chip_mic_ctrl_st chip_mic_ctrl;
+    chip_mic_ctrl.dw                 = 0;
+    chip_mic_ctrl.bits.bias_resistor = 0x02;
+    chip_mic_ctrl.bits.bias_volt     = 0x07;
+    i2c_write(SGTL5000_CMD::CHIP_MIC_CTRL, chip_mic_ctrl.dw);
+
     if (I2S_PERIPHERAL_MASTER)
     {
         chip_clk_top_ctrl_st chip_clk_top_ctrl;
@@ -683,6 +690,12 @@ wHalErrorCode w_hal_i2s_init_peripheral()
             clk_ctrl_reg.bits.sys_fs    = 0;
             break;
         }
+        case AUDIO_SAMPLE_RATE_22_05KHz:
+        {
+            // Rate is 1/2 of the SYS_FS rate
+            clk_ctrl_reg.bits.rate_mode = 1;
+        }
+        // FALL-THROUGH
         case AUDIO_SAMPLE_RATE_44_1KHz:
         {
             // SYS_MCLK is not a standard multiple of Fs. Use PLL
@@ -691,6 +704,12 @@ wHalErrorCode w_hal_i2s_init_peripheral()
             clk_ctrl_reg.bits.sys_fs    = 1;
             break;
         }
+        case AUDIO_SAMPLE_RATE_24KHz:
+        {
+            // Rate is 1/2 of the SYS_FS rate
+            clk_ctrl_reg.bits.rate_mode = 1;
+        }
+        // FALL-THROUGH
         case AUDIO_SAMPLE_RATE_48KHz:
         {
             // SYS_MCLK = 256 * SYS_FS
