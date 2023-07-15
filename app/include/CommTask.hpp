@@ -64,6 +64,7 @@ class CommTask :
         BATTERY_TIME_TO_EMPTY,
         BATTERY_AVERAGE_POWER,
         BATTERY_TEMPERATURE,
+        DUMMY_ALIGN,
         WAV,
         NUM_DATA_SECTIONS
     };
@@ -76,8 +77,13 @@ class CommTask :
 
     static const uint32_t BSON_BUFFER_SIZE   = 128;
 
-    static const char     DEVICE_NAME_FORMAT_STRING[]; // Device name string
-    static const char     FILE_FORMAT_STRING[]; // File name format string
+    static const uint32_t DUMMY_ALIGN_SIZE   = 4; // Size of dummy alignment
+    static const uint32_t DUMMY_ALIGN_MASK =
+        DUMMY_ALIGN_SIZE - 1; // Mask to align
+                              // to 4 byte boundary
+
+    static const char  DEVICE_NAME_FORMAT_STRING[]; // Device name string
+    static const char  FILE_FORMAT_STRING[];        // File name format string
 
     static const char *SECTION_NAMES[NUM_DATA_SECTIONS]; // Name of each section
 
@@ -128,6 +134,9 @@ class CommTask :
         time_t   carrier_time_ms;
     };
 
+    // Handle high priority queue requests
+    bool               handle_hp_comm_requests();
+
     // Compute the bson document size based on the data sections
     uint32_t           compute_bson_document_size();
 
@@ -177,15 +186,28 @@ class CommTask :
     uint32_t            m_bson_document_size;            // Size of BSON
                                                          // document to send
 
+    bool                m_abort_requests; // Flag to abort
+                                          // requests
+
     char m_device_name[DEVICE_NAME_STRING_MAX_LENGTH + 1]; // Device name string
     char m_file_name[FILE_NAME_MAX_LENGTH + 1];            // File name string
 
-    CommRequestMsg *m_p_comm_msgs;           // Array of comm request
-                                             // messages
-    CommFifoQueue * m_p_comm_request_queue;  // request queue from
-                                             // audio task
-    CommFifoQueue * m_p_comm_response_queue; // response queue to
-                                             // audio task
+    uint8_t           m_dummy_align[DUMMY_ALIGN_SIZE]; // Dummy alignment
+                                                       // to 4 byte boundary
+
+    CommRequestMsg *  m_p_comm_msgs;    // Array of comm
+                                        // request messages
+    CommHpRequestMsg *m_p_comm_hp_msgs; // Array of comm hp
+                                        // request messages
+
+    CommFifoQueue *   m_p_comm_request_queue;     // request queue from
+                                                  // audio task
+    CommFifoQueue *   m_p_comm_response_queue;    // response queue to
+                                                  // audio task
+    CommHpFifoQueue * m_p_comm_hp_request_queue;  // request queue from
+                                                  // audio task
+    CommHpFifoQueue * m_p_comm_hp_response_queue; // response queue to
+                                                  // audio task
 };
 
 #endif // _COMM_TASK_HPP

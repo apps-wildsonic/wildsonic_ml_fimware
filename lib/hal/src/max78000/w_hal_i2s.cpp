@@ -29,6 +29,8 @@ static const uint32_t NUM_DISCARD_SAMPLES =
 static const uint32_t MAX_I2S_BUFFERS            = 2;
 static const uint32_t INVALID_BUFFER_STATE_INDEX = MAX_I2S_BUFFERS;
 
+static const uint32_t RESERVE_BUFFER_SIZE_BYTES  = 256;
+
 /**
  * @brief I2S Buffer information
  */
@@ -38,7 +40,22 @@ struct i2s_buffer_state_st
     uint32_t size;     // Size of buffer in bytes
 };
 
-static i2s_buffer_state_st                 i2s_buffer_state[MAX_I2S_BUFFERS];
+// Internal reserve buffer in case no buffer is available
+// The purpose of this buffer is to avoid dropping samples.
+// When the reserve buffer gets filled past a certain threshold,
+// it should flag the application layer to take evasive action
+// against losing samples.
+static uint8_t             reserve_buffer[RESERVE_BUFFER_SIZE_BYTES];
+static uint32_t            reserve_buffer_head; // Head of ring buffer.
+                                                // Samples are written
+                                                // here.
+static uint32_t            reserve_buffer_tail; // Tail of ring buffer.
+                                                // Samples are read
+                                                // from here
+static bool                reserve_buffer_full; // Flag to indicate if
+                                                // reserve buffer is full
+
+static i2s_buffer_state_st i2s_buffer_state[MAX_I2S_BUFFERS];
 
 static FifoQueue<uint8_t, MAX_I2S_BUFFERS> free_index_queue; // Free indices
                                                              // to buffer state
@@ -71,6 +88,210 @@ static uint32_t       w_hal_i2s_get_audio_sample(void *    p_buffer,
                                                  uint32_t  size,
                                                  uint32_t &samples_read);
 
+/**
+ * @brief Returns the largest writeable space in the reserve buffer
+ *
+ * @return uint32_t the largest writeable space in the reserve buffer
+ */
+static uint32_t       largest_writeable_reserve_space()
+{
+    // The space for writing can overwrite the oldest data in the reserve
+    // buffer. Hence, this code has no regard for tail pointer.
+    return RESERVE_BUFFER_SIZE_BYTES - reserve_buffer_head;
+}
+
+/**
+ * @brief Returns the unused space in the reserve buffer
+ *
+ * @return uint32_t the unused space in the reserve buffer in bytes
+ */
+static uint32_t reserve_buffer_unused_space()
+{
+    uint32_t unused_space;
+    if (reserve_buffer_full)
+    {
+        unused_space = 0;
+    }
+    else if (reserve_buffer_head >= reserve_buffer_tail)
+    {
+        unused_space = RESERVE_BUFFER_SIZE_BYTES -
+                       (reserve_buffer_head - reserve_buffer_tail);
+    }
+    else
+    {
+        unused_space = reserve_buffer_tail - reserve_buffer_head;
+    }
+
+    return unused_space;
+}
+
+/**
+ * @brief Returns the used space in the reserve buffer
+ *
+ * @return uint32_t the used space in the reserve buffer in bytes
+ */
+static uint32_t reserve_buffer_used_space()
+{
+    return RESERVE_BUFFER_SIZE_BYTES - reserve_buffer_unused_space();
+}
+
+/**
+ * @brief Increment the head pointer of the reserve buffer
+ *
+ * @param size number of bytes to increment the head pointer
+ * @param dropped_bytes [out] number of bytes dropped due to head pointer
+ * incrementing past tail pointer
+ */
+static void increment_reserve_head(uint32_t size, uint32_t &dropped_bytes)
+{
+    uint32_t &head         = reserve_buffer_head;
+
+    uint32_t  unused_space = reserve_buffer_unused_space();
+
+    head += size;
+    if (head >= RESERVE_BUFFER_SIZE_BYTES)
+    {
+        head -= RESERVE_BUFFER_SIZE_BYTES;
+    }
+
+    // Head can move past tail pointer, overwriting oldest samples.
+    // If it does, move tail pointer with head pointer.
+    if (unused_space <= size)
+    {
+        reserve_buffer_tail = head;
+        dropped_bytes       = size - unused_space;
+
+        reserve_buffer_full = true;
+    }
+    else
+    {
+        dropped_bytes = 0;
+    }
+}
+
+/**
+ * @brief Increment the tail pointer of the reserve buffer
+ *
+ * @param size number of bytes to increment the tail pointer
+ */
+static void increment_reserve_tail(uint32_t size)
+{
+    uint32_t &tail = reserve_buffer_tail;
+
+    tail += size;
+    if (tail >= RESERVE_BUFFER_SIZE_BYTES)
+    {
+        tail -= RESERVE_BUFFER_SIZE_BYTES;
+    }
+
+    reserve_buffer_full = false;
+}
+
+/**
+ * @brief Get buffer to fill with audio samples
+ *
+ * @param p_buffer [out]: Pointer to the buffer which stores the audio sample
+ * @param size [out] : size of the buffer
+ */
+static void w_hal_i2s_get_buffer_to_fill(uint8_t *&p_buffer, uint32_t &size)
+{
+    if (current_buffer_state_index != INVALID_BUFFER_STATE_INDEX)
+    {
+        p_buffer = static_cast<uint8_t *>(
+            i2s_buffer_state[current_buffer_state_index].p_buffer);
+        size = i2s_buffer_state[current_buffer_state_index].size;
+        return;
+    }
+
+    p_buffer                      = nullptr;
+    size                          = BYTES_PER_AUDIO_SAMPLE;
+
+    // Check if buffer is available. Otherwise I2S fifo gets overrun and
+    // samples are dropped
+    uint32_t reserve_buffer_bytes = reserve_buffer_used_space();
+    while (current_buffer_state_index == INVALID_BUFFER_STATE_INDEX)
+    {
+        uint8_t index;
+        bool    result = active_index_queue.pop(index);
+        if (result)
+        {
+            current_buffer_state_index = index;
+            current_buffer_offset      = 0;
+        }
+        else
+        {
+            // No buffer available. Use reserve buffer
+            break;
+        }
+
+        p_buffer = static_cast<uint8_t *>(
+            i2s_buffer_state[current_buffer_state_index].p_buffer);
+        size = i2s_buffer_state[current_buffer_state_index].size;
+
+        // Copy any samples from reserve buffer to the current buffer
+        if (reserve_buffer_bytes > 0)
+        {
+            uint32_t copy_bytes =
+                std::min(reserve_buffer_bytes, size - current_buffer_offset);
+
+            memcpy(p_buffer + current_buffer_offset,
+                   &reserve_buffer[reserve_buffer_tail],
+                   copy_bytes);
+
+            // Increment the tail pointer of the reserve buffer
+            increment_reserve_tail(copy_bytes);
+            reserve_buffer_bytes -= copy_bytes;
+
+            // Increment the current buffer offset
+            current_buffer_offset += copy_bytes;
+            if (current_buffer_offset == size)
+            {
+                // Move buffer to buffer filled queue
+                bool result =
+                    filled_index_queue.push(current_buffer_state_index);
+                SYSTEM_ASSERT_TRUE(result);
+
+                current_buffer_state_index = INVALID_BUFFER_STATE_INDEX;
+
+                continue;
+            }
+
+            // Still some more to copy after tail wrapped around?
+            if (reserve_buffer_bytes > 0)
+            {
+                copy_bytes = std::min(reserve_buffer_bytes,
+                                      size - current_buffer_offset);
+
+                memcpy(p_buffer + current_buffer_offset,
+                       &reserve_buffer[reserve_buffer_tail],
+                       copy_bytes);
+
+                // Increment the tail pointer of the reserve buffer
+                increment_reserve_tail(copy_bytes);
+                reserve_buffer_bytes -= copy_bytes;
+
+                // Increment the current buffer offset
+                current_buffer_offset += copy_bytes;
+                if (current_buffer_offset == size)
+                {
+                    // Move buffer to buffer filled queue
+                    bool result =
+                        filled_index_queue.push(current_buffer_state_index);
+                    SYSTEM_ASSERT_TRUE(result);
+
+                    current_buffer_state_index = INVALID_BUFFER_STATE_INDEX;
+                }
+            }
+        }
+    }
+
+    if (current_buffer_state_index == INVALID_BUFFER_STATE_INDEX)
+    {
+        p_buffer = reserve_buffer + reserve_buffer_head;
+        size     = largest_writeable_reserve_space();
+    }
+}
+
 extern "C" void __attribute__((interrupt("machine"))) I2S_IRQHandler(void)
 {
     /* Clear I2S interrupt flag */
@@ -86,29 +307,11 @@ extern "C" void __attribute__((interrupt("machine"))) I2S_IRQHandler(void)
     {
         buffer_filled = false;
 
-        // Check if buffer is available. Otherwise I2S fifo gets overrun and
-        // samples are dropped
-        if (current_buffer_state_index == INVALID_BUFFER_STATE_INDEX)
-        {
-            uint8_t index;
-            bool    result = active_index_queue.pop(index);
-            if (result)
-            {
-                current_buffer_state_index = index;
-                current_buffer_offset      = 0;
-            }
-        }
+        uint8_t *p_buffer;
+        uint32_t size;
 
-        uint8_t *p_buffer = nullptr;
-        uint32_t size     = BYTES_PER_AUDIO_SAMPLE;
-        if (current_buffer_state_index != INVALID_BUFFER_STATE_INDEX)
-        {
-            p_buffer = static_cast<uint8_t *>(
-                i2s_buffer_state[current_buffer_state_index].p_buffer);
-            size = i2s_buffer_state[current_buffer_state_index].size;
-
-            SYSTEM_ASSERT_LT(current_buffer_offset, size);
-        }
+        w_hal_i2s_get_buffer_to_fill(p_buffer, size);
+        SYSTEM_ASSERT_LT(current_buffer_offset, size);
 
         // read samples from buffer
         uint32_t samples_read;
@@ -136,8 +339,27 @@ extern "C" void __attribute__((interrupt("machine"))) I2S_IRQHandler(void)
                 buffer_filled              = true;
             }
         }
+        else
+        {
+            if ((bytes_read > 0) &&
+                ((p_buffer >= reserve_buffer) &&
+                 (p_buffer < (reserve_buffer + RESERVE_BUFFER_SIZE_BYTES))))
+            {
+                // Increment the head pointer of the reserve buffer
+                uint32_t dropped_bytes;
+                increment_reserve_head(bytes_read, dropped_bytes);
 
-    } while (buffer_filled);
+                if (dropped_bytes > 0)
+                {
+                    dropped_samples += dropped_bytes / BYTES_PER_AUDIO_SAMPLE;
+                    dropped_samples_for_print +=
+                        dropped_bytes / BYTES_PER_AUDIO_SAMPLE;
+                }
+            }
+        }
+
+    } while (buffer_filled); // Repeat again to see if there any more samples to
+                             // fill in the next buffer
 }
 
 /**
@@ -158,6 +380,10 @@ wHalErrorCode w_hal_i2s_init()
         i2s_buffer_state[index].p_buffer = nullptr;
         i2s_buffer_state[index].size     = 0;
     }
+
+    // Ring buffer for reserve I2S samples is empty
+    reserve_buffer_head        = 0;
+    reserve_buffer_tail        = 0;
 
     current_buffer_state_index = INVALID_BUFFER_STATE_INDEX;
     current_buffer_offset      = 0;
@@ -298,6 +524,33 @@ wHalErrorCode w_hal_i2s_init()
     LOG_MSG(TraceFile::W_HAL_I2S_CPP, "I2S Init Done\n");
 
     return (wHalErrorCode::NO_ERROR);
+}
+
+/**
+ * @brief Check if sample drops are happening or are about to happen
+ *
+ * @return wHalErrorCode I2S_NEAR_SAMPLE_DROP if sample drops are about to
+ * happen, I2S_SAMPLES_DROPPED if samples actually were dropped NO_ERROR
+ * otherwise
+ */
+wHalErrorCode w_hal_i2s_check_drop_alert()
+{
+    if (dropped_samples > 0)
+    {
+        return wHalErrorCode::I2S_SAMPLES_DROPPED;
+    }
+
+    // Check if more than 1/2 of the reserve buffer is filled
+    NVIC_DisableIRQ(I2S_IRQn);
+    uint32_t used_bytes = reserve_buffer_used_space();
+    NVIC_EnableIRQ(I2S_IRQn);
+
+    if (used_bytes > (RESERVE_BUFFER_SIZE_BYTES / 2))
+    {
+        return wHalErrorCode::I2S_NEAR_SAMPLE_DROP;
+    }
+
+    return wHalErrorCode::NO_ERROR;
 }
 
 /**

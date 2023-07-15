@@ -915,7 +915,7 @@ void StorageTask::check_send_request_response()
         StorageRequestMsg *p_storage_request =
             &m_p_storage_msgs[m_request_tracker.current_request_id];
 
-        p_storage_request->set_response_status(MsgResponseStatus::GOOD);
+        p_storage_request->set_status(MsgStatus::GOOD);
 
         m_p_storage_response_queue->push(m_request_tracker.current_request_id);
 

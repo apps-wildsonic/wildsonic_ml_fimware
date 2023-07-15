@@ -11,6 +11,15 @@
 wHalErrorCode w_hal_i2s_init();
 
 /**
+ * @brief Check if sample drops are happening or are about to happen
+ *
+ * @return wHalErrorCode I2S_NEAR_SAMPLE_DROP if sample drops are about to
+ * happen, I2S_SAMPLES_DROPPED if samples actually were dropped NO_ERROR
+ * otherwise
+ */
+wHalErrorCode w_hal_i2s_check_drop_alert();
+
+/**
  * @brief Add empty buffer to receive audio data
  *
  * @param p_buffer : Pointer to the buffer which stores the audio sample

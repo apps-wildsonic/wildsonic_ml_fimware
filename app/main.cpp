@@ -110,6 +110,9 @@ static void initialize()
     shared_glbl.queues_info.storage_response_queue.initialize();
     shared_glbl.queues_info.comm_response_queue.initialize();
     shared_glbl.queues_info.ocm_response_queue.initialize();
+
+    shared_glbl.queues_info.comm_hp_request_queue.initialize();
+    shared_glbl.queues_info.comm_hp_response_queue.initialize();
 #endif
 
     glbl.task_manager.initialize();

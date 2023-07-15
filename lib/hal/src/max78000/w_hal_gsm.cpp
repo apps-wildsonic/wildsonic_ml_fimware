@@ -18,6 +18,8 @@
 #include <string.h>
 #include <time.h>
 
+#define USE_WILDSONIC_BACKEND_SERVER (0)
+
 static const uint32_t INITIAL_BAUD_RATE   = 115200;  // Baud rate to the
                                                      // ublox module
 static const uint32_t SARA_MAX_BAUD_RATE  = 921600;  // Baud rate to use only
@@ -100,6 +102,7 @@ static const uint32_t CI_LENGTH  = 8; // Buffer size for Cell ID code string
 
 static const char     COMMAND_PREFIX[]  = "AT"; // Command prefix for all
                                            // commands sent to the ublox module
+static const char     AT_COMMAND[]      = "AT\r"; // No-op Command
 
 static const char     SET_CHARACTER     = '=';  // Used for Set Command Type
 static const char     READ_CHARACTER    = '?';  // Used for Read Command Type
@@ -128,6 +131,9 @@ static const char     OK_RESPONSE_MATCH[] =
 
 static const char ERROR_RESPONSE_MATCH[] =
     "[Ee][Rr][Rr][Oo][Rr][\r\n]+"; // Expected failure response
+
+static const char ABORTED_RESPONSE_MATCH[] =
+    "[Aa][Bb][Oo][Rr][Tt][Ee][Dd][\r\n]+"; // Expected abort response
 
 const uint32_t MAX_GSM_HANDLES     = 3; // Max number of handles for open
                                         // http requests
@@ -658,6 +664,8 @@ struct init_tracker_st
     band_mask_st      lte_bands;             // Current lte band configuration
     bool              has_files_to_delete;   // Indicates the file system
                                              // needs cleanup
+    bool              deactivation_needed;   // Indicates if PDP deactivation
+                                             // is needed
     bool              activation_needed;     // Indicates if PDP activation
                                              // is needed
     bool              reattach_needed;       // Indicates if modem needs to
@@ -1009,6 +1017,8 @@ static wHalErrorCode handle_http_error_response(char *   p_command_buffer,
                                                 uint32_t response_length);
 
 static void          w_hal_gsm_repeat_close_request();
+
+static const char *  ABORTABLE_COMMANDS[]{"+UPSDA"};
 
 /**
  * @brief Sequence for power-on initialization of the ublox module
@@ -1444,10 +1454,10 @@ static const ublox_command_info_st auto_registration_sequence[] = {
 };
 
 /**
- * @brief Sequence for initialization time apn setup sequence of the ublox
- * module for external pdp context
+ * @brief Sequence for deactivation time registration setup sequence of the
+ * ublox module
  */
-static const ublox_command_info_st external_pdp_apn_sequence[] = {
+static const ublox_command_info_st external_pdp_deactivation_sequence[] = {
     // Deactivate External PDP Context
     {"+CGACT",
      sizeof("+CGACT") - 1,
@@ -1456,6 +1466,13 @@ static const ublox_command_info_st external_pdp_apn_sequence[] = {
      "0",
      &generic_send_command,
      &handle_generic_response},
+};
+
+/**
+ * @brief Sequence for initialization time apn setup sequence of the ublox
+ * module for external pdp context
+ */
+static const ublox_command_info_st external_pdp_apn_sequence[] = {
     // Set IP-V4V6 APN for CID=1 (Default)
     {"+CGDCONT",
      sizeof("+CGDCONT") - 1,
@@ -1483,10 +1500,10 @@ static const ublox_command_info_st external_pdp_apn_sequence[] = {
 };
 
 /**
- * @brief Sequence for initialization time apn setup sequence of the ublox
- * module for internal pdp context
+ * @brief Sequence for deactivation time registration setup sequence of the
+ * ublox module
  */
-static const ublox_command_info_st internal_pdp_apn_sequence[] = {
+static const ublox_command_info_st internal_pdp_deactivation_sequence[] = {
     // Deactivate Internal PDP Context
     {"+UPSDA",
      sizeof("+UPSDA") - 1,
@@ -1495,6 +1512,13 @@ static const ublox_command_info_st internal_pdp_apn_sequence[] = {
      "0,4",
      &generic_send_command,
      &handle_generic_response},
+};
+
+/**
+ * @brief Sequence for initialization time apn setup sequence of the ublox
+ * module for internal pdp context
+ */
+static const ublox_command_info_st internal_pdp_apn_sequence[] = {
     // Profile #0 is mapped on CID=8.
     {"+UPSD",
      sizeof("+UPSD") - 1,
@@ -1690,8 +1714,11 @@ static const ublox_command_info_st http_init_profile_sequence[] = {
      sizeof("+UHTTP") - 1,
      at_command_type_t::SET,
      {S3_CHARACTER, S4_CHARACTER},
-     "1,0,\"%s\"", // TODO : Switch to wildsonic url (Use 1 as second parameter
-                   // to set server name instead of ip address)
+#if USE_WILDSONIC_BACKEND_SERVER
+     "1,1,\"%s\"",
+#else
+     "1,0,\"%s\"",
+#endif
      &set_http_server_name,
      &handle_generic_response},
     // Set HTTP server port
@@ -1729,12 +1756,12 @@ static const ublox_command_info_st http_post_sequence[] = {
      sizeof("+UHTTPC") - 1,
      at_command_type_t::SET,
      {S3_CHARACTER, S4_CHARACTER},
-     "1,4,\"/api/upload\",\"post.ffs\",\"post_data_%x_%s\",3,\"%s\"", // TODO :
-                                                                      // Switch
-                                                                      // to
-                                                                      // official
-                                                                      // wildsonic
-                                                                      // route
+#if USE_WILDSONIC_BACKEND_SERVER
+     "1,4,\"/api/upload-device-params\","
+     "\"post.ffs\",\"post_data_%x_%s\",2",
+#else
+     "1,4,\"/api/upload\",\"post.ffs\",\"post_data_%x_%s\",3,\"%s\"",
+#endif
      &send_post_command,
      &handle_generic_response},
 };
@@ -1825,12 +1852,20 @@ static command_sequence_tracker_st
                                                         // operations
 
 static ublox_info_st ublox_info; // Static data retrieved from ublox module
+
+#if USE_WILDSONIC_BACKEND_SERVER
 static ublox_http_server_info_st server_info = {
-    // TODO : Switch to wildsonic url
+    "ec2-3-111-187-103.ap-south-1.compute.amazonaws.com",
+    5000,
+    "",
+    ""}; // Configured server information
+#else
+static ublox_http_server_info_st server_info = {
     "34.221.132.131",
     80,
     "wildsonic_dev_01",
     "password"}; // Configured server information
+#endif
 
 static char command_buffer[BUFF_SIZE];  // Used to populate entire
                                         // command in buffer
@@ -1846,6 +1881,7 @@ static void w_hal_gsm_flag_for_reattach()
 {
     init_tracker.reattach_needed      = true;
     init_tracker.reattach_needed_time = w_hal_rtc_get_time();
+    init_tracker.deactivation_needed  = true;
     init_tracker.activation_needed    = true;
 }
 
@@ -1959,6 +1995,26 @@ static bool is_response_ERROR(char *p_response_buffer, uint32_t response_length)
 {
     int match_length;
     int match_index = re_match(ERROR_RESPONSE_MATCH,
+                               p_response_buffer,
+                               response_length,
+                               &match_length);
+
+    return (match_index != RE_NO_MATCH_INDEX);
+}
+
+/**
+ * @brief Check if response is "ABORTED"
+ *
+ * @param p_response_buffer the response from the ublox module
+ * @param response_length the length of the response string
+ * @return true if response matches "ABORTED"
+ * @return false otherwise
+ */
+static bool is_response_ABORTED(char *   p_response_buffer,
+                                uint32_t response_length)
+{
+    int match_length;
+    int match_index = re_match(ABORTED_RESPONSE_MATCH,
                                p_response_buffer,
                                response_length,
                                &match_length);
@@ -2404,7 +2460,8 @@ static bool is_psd_activation_response(char *   p_response_buffer,
         // Set activation error code to be non-zero
         init_tracker.activation_error_code = ACTIVATION_ERROR_CODE_NON_ZERO;
 
-        // Reactivate
+        // Deactivation is done. Don't need to do it again.
+        init_tracker.deactivation_needed   = false;
         init_tracker.activation_needed     = true;
 
         return true;
@@ -2724,6 +2781,7 @@ static bool is_http_response(char *p_response_buffer, uint32_t response_length)
             if (good_http_status)
             {
                 init_tracker.activation_error_code = ACTIVATION_ERROR_CODE_NONE;
+                init_tracker.deactivation_needed   = false;
                 init_tracker.activation_needed     = false;
             }
             else
@@ -2732,7 +2790,8 @@ static bool is_http_response(char *p_response_buffer, uint32_t response_length)
                 // another operator
                 init_tracker.activation_error_code =
                     ACTIVATION_ERROR_CODE_NON_ZERO;
-                init_tracker.activation_needed = true;
+                init_tracker.deactivation_needed = true;
+                init_tracker.activation_needed   = true;
             }
         }
     }
@@ -2817,7 +2876,8 @@ static bool response_precheck(char *         p_response_buffer,
             error_code       = wHalErrorCode::NO_ERROR;
             error_code_valid = true;
         }
-        else if (is_response_ERROR(p_response_buffer, response_length))
+        else if (is_response_ABORTED(p_response_buffer, response_length) ||
+                 is_response_ERROR(p_response_buffer, response_length))
         {
             // Since response buffer not null-terminated, copy to another
             // buffer where it can be null-terminated
@@ -3588,7 +3648,8 @@ static wHalErrorCode handle_cgact_read_response(char *   p_command_buffer,
                 if (status == 0)
                 {
                     // Reactivate the pdp context
-                    init_tracker.activation_needed = true;
+                    init_tracker.deactivation_needed = false;
+                    init_tracker.activation_needed   = true;
                 }
 
                 // Wait for OK response
@@ -3727,7 +3788,8 @@ static wHalErrorCode handle_cgdcont_read_response(char *   p_command_buffer,
                 if (!check_pdp_address_valid(p_response_buffer + match_index,
                                              match_length))
                 {
-                    init_tracker.activation_needed = true;
+                    init_tracker.deactivation_needed = true;
+                    init_tracker.activation_needed   = true;
                 }
 
                 // Don't include quotes in pdp address parsing
@@ -3820,7 +3882,9 @@ static wHalErrorCode handle_cgact_response(char *   p_command_buffer,
 
         // If activation error didn't happen during initialization
         // then retry
-        init_tracker.activation_needed = (error != wHalErrorCode::NO_ERROR);
+        bool reactivation                = (error != wHalErrorCode::NO_ERROR);
+        init_tracker.deactivation_needed = reactivation;
+        init_tracker.activation_needed   = reactivation;
     }
 
     return error;
@@ -5072,10 +5136,9 @@ static wHalErrorCode check_for_response(ublox_response_func_t response_handler)
     uint32_t scan_index                = command_tracker.response_scan_index;
     bool     found_response_terminator = false;
     bool     found_null_terminator     = false;
-    char     response_char             = response_buffer[scan_index];
     for (scan_index = scan_index; scan_index < BUFF_SIZE; scan_index++)
     {
-        char next_char;
+        volatile char next_char;
 
         if (scan_index + 1 < BUFF_SIZE)
         {
@@ -5085,6 +5148,9 @@ static wHalErrorCode check_for_response(ublox_response_func_t response_handler)
         {
             next_char = NULL_TERMINATOR;
         }
+
+        // Acquire the next char before this one to make the assert checks pass.
+        volatile char response_char = response_buffer[scan_index];
 
         // If null terminator is found, then there is nothing more to scan
         if (response_char == NULL_TERMINATOR)
@@ -5105,10 +5171,9 @@ static wHalErrorCode check_for_response(ublox_response_func_t response_handler)
                     command_tracker.response_processed_index += 2;
 
                     // scan_index will be incremented once more by loop
-                    scan_index    = scan_index + 1;
+                    scan_index = scan_index + 1;
 
                     // Move on to next characters
-                    response_char = response_buffer[scan_index + 1];
                     continue;
                 }
                 else
@@ -5127,6 +5192,26 @@ static wHalErrorCode check_for_response(ublox_response_func_t response_handler)
                 // be null terminator.
                 SYSTEM_ASSERT_EQUAL(next_char, NULL_TERMINATOR);
                 break;
+            }
+        }
+        else if (response_char == 0xFF)
+        {
+            // LARA can sometimes send a single 0xFF character as a response
+            // to a command. This is not a valid response, so it should be
+            // ignored.
+
+            // Known invalid character sequences at the beginning of a
+            // response can be easily skipped.
+            if ((scan_index == command_tracker.response_processed_index) &&
+                (scan_index == command_tracker.response_scan_index))
+            {
+                LOG_MSG(TraceFile::W_HAL_GSM_CPP,
+                        "Unexpected 0xFF at beginning of response\n");
+                command_tracker.response_scan_index += 1;
+                command_tracker.response_processed_index += 1;
+
+                // scan_index will be incremented by loop
+                continue;
             }
         }
 
@@ -5154,9 +5239,6 @@ static wHalErrorCode check_for_response(ublox_response_func_t response_handler)
                 break;
             }
         }
-
-        // Move on to next character
-        response_char = next_char;
     }
 
     if (scan_index != command_tracker.response_scan_index)
@@ -5933,7 +6015,9 @@ static wHalErrorCode send_post_command(char *   p_command_buffer,
                         p_info->type,
                         p_info->p_set_value,
                         static_cast<uint32_t>(closing_handle),
+#if USE_WILDSONIC_BACKEND_SERVER == 0
                         p_closing_filename,
+#endif
                         p_closing_filename);
 }
 
@@ -6072,19 +6156,37 @@ static void send_sequence(command_sequence_tracker_st &command_sequence_tracker,
                 }
                 else
                 {
-                    // Check if we have waited long enough for a response
-                    // before sending the next command
-                    w_hal_rtc_time_st       current_time;
-                    w_hal_rtc_time_delta_st time_delta;
+                    int cts_value;
+                    error = w_hal_uart_check_cts(GSM_UART_CHANNEL, cts_value);
+                    SYSTEM_ASSERT_EQUAL(error, wHalErrorCode::NO_ERROR);
 
+                    w_hal_rtc_time_st current_time;
                     w_hal_rtc_get_time(current_time);
-                    current_time.subtract(command_tracker.last_response_time,
-                                          time_delta);
 
-                    if (time_delta < MIN_IDLE_TIME_AFTER_LAST_RESPONSE)
+                    if (cts_value)
                     {
-                        break_from_loop = true;
+                        // This ensures that FW waits an idle time after CTS
+                        // goes from high to low
+                        command_tracker.last_response_time = current_time;
+
+                        break_from_loop                    = true;
                         break;
+                    }
+                    else
+                    {
+                        // Check if fw has waited long enough for a response
+                        // before sending the next command
+                        w_hal_rtc_time_delta_st time_delta;
+
+                        current_time.subtract(
+                            command_tracker.last_response_time,
+                            time_delta);
+
+                        if (time_delta < MIN_IDLE_TIME_AFTER_LAST_RESPONSE)
+                        {
+                            break_from_loop = true;
+                            break;
+                        }
                     }
                 }
 
@@ -6233,6 +6335,31 @@ void w_hal_gsm_setup_internal_sequence(const ublox_command_info_st *p_sequence,
     w_hal_gsm_setup_sequence(internal_command_sequence_tracker,
                              p_sequence,
                              num_commands);
+}
+
+/**
+ * @brief Get the activation sequence to use for pdp deactivation
+ *
+ * @param p_sequence [out] : The setup sequence
+ * @param num_commands_in_sequence [out] : The number of commands in the
+ * sequence
+ */
+static void
+w_hal_gsm_get_deactivation_sequence(const ublox_command_info_st *&p_sequence,
+                                    uint32_t &num_commands_in_sequence)
+{
+    if (is_lara_R6_module())
+    {
+        p_sequence               = external_pdp_deactivation_sequence;
+        num_commands_in_sequence = sizeof(external_pdp_deactivation_sequence) /
+                                   sizeof(ublox_command_info_st);
+    }
+    else
+    {
+        p_sequence               = internal_pdp_deactivation_sequence;
+        num_commands_in_sequence = sizeof(internal_pdp_deactivation_sequence) /
+                                   sizeof(ublox_command_info_st);
+    }
 }
 
 /**
@@ -6543,6 +6670,7 @@ wHalErrorCode w_hal_gsm_init()
 
     init_tracker.activation_error_code = 0;
     init_tracker.done                  = false;
+    init_tracker.deactivation_needed   = false;
     init_tracker.activation_needed     = true; // First time activation
     init_tracker.reattach_needed       = false;
     init_tracker.reattach_needed_time.invalidate();
@@ -7060,7 +7188,8 @@ static bool w_hal_gsm_check_reactivation()
         return false;
     }
 
-    if (!init_tracker.reattach_needed && !init_tracker.activation_needed)
+    if (!init_tracker.reattach_needed && !init_tracker.deactivation_needed &&
+        !init_tracker.activation_needed)
     {
         return false;
     }
@@ -7082,14 +7211,21 @@ static bool w_hal_gsm_check_reactivation()
     }
     else
     {
-        const ublox_command_info_st *p_apn_sequence;
-        uint32_t                     num_commands_in_apn_sequence;
-        w_hal_gsm_get_apn_sequence(p_apn_sequence,
-                                   num_commands_in_apn_sequence);
+        const ublox_command_info_st *p_sequence;
+        uint32_t                     num_commands_in_sequence;
+        if (init_tracker.deactivation_needed)
+        {
+            w_hal_gsm_get_deactivation_sequence(p_sequence,
+                                                num_commands_in_sequence);
+        }
+        else
+        {
+            SYSTEM_ASSERT_TRUE(init_tracker.activation_needed);
+            w_hal_gsm_get_apn_sequence(p_sequence, num_commands_in_sequence);
+        }
 
         // Setup sequence tracker
-        w_hal_gsm_setup_internal_sequence(p_apn_sequence,
-                                          num_commands_in_apn_sequence);
+        w_hal_gsm_setup_internal_sequence(p_sequence, num_commands_in_sequence);
     }
 
     w_hal_gsm_send_internal_sequence(false);
@@ -7151,6 +7287,62 @@ static void w_hal_gsm_check_handle_close()
 }
 
 /**
+ * @brief Check if there are any available file handles
+ *
+ * @return uint32_t number of available file handles
+ */
+uint32_t w_hal_gsm_get_available_post_requests()
+{
+    uint32_t available_handles = 0;
+    for (uint32_t index = 0; index < MAX_HANDLE_TRACKERS; index++)
+    {
+        if (request_tracker.handle_trackers[index].handle == INVALID_GSM_HANDLE)
+        {
+            available_handles++;
+        }
+    }
+
+    return available_handles;
+}
+
+/**
+ * @brief Get a handle tracker
+ *
+ * @return uint32_t handle tracker index, MAX_HANDLE_TRACKERS if no handle
+ */
+static uint32_t get_available_handle_tracker()
+{
+    uint32_t index;
+    for (index = 0; index < MAX_HANDLE_TRACKERS; index++)
+    {
+        if (request_tracker.handle_trackers[index].handle == INVALID_GSM_HANDLE)
+        {
+            break;
+        }
+    }
+
+    return index;
+}
+
+/**
+ * @brief Check if a post request can be opened
+ *
+ * @return wHalErrorCode GSM_TRANSFER_NO_HANDLE_AVAILABLE if no handle,
+ * NO_ERROR otherwise
+ */
+wHalErrorCode w_hal_gsm_check_can_open_post_request()
+{
+    uint32_t index = get_available_handle_tracker();
+
+    if (index == MAX_HANDLE_TRACKERS)
+    {
+        return wHalErrorCode::GSM_TRANSFER_NO_HANDLE_AVAILABLE;
+    }
+
+    return wHalErrorCode::NO_ERROR;
+}
+
+/**
  * @brief Open a post request to be performed
  *
  * @param p_file_name : file name for post request
@@ -7167,16 +7359,7 @@ wHalErrorCode w_hal_gsm_open_post_request(const char *        p_file_name,
     SYSTEM_ASSERT_NOT_EQUAL(p_file_name, static_cast<const char *>(nullptr));
     SYSTEM_ASSERT_NOT_EQUAL(p_file_name[0], NULL_TERMINATOR);
 
-    uint32_t index;
-    for (index = 0; index < MAX_HANDLE_TRACKERS; index++)
-    {
-        if (request_tracker.handle_trackers[index].handle == INVALID_GSM_HANDLE)
-        {
-            break;
-        }
-    }
-
-    // Ran out of handles?
+    uint32_t index = get_available_handle_tracker();
     if (index == MAX_HANDLE_TRACKERS)
     {
         return wHalErrorCode::GSM_TRANSFER_NO_HANDLE_AVAILABLE;
@@ -7421,6 +7604,103 @@ bool w_hal_gsm_background_health_poll()
     return command_sequence_set;
 }
 /**
+ * @brief Check if command is abortable
+ *
+ * @param p_command command to check
+ * @return true if command is abortable, false otherwise
+ * @return false otherwise
+ */
+bool is_command_abortable(const char *p_command)
+{
+    for (uint32_t abort_index = 0;
+         abort_index <
+         (sizeof(ABORTABLE_COMMANDS) / sizeof(ABORTABLE_COMMANDS[0]));
+         abort_index++)
+    {
+        if ((strlen(p_command) == strlen(ABORTABLE_COMMANDS[abort_index])) &&
+            (strcmp(p_command, ABORTABLE_COMMANDS[abort_index]) == 0))
+        {
+            return true;
+        }
+    }
+
+    return false;
+}
+
+/**
+ * @brief Abort the current command
+ *
+ * @param p_command command to abort
+ */
+static bool abort_current_command(const char *p_command)
+{
+    // If command is abortable, abort it
+    bool abortable = is_command_abortable(p_command);
+
+    if (abortable)
+    {
+        // Send an AT command to abort the current command
+        memcpy(command_buffer, AT_COMMAND, sizeof(AT_COMMAND));
+        w_hal_uart_write_data(GSM_UART_CHANNEL,
+                              reinterpret_cast<uint8_t *>(command_buffer),
+                              sizeof(AT_COMMAND) - 1);
+    }
+
+    return abortable;
+}
+
+/**
+ * @brief Check if the current command has timed out.
+ * If it has and it is abortable, abort it.
+ */
+void handle_internal_sequence_timeout()
+{
+    // If we are still in the middle of a command sequence,
+    // check if we need to timeout
+    if ((internal_command_sequence_tracker.p_sequence != nullptr) &&
+        (command_tracker.command_state ==
+         command_state_t::WAITING_FOR_RESPONSE))
+    {
+        w_hal_rtc_time_st &last_command_time =
+            internal_command_sequence_tracker.last_time;
+
+        // Last command time not being valid means the command has
+        // not been sent yet
+        if (last_command_time.is_valid())
+        {
+            // Check for timeout
+            w_hal_rtc_time_st current_time;
+            w_hal_rtc_get_time(current_time);
+
+            w_hal_rtc_time_delta_st time_delta;
+            current_time.subtract(last_command_time, time_delta);
+
+            if (time_delta.seconds >= 1)
+            {
+                // Try to abort the current command
+                if (abort_current_command(
+                        internal_command_sequence_tracker
+                            .p_sequence[internal_command_sequence_tracker
+                                            .current_index]
+                            .p_command))
+                {
+                    // Take evasive action
+                    LOG_MSG_WITH_ARGS(
+                        TraceFile::W_HAL_GSM_CPP,
+                        "Command %s timed out and was aborted...\n",
+                        internal_command_sequence_tracker.p_sequence
+                            ->p_command);
+                }
+
+                // Reset the last command time to avoid repeating
+                // this block
+                last_command_time = current_time;
+            }
+        }
+    }
+}
+
+/**
  * @brief Run background activities for GSM HAL
  *
  * @return wHalErrorCode BUSY if there is work to be done, NO_ERROR
@@ -7435,6 +7715,8 @@ wHalErrorCode w_hal_gsm_handler()
     {
         w_hal_gsm_send_internal_sequence(false);
         error = wHalErrorCode::BUSY;
+
+        handle_internal_sequence_timeout();
     }
     // Cannot initiate any internal commands if in the middle of a
     // foreground command sequence
@@ -7663,8 +7945,8 @@ void w_hal_gsm_get_signal_quality(int32_t &rssi,
         rscp = INT32_MIN;
     }
 
-    // Ratio of received energy per PN chip to the total received power spectral
-    // density
+    // Ratio of received energy per PN chip to the total received power
+    // spectral density
     if (ublox_info.signal_quality.ecno < 49)
     {
         ecno = (-49 + ublox_info.signal_quality.ecno) / 2;
@@ -7734,7 +8016,8 @@ void w_hal_gsm_get_pdp_address(const char *&p_pdp_address,
  * @brief Get the gsm location area code string
  *
  * @param p_location_area_code[out]: location area code
- * @param location_area_code_size[out]: size of the location area code string
+ * @param location_area_code_size[out]: size of the location area code
+ * string
  */
 void w_hal_gsm_get_location_area_code(const char *&p_location_area_code,
                                       uint32_t &   location_area_code_size)

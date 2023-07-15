@@ -38,26 +38,26 @@ TaskErrorCode DetectTask::run()
         DetectRequestMsg *p_detect_request =
             &m_p_detect_msgs[detect_request_id];
 
-        MsgResponseStatus status;
+        MsgStatus status;
         if (p_detect_request->is_detect_msg())
         {
             SYSTEM_ASSERT_EQUAL(transfer_count, 0);
-            status = MsgResponseStatus::DETECT_SOUND_EVENT_DETECTED;
+            status = MsgStatus::DETECT_SOUND_EVENT_DETECTED;
         }
         else
         {
             if (++transfer_count == MAX_TRANSFERS_FOR_DETECTION)
             {
-                status         = MsgResponseStatus::DETECT_BUFFER_FULLY_LOADED;
+                status         = MsgStatus::DETECT_BUFFER_FULLY_LOADED;
                 transfer_count = 0;
             }
             else
             {
-                status = MsgResponseStatus::GOOD;
+                status = MsgStatus::GOOD;
             }
         }
 
-        p_detect_request->set_response_status(status);
+        p_detect_request->set_status(status);
 
         m_p_detect_response_queue->push(detect_request_id);
     }

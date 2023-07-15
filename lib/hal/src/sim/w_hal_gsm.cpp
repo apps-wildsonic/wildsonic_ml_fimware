@@ -57,6 +57,63 @@ time_t w_hal_gsm_get_init_time()
 }
 
 /**
+ * @brief Check if there are any available file handles
+ *
+ * @return uint32_t number of available file handles
+ */
+uint32_t w_hal_gsm_get_available_post_requests()
+{
+    uint32_t available_handles = 0;
+    for (uint32_t index = 0; index < MAX_OPEN_HANDLES; index++)
+    {
+        if (open_handles[index] == INVALID_GSM_HANDLE)
+        {
+            available_handles++;
+        }
+    }
+
+    return available_handles;
+}
+
+/**
+ * @brief Get a handle tracker
+ *
+ * @return uint32_t handle tracker index, MAX_HANDLE_TRACKERS if no handle
+ */
+static uint32_t get_available_handle_tracker()
+{
+    uint32_t index;
+
+    // Find open spot for handle
+    for (index = 0; index < MAX_OPEN_HANDLES; index++)
+    {
+        if (open_handles[index] == INVALID_GSM_HANDLE)
+        {
+            break;
+        }
+    }
+
+    return index;
+}
+
+/**
+ * @brief Check if a post request can be opened
+ *
+ * @return wHalErrorCode GSM_TRANSFER_NO_HANDLE_AVAILABLE if no handle,
+ * NO_ERROR otherwise
+ */
+wHalErrorCode w_hal_gsm_check_can_open_post_request()
+{
+    uint32_t index = get_available_handle_tracker();
+    if (index == MAX_OPEN_HANDLES)
+    {
+        return wHalErrorCode::GSM_TRANSFER_NO_HANDLE_AVAILABLE;
+    }
+
+    return wHalErrorCode::NO_ERROR;
+}
+
+/**
  * @brief Open a post request to be performed
  *
  * @param p_file_name : file name for post request
@@ -69,16 +126,7 @@ wHalErrorCode w_hal_gsm_open_post_request(const char *        p_file_name,
                                           wGsmTransferHandle &handle,
                                           int                 total_size)
 {
-    uint32_t index;
-
-    // Find open spot for handle
-    for (index = 0; index < MAX_OPEN_HANDLES; index++)
-    {
-        if (open_handles[index] == INVALID_GSM_HANDLE)
-        {
-            break;
-        }
-    }
+    uint32_t index = get_available_handle_tracker();
 
     if (index == MAX_OPEN_HANDLES)
     {
@@ -265,10 +313,10 @@ wHalErrorCode w_hal_gsm_upload(const uint8_t *    p_buffer,
                             bson_encode::get_boolean_field_size(key_length);
                         break;
                     }
-                    case bson_encode::type_t::TIMESTAMP:
+                    case bson_encode::type_t::UTC_DATETIME:
                     {
                         field_size =
-                            bson_encode::get_timestamp_field_size(key_length);
+                            bson_encode::get_datetime_field_size(key_length);
                         break;
                     }
                     default:

@@ -104,6 +104,14 @@ class AudioTask :
                                buffer_id_t              buffer_id,
                                uint32_t                 remaining_buffers);
 
+    void     check_buffer_slowdown();
+
+    // Send high priority comm request to Comm Task
+    void     send_hp_comm_request(MsgStatus error);
+
+    // Handle response from Comm Task
+    bool     handle_comm_hp_response();
+
     // Handle response from Detect Task
     bool     handle_detect_response();
 
@@ -138,12 +146,16 @@ class AudioTask :
         FifoQueue<storage_request_id_t, NUM_STORAGE_REQUEST_MSGS>;
     using CommRequestPool = FifoQueue<comm_request_id_t, NUM_COMM_REQUEST_MSGS>;
     using OCMRequestPool  = FifoQueue<ocm_request_id_t, NUM_OCM_REQUEST_MSGS>;
+    using CommHpRequestPool =
+        FifoQueue<comm_request_id_t, NUM_COMM_HP_REQUEST_MSGS>;
 
     BufferPool         m_buffer_pool;          // Pool of buffer id's
     DetectRequestPool  m_detect_request_pool;  // Pool of detect request id's
     StorageRequestPool m_storage_request_pool; // Pool of storage request id's
     CommRequestPool    m_comm_request_pool;    // Pool of comm request id's
     OCMRequestPool     m_ocm_request_pool;     // Pool of ocm request id's
+    CommHpRequestPool  m_comm_hp_request_pool; // Pool of comm high priority
+                                               // request id's
 
     audio_process_state_t m_audio_process_state; // Audio processing routine
                                                  // state machine state
@@ -176,6 +188,9 @@ class AudioTask :
                                                   // comm task
     OCMFifoQueue *     m_p_ocm_request_queue;     // request queue to
                                                   // OCM task
+    CommHpFifoQueue *  m_p_comm_hp_request_queue; // high priority
+                                                  // request queue to
+                                                  // comm task
 
     DetectFifoQueue *  m_p_detect_response_queue;  // response queue from
                                                    // detect task
@@ -185,11 +200,16 @@ class AudioTask :
                                                    // comm task
     OCMFifoQueue *     m_p_ocm_response_queue;     // response queue from
                                                    // OCM task
+    CommHpFifoQueue *  m_p_comm_hp_response_queue; // high priority
+                                                   // response queue from
+                                                   // comm task
 
     DetectRequestMsg * m_p_detect_msgs;  // Array of detect request messages
     StorageRequestMsg *m_p_storage_msgs; // Array of storage request messages
     CommRequestMsg *   m_p_comm_msgs;    // Array of comm request messages
     OCMRequestMsg *    m_p_ocm_msgs;     // Array of OCM request messages
+    CommHpRequestMsg * m_p_comm_hp_msgs; // Array of comm high priority
+                                         // request messages
 
     ocm_pointer_t      m_ocm_start_pointer;               // Write pointer
                                                           // for OCM
@@ -222,6 +242,13 @@ class AudioTask :
                                            // for detect result and
                                            // OCM transfers to Comm
                                            // and Storage
+    bool          m_suspend_comm_requests; // Don't send Comm requests if
+                                           // CommTask is stalled
+    w_hal_rtc_time_st m_last_comm_status_query_time; // Last time
+                                                     // CommTask
+                                                     // status
+                                                     // was
+                                                     // queried
 };
 
 /**

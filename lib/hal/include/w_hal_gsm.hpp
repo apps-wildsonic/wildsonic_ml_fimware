@@ -23,6 +23,21 @@ wHalErrorCode            w_hal_gsm_init();
 time_t                   w_hal_gsm_get_init_time();
 
 /**
+ * @brief Check if there are any available file handles
+ *
+ * @return uint32_t number of available file handles
+ */
+uint32_t                 w_hal_gsm_get_available_post_requests();
+
+/**
+ * @brief Check if a post request can be opened
+ *
+ * @return wHalErrorCode GSM_TRANSFER_NO_HANDLE_AVAILABLE if no handle,
+ * NO_ERROR otherwise
+ */
+wHalErrorCode            w_hal_gsm_check_can_open_post_request();
+
+/**
  * @brief Open a post request to be performed
  *
  * @param p_file_name : file name for post request

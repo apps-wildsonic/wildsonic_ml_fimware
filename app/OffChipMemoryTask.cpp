@@ -108,7 +108,7 @@ TaskErrorCode OffChipMemoryTask::run()
 
             OCMRequestMsg *p_request =
                 &m_p_ocm_msgs[m_request_tracker.request_id];
-            p_request->set_response_status(MsgResponseStatus::GOOD);
+            p_request->set_status(MsgStatus::GOOD);
             m_p_ocm_response_queue->push(m_request_tracker.request_id);
 
             m_request_tracker.request_id = INVALID_OCM_MSG_ID;

@@ -1,3 +1,8 @@
+#if (__CORE__ == COMM_CORE) || (__CORE__ == CORE_0)
+
+// This code is included in the COMM_CORE and the core that
+// CONSOLE UART is used for.
+
 #include "w_hal_uart.hpp"       //UART header file
 #include "w_hal_error_code.hpp" //Error code header foe HAL
 
@@ -957,3 +962,5 @@ void w_hal_uart_teardown(uint8_t channel)
 
     MXC_UART_Shutdown(MXC_UART_GET_UART(channel));
 }
+
+#endif // (__CORE__ == COMM_CORE) || (__CORE__ == CORE_0)

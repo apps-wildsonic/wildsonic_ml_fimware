@@ -49,6 +49,7 @@ const char *CommTask::SECTION_NAMES[CommTask::NUM_DATA_SECTIONS] = {
     "battery_time_to_empty",
     "battery_average_power",
     "battery_temperature",
+    "dummy",
     "audio",
 };
 
@@ -62,16 +63,19 @@ void CommTask::initialize(queues_info_t &queues_info)
 {
     Task::initialize();
 
-    m_state                 = State::WAIT_FOR_COMM_REQUEST;
-    m_handle                = INVALID_GSM_HANDLE;
-    m_request_id            = INVALID_COMM_MSG_ID;
+    m_state                    = State::WAIT_FOR_COMM_REQUEST;
+    m_handle                   = INVALID_GSM_HANDLE;
+    m_request_id               = INVALID_COMM_MSG_ID;
 
     // Save pointer to message array
-    m_p_comm_msgs           = queues_info.comm_msgs;
+    m_p_comm_msgs              = queues_info.comm_msgs;
+    m_p_comm_hp_msgs           = queues_info.comm_hp_msgs;
 
     // Save queue pointers
-    m_p_comm_request_queue  = &queues_info.comm_request_queue;
-    m_p_comm_response_queue = &queues_info.comm_response_queue;
+    m_p_comm_request_queue     = &queues_info.comm_request_queue;
+    m_p_comm_response_queue    = &queues_info.comm_response_queue;
+    m_p_comm_hp_request_queue  = &queues_info.comm_hp_request_queue;
+    m_p_comm_hp_response_queue = &queues_info.comm_hp_response_queue;
 
     wav_file_init_header(m_wav_header,
                          NUM_AUDIO_CHANNELS,
@@ -227,8 +231,7 @@ void CommTask::initialize(queues_info_t &queues_info)
         bson_encode::type_t::INT32;
 
     // Setup for boot date and time
-    m_gsm_info.boot_time_ms =
-        1000 * static_cast<uint64_t>(w_hal_gsm_get_init_time());
+    m_gsm_info.boot_time_ms = w_hal_gsm_get_init_time() * 1000;
     m_section_pointers[static_cast<uint32_t>(data_section_t::GSM_BOOT_TIME)] =
         reinterpret_cast<uint8_t *>(&m_gsm_info.boot_time_ms);
     m_section_sizes[static_cast<uint32_t>(data_section_t::GSM_BOOT_TIME)] =
@@ -387,6 +390,13 @@ void CommTask::initialize(queues_info_t &queues_info)
     m_section_types[static_cast<uint32_t>(data_section_t::TRANSFER_TIME)] =
         bson_encode::type_t::UTC_DATETIME;
 
+    // Special field for making sure the whole bson is aligned to 4 bytes
+    m_section_pointers[static_cast<uint32_t>(data_section_t::DUMMY_ALIGN)] =
+        m_dummy_align;
+    m_section_sizes[static_cast<uint32_t>(data_section_t::DUMMY_ALIGN)] = 0;
+    m_section_types[static_cast<uint32_t>(data_section_t::DUMMY_ALIGN)] =
+        bson_encode::type_t::BINARY;
+
     // Section pointers for wavfile is never set up
     // Section size for wavfile binary will be set up later
     m_section_pointers[static_cast<uint32_t>(data_section_t::WAV)] = nullptr;
@@ -399,6 +409,8 @@ void CommTask::initialize(queues_info_t &queues_info)
     m_bson_header_populated       = false;
     m_bson_buffer_bytes_populated = 0;
     m_bson_document_size          = 0;
+
+    m_abort_requests              = false;
 }
 
 /**
@@ -408,6 +420,10 @@ void CommTask::initialize(queues_info_t &queues_info)
  */
 uint32_t CommTask::compute_bson_document_size()
 {
+    // Clear the dummy align section but will be populated later
+    // once the bson document size is computed
+    m_section_sizes[static_cast<uint32_t>(data_section_t::DUMMY_ALIGN)] = 0;
+
     m_bson_document_size = bson_encode::get_header_size();
     for (uint32_t field_index = 0; field_index < NUM_DATA_SECTIONS;
          field_index++)
@@ -480,6 +496,18 @@ uint32_t CommTask::compute_bson_document_size()
     // Add end of document field
     m_bson_document_size += bson_encode::get_end_of_document_field_size();
 
+    // Ensure the bson document is aligned to 4-byte boundary
+    if (m_bson_document_size & DUMMY_ALIGN_MASK)
+    {
+        uint32_t pad_align =
+            DUMMY_ALIGN_SIZE - (m_bson_document_size & DUMMY_ALIGN_MASK);
+        m_section_sizes[static_cast<uint32_t>(data_section_t::DUMMY_ALIGN)] =
+            pad_align;
+        m_bson_field_sizes[static_cast<uint32_t>(
+            data_section_t::DUMMY_ALIGN)] += pad_align;
+        m_bson_document_size += pad_align;
+    }
+
     return m_bson_document_size;
 }
 
@@ -527,13 +555,15 @@ uint32_t CommTask::prepare_data_header()
     w_hal_rtc_time_st record_time;
     p_comm_request->get_time(record_time);
     m_comm_request_time_ms =
-        record_time.time_seconds * 1000 + record_time.time_milliseconds;
+        static_cast<uint64_t>(record_time.time_seconds) * 1000 +
+        record_time.time_milliseconds;
 
     // Setup transfer time
     w_hal_rtc_time_st transfer_time;
     w_hal_rtc_get_time(transfer_time);
     m_comm_request_transfer_time_ms =
-        transfer_time.time_seconds * 1000 + transfer_time.time_milliseconds;
+        static_cast<uint64_t>(transfer_time.time_seconds) * 1000 +
+        transfer_time.time_milliseconds;
 
     gmtime_r(&transfer_time.time_seconds, &tm_struct);
 
@@ -791,15 +821,111 @@ void CommTask::prepare_data_buffer()
 
 /**
  * @brief
+ * Handle high priority queue requests
+ *
+ * @return bool true if request was observed, false otherwise
+ */
+bool CommTask::handle_hp_comm_requests()
+{
+    // Check high priority queue for new requests
+    comm_hp_request_id_t hp_request_id;
+    if (m_p_comm_hp_request_queue->pop(hp_request_id))
+    {
+        SYSTEM_ASSERT_NOT_EQUAL(hp_request_id, INVALID_COMM_HP_MSG_ID);
+        CommHpRequestMsg *p_comm_hp_request = &m_p_comm_hp_msgs[hp_request_id];
+
+        switch (p_comm_hp_request->get_status())
+        {
+            case MsgStatus::BUFFER_SLOWDOWN:
+            case MsgStatus::COMM_STATUS_QUERY:
+            {
+                // An open post request can take more buffers in
+                if ((m_handle != INVALID_GSM_HANDLE) ||
+                    (w_hal_gsm_check_can_open_post_request() ==
+                     wHalErrorCode::NO_ERROR))
+                {
+                    p_comm_hp_request->set_status(MsgStatus::COMM_OK);
+
+                    if (m_abort_requests)
+                    {
+                        m_abort_requests = false;
+                    }
+                }
+                else
+                {
+                    // Don't repeat aborting requests if already in abort mode
+                    if (!m_abort_requests)
+                    {
+                        // Return the buffer back to Audio Task
+                        if (m_request_id != INVALID_COMM_MSG_ID)
+                        {
+                            CommRequestMsg *p_comm_request =
+                                &m_p_comm_msgs[m_request_id];
+
+                            p_comm_request->set_status(MsgStatus::ABORT);
+                            m_p_comm_response_queue->push(m_request_id);
+                            m_request_id = INVALID_COMM_MSG_ID;
+                        }
+
+                        // Do the same with the buffers in the queue
+                        while (true)
+                        {
+                            comm_request_id_t request_id;
+                            if (m_p_comm_request_queue->pop(request_id) ==
+                                false)
+                            {
+                                // No more requests to process
+                                break;
+                            }
+
+                            CommRequestMsg *p_comm_request =
+                                &m_p_comm_msgs[request_id];
+
+                            // Abort the request and send it back
+                            p_comm_request->set_status(MsgStatus::ABORT);
+                            m_p_comm_response_queue->push(request_id);
+                        }
+
+                        // Set state back to waiting for request
+                        m_state          = State::WAIT_FOR_COMM_REQUEST;
+
+                        m_abort_requests = true;
+                    }
+
+                    // After clearing the queue, respond to the request that
+                    // CommTask has been stalled.
+                    p_comm_hp_request->set_status(MsgStatus::COMM_SUSPENDED);
+                }
+
+                break;
+            }
+            default:
+            {
+                break;
+            }
+        }
+
+        // Send the request back to Audio Task
+        m_p_comm_hp_response_queue->push(hp_request_id);
+
+        return true;
+    }
+
+    return false;
+}
+
+/**
+ * @brief
  * Main routine for Comm Task
  *
  * @return TaskErrorCode NoError
  */
 TaskErrorCode CommTask::run()
 {
-    wHalErrorCode error;
+    wHalErrorCode error = w_hal_gsm_handler();
 
-    error                              = w_hal_gsm_handler();
+    // Handle high priority requests first
+    handle_hp_comm_requests();
 
     const wHalErrorCode valid_errors[] = {wHalErrorCode::NO_ERROR,
                                           wHalErrorCode::BUSY};
@@ -811,6 +937,17 @@ TaskErrorCode CommTask::run()
     {
         case State::WAIT_FOR_COMM_REQUEST:
         {
+            if (!m_abort_requests && (m_handle == INVALID_GSM_HANDLE))
+            {
+                if (w_hal_gsm_check_can_open_post_request() ==
+                    wHalErrorCode::GSM_TRANSFER_NO_HANDLE_AVAILABLE)
+                {
+                    // If there is no handle available, then CommTask is not
+                    // ready to take requests
+                    break;
+                }
+            }
+
             SYSTEM_ASSERT_EQUAL(m_request_id, INVALID_COMM_MSG_ID);
 
             m_p_comm_request_queue->pop(m_request_id);
@@ -818,6 +955,17 @@ TaskErrorCode CommTask::run()
             if (m_request_id == INVALID_COMM_MSG_ID)
             {
                 // Nothing new to process
+                break;
+            }
+
+            if (m_abort_requests)
+            {
+                CommRequestMsg *p_comm_request = &m_p_comm_msgs[m_request_id];
+
+                // Abort the request and send it back
+                p_comm_request->set_status(MsgStatus::ABORT);
+                m_p_comm_response_queue->push(m_request_id);
+                m_request_id = INVALID_COMM_MSG_ID;
                 break;
             }
 
@@ -853,16 +1001,8 @@ TaskErrorCode CommTask::run()
                                                 m_handle,
                                                 static_cast<int>(total_size));
 
-            if (error == wHalErrorCode::GSM_TRANSFER_NO_HANDLE_AVAILABLE)
-            {
-                SYSTEM_ASSERT_EQUAL(m_handle, INVALID_GSM_HANDLE);
-                break;
-            }
-            else
-            {
-                SYSTEM_ASSERT_EQUAL(error, wHalErrorCode::NO_ERROR);
-                SYSTEM_ASSERT_NOT_EQUAL(m_handle, INVALID_GSM_HANDLE);
-            }
+            SYSTEM_ASSERT_EQUAL(error, wHalErrorCode::NO_ERROR);
+            SYSTEM_ASSERT_NOT_EQUAL(m_handle, INVALID_GSM_HANDLE);
 
             m_bson_header_populated = false;
             m_state                 = State::PREPARE_DATA_BUFFER;
@@ -970,7 +1110,7 @@ TaskErrorCode CommTask::run()
             SYSTEM_ASSERT_NOT_EQUAL(m_request_id, INVALID_COMM_MSG_ID);
             CommRequestMsg *p_comm_request = &m_p_comm_msgs[m_request_id];
 
-            p_comm_request->set_response_status(MsgResponseStatus::GOOD);
+            p_comm_request->set_status(MsgStatus::GOOD);
             m_p_comm_response_queue->push(m_request_id);
             m_request_id = INVALID_COMM_MSG_ID;
 

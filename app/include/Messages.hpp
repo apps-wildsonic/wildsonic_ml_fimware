@@ -12,6 +12,7 @@ using detect_request_id_t                              = uint8_t;
 using storage_request_id_t                             = uint8_t;
 using comm_request_id_t                                = uint8_t;
 using ocm_request_id_t                                 = uint8_t;
+using comm_hp_request_id_t                             = uint8_t;
 
 constexpr uint32_t             NUM_DETECT_REQUEST_MSGS = NUM_BUFFERS;
 constexpr detect_request_id_t  INVALID_DETECT_MSG_ID = NUM_DETECT_REQUEST_MSGS;
@@ -25,20 +26,33 @@ constexpr comm_request_id_t    INVALID_COMM_MSG_ID    = NUM_DETECT_REQUEST_MSGS;
 constexpr uint32_t             NUM_OCM_REQUEST_MSGS   = NUM_BUFFERS;
 constexpr ocm_request_id_t     INVALID_OCM_MSG_ID     = NUM_OCM_REQUEST_MSGS;
 
+constexpr uint32_t             NUM_COMM_HP_REQUEST_MSGS = 1;
+constexpr comm_hp_request_id_t INVALID_COMM_HP_MSG_ID =
+    NUM_COMM_HP_REQUEST_MSGS;
+
 using DetectFifoQueue = FifoQueue<detect_request_id_t, NUM_DETECT_REQUEST_MSGS>;
 using StorageFifoQueue =
     FifoQueue<storage_request_id_t, NUM_STORAGE_REQUEST_MSGS>;
-using CommFifoQueue = FifoQueue<comm_request_id_t, NUM_COMM_REQUEST_MSGS>;
-using OCMFifoQueue  = FifoQueue<ocm_request_id_t, NUM_OCM_REQUEST_MSGS>;
+using CommFifoQueue   = FifoQueue<comm_request_id_t, NUM_COMM_REQUEST_MSGS>;
+using OCMFifoQueue    = FifoQueue<ocm_request_id_t, NUM_OCM_REQUEST_MSGS>;
+using CommHpFifoQueue = FifoQueue<comm_request_id_t, NUM_COMM_HP_REQUEST_MSGS>;
 
 /**
  * @brief
  * Response status for request
  */
-enum class MsgResponseStatus : uint8_t
+enum class MsgStatus : uint8_t
 {
     GOOD,
     FAIL,
+    ABORT,
+
+    BUFFER_SLOWDOWN,
+
+    COMM_STATUS_QUERY,
+    COMM_OK,
+    COMM_SUSPENDED,
+    COMM_RESTORED,
 
     DETECT_BUFFER_FULLY_LOADED,
     DETECT_SOUND_EVENT_DETECTED,
@@ -62,18 +76,18 @@ class RequestMsg
     void get_time(w_hal_rtc_time_st &time) const;
 
     // Get buffer id
-    buffer_id_t       get_buffer_id() const;
+    buffer_id_t get_buffer_id() const;
 
     // Get status of the processed request
-    MsgResponseStatus get_response_status() const;
+    MsgStatus   get_status() const;
 
     // Set response status for processed request
-    void              set_response_status(MsgResponseStatus status);
+    void        set_status(MsgStatus status);
 
   private:
     w_hal_rtc_time_st m_time;        // Timestamp
     buffer_id_t       m_buffer_id;   // Buffer id
-    MsgResponseStatus m_resp_status; // status on response
+    MsgStatus         m_resp_status; // status on response
 };
 
 /**
@@ -88,7 +102,7 @@ inline void RequestMsg::initialize(const w_hal_rtc_time_st &time,
 {
     m_time        = time;
     m_buffer_id   = buffer_id;
-    m_resp_status = MsgResponseStatus::GOOD;
+    m_resp_status = MsgStatus::GOOD;
 }
 
 /**
@@ -117,9 +131,9 @@ inline buffer_id_t RequestMsg::get_buffer_id() const
  * @brief
  * Get status of the processed request
  *
- * @return MsgResponseStatus status of response
+ * @return MsgStatus status of response
  */
-inline MsgResponseStatus RequestMsg::get_response_status() const
+inline MsgStatus RequestMsg::get_status() const
 {
     return m_resp_status;
 }
@@ -130,7 +144,7 @@ inline MsgResponseStatus RequestMsg::get_response_status() const
  *
  * @param status status of response
  */
-inline void RequestMsg::set_response_status(MsgResponseStatus status)
+inline void RequestMsg::set_status(MsgStatus status)
 {
     m_resp_status = status;
 }
@@ -327,6 +341,7 @@ inline bool DetectRequestMsg::is_detect_msg() const
 
 // Expand these to be derived classes if specific implementations are needed
 using StorageRequestMsg = RequestMsg;
+using CommHpRequestMsg  = RequestMsg;
 
 /**
  * @brief
@@ -344,6 +359,9 @@ struct queues_info_t
     CommFifoQueue     comm_response_queue;    // From comm to audio task
     OCMFifoQueue      ocm_response_queue;     // From ocm to audio task
 
+    CommHpFifoQueue   comm_hp_request_queue;  // From audio to comm task
+    CommHpFifoQueue   comm_hp_response_queue; // From comm to audio task
+
     // Array of Detect messages
     DetectRequestMsg  detect_msgs[NUM_DETECT_REQUEST_MSGS];
     // Array of Storage messages
@@ -352,6 +370,8 @@ struct queues_info_t
     CommRequestMsg    comm_msgs[NUM_COMM_REQUEST_MSGS];
     // Array of OCM messages
     OCMRequestMsg     ocm_msgs[NUM_OCM_REQUEST_MSGS];
+    // Array of HP Comm messages
+    CommRequestMsg    comm_hp_msgs[NUM_COMM_HP_REQUEST_MSGS];
 };
 
 #endif // _MESSAGES_HPP

@@ -1,3 +1,4 @@
+abortable
 adc
 ai
 airtel
@@ -205,4 +206,5 @@ wav
 wavfile
 whal
 wildsonic
+writeable
 ws

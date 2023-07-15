@@ -416,14 +416,21 @@ union dap_control_st
  */
 void static get_gain_reg_field_values(uint8_t *ADC_Gain, uint8_t *adc_vol_m6db)
 {
-    int min_gain_times_ten = MIN_GAIN_TIMES_TEN;
-    int max_gain_times_ten = MAX_GAIN_TIMES_TEN;
+    int min_gain_times_ten;
+    int max_gain_times_ten;
     if (AUDIO_GAIN_TIMES_TEN < 0)
     {
         *adc_vol_m6db      = 1;
         min_gain_times_ten = M6DB_MIN_GAIN_TIMES_TEN;
         max_gain_times_ten = M6DB_MAX_GAIN_TIMES_TEN;
     }
+    else
+    {
+        *adc_vol_m6db      = 0;
+        min_gain_times_ten = MIN_GAIN_TIMES_TEN;
+        max_gain_times_ten = MAX_GAIN_TIMES_TEN;
+    }
+
     if (AUDIO_GAIN_TIMES_TEN <= min_gain_times_ten)
     {
         LOG_MSG_WITH_ARGS(TraceFile::W_HAL_I2S_SGTL_CPP,
