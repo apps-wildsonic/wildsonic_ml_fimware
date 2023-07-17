@@ -5,6 +5,7 @@ airtel
 api
 apn
 args
+ascii
 att
 ber
 binpack
@@ -187,6 +188,7 @@ upsda
 upsv
 urc
 url
+usn
 utemp
 uubip
 uuhttpcr

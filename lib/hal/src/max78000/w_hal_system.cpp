@@ -308,3 +308,52 @@ void w_hal_system_set_power_led(bool on)
         LED_Off(LED_BLUE);
     }
 }
+
+/**
+ * @brief Get the device id and device unique id as device info
+ *
+ * @param device_id[out]:The device id
+ * @param device_id_size[in]:size of the device id
+ * @param device_unique_id[out]:The device unique id
+ * @param device_unique_id_size[in]:size of the device unique id
+ */
+void w_hal_system_get_device_info(char *  device_id,
+                                  uint8_t device_id_size,
+                                  char *  device_unique_id,
+                                  uint8_t device_unique_id_size)
+{
+    const uint8_t max_byte_number = 13; // The total number of bytes
+                                        // in unique serial number
+    const uint8_t ascii_number =
+        max_byte_number * 2; // The total number of bytes
+                             // as a nibble in unique serial number
+                             //  for ascii code
+    uint8_t
+        device_unique_id_buffer[max_byte_number]; // temporary variable for
+                                                  // device_unique_serial_number
+
+    // Updating device_usn
+    strncpy(device_id, "MAX78000EXG+", device_id_size);
+
+    if (device_unique_id_size > 0)
+    {
+        int copy_limit = ascii_number;
+        if (copy_limit > static_cast<int>(device_unique_id_size) - 1)
+        {
+            copy_limit = device_unique_id_size - 1;
+        }
+        copy_limit /= 2;
+
+        // Function to get device unique serial number
+        MXC_SYS_GetUSN(device_unique_id_buffer, NULL);
+        // to store 13 byte of USN in device_unique_id buffer
+        for (uint8_t index = 0; index < copy_limit; index++)
+        {
+            snprintf(&device_unique_id[index * 2],
+                     ascii_number - index * 2,
+                     "%02X",
+                     device_unique_id_buffer[index]);
+        }
+        device_unique_id[ascii_number] = '\0';
+    }
+}

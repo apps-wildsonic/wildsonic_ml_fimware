@@ -19,6 +19,8 @@ const char *CommTask::SECTION_NAMES[CommTask::NUM_DATA_SECTIONS] = {
     "device_name",
     "record_time",
     "created_at",
+    "device_id",
+    "device_unique_id",
     "gsm_modem_name",
     "gsm_firmware_version",
     "gsm_imei",
@@ -105,6 +107,28 @@ void CommTask::initialize(queues_info_t &queues_info)
     const char **p_section_pointer; // section pointer to get gsm string
                                     // parameter information
     uint32_t *   p_size; // section pointer to get size of gsm information
+
+    w_hal_system_get_device_info(m_device_id,
+                                 sizeof(m_device_id) / sizeof(m_device_id[0]),
+                                 m_device_unique_id,
+                                 sizeof(m_device_unique_id) /
+                                     sizeof(m_device_unique_id[0]));
+    // Section pointers for device ID
+    m_section_pointers[static_cast<uint32_t>(data_section_t::DEVICE_ID)] =
+        reinterpret_cast<uint8_t *>(m_device_id);
+    m_section_sizes[static_cast<uint32_t>(data_section_t::DEVICE_ID)] =
+        strlen(m_device_id) + 1;
+    m_section_types[static_cast<uint32_t>(data_section_t::DEVICE_ID)] =
+        bson_encode::type_t::STRING;
+
+    // Section pointers for device unique id
+    m_section_pointers[static_cast<uint32_t>(
+        data_section_t::DEVICE_UNIQUE_ID)] =
+        reinterpret_cast<uint8_t *>(m_device_unique_id);
+    m_section_sizes[static_cast<uint32_t>(data_section_t::DEVICE_UNIQUE_ID)] =
+        strlen(m_device_unique_id) + 1;
+    m_section_types[static_cast<uint32_t>(data_section_t::DEVICE_UNIQUE_ID)] =
+        bson_encode::type_t::STRING;
 
     // Section pointers for modem name
     p_section_pointer = reinterpret_cast<const char **>(

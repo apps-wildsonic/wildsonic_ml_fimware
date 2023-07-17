@@ -34,6 +34,8 @@ class CommTask :
         DEVICE_NAME,
         RECORD_TIME,
         TRANSFER_TIME,
+        DEVICE_ID,
+        DEVICE_UNIQUE_ID,
         GSM_MODEM_NAME,
         GSM_FIRMWARE_VERSION,
         GSM_IMEI_NUMBER,
@@ -86,6 +88,10 @@ class CommTask :
     static const char  FILE_FORMAT_STRING[];        // File name format string
 
     static const char *SECTION_NAMES[NUM_DATA_SECTIONS]; // Name of each section
+
+    static const uint8_t DEVICE_ID_SIZE        = 16; // Size of the device id
+    static const uint8_t DEVICE_UNIQUE_ID_SIZE = 30; // size of the
+                                                     // device unique id
 
     /**
      * @brief State of execution in Comm Task
@@ -188,6 +194,10 @@ class CommTask :
 
     bool                m_abort_requests; // Flag to abort
                                           // requests
+
+    char                m_device_id[DEVICE_ID_SIZE]; // Device ID
+    char m_device_unique_id[DEVICE_UNIQUE_ID_SIZE];  // Device unique serial
+                                                     // number
 
     char m_device_name[DEVICE_NAME_STRING_MAX_LENGTH + 1]; // Device name string
     char m_file_name[FILE_NAME_MAX_LENGTH + 1];            // File name string

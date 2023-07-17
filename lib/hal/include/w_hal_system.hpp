@@ -89,4 +89,16 @@ void          w_hal_system_set_activity_led(bool on);
  */
 void          w_hal_system_set_power_led(bool on);
 
+/**
+ * @brief Get the device id and device unique id as device info
+ *
+ * @param device_id[out]:The device id
+ * @param device_id_size[in]:size of the device id
+ * @param device_unique_id[out]:The device unique id
+ * @param device_unique_id_size[in]:size of the device unique id
+ */
+void          w_hal_system_get_device_info(char *  device_id,
+                                           uint8_t device_id_size,
+                                           char *  device_unique_id,
+                                           uint8_t device_unique_id_size);
 #endif // LIB_HAL_INCLUDE_W_HAL_SYSTEM_HPP
