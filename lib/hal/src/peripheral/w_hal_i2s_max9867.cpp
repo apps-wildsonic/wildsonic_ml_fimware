@@ -154,6 +154,22 @@ union left_line_input_level_st
 };
 
 /**
+ * @brief Register address 0x0F
+ *
+ */
+union right_line_input_level_st
+{
+    uint8_t dw;
+    struct
+    {
+        uint8_t ligr  : 4;
+        uint8_t rsvd0 : 2;
+        uint8_t lirm  : 1;
+        uint8_t rsvd1 : 1;
+    } bits;
+};
+
+/**
  * @brief Register address 0x14
  */
 union adc_input_st
@@ -363,14 +379,22 @@ wHalErrorCode w_hal_i2s_init_peripheral()
     adc_input_st adc_input;
     adc_input.dw         = 0;
     adc_input.bits.mxinl = 2;
+    if (NUM_AUDIO_CHANNELS > 1)
+    {
+        adc_input.bits.mxinr = 2;
+    }
     i2c_write(MAX9867_CMD::ADC_INPUT, adc_input.dw);
 
     uint8_t ADC_Gain, LineIn_Gain;
-    // Set ADC gain
+    // Set ADC gain for both left and right line-in
     get_gain_reg_field_values(&ADC_Gain, &LineIn_Gain);
     adc_level_st adc_level;
     adc_level.dw       = 0;
     adc_level.bits.avl = ADC_Gain;
+    if (NUM_AUDIO_CHANNELS > 1)
+    {
+        adc_level.bits.avr = ADC_Gain;
+    }
     i2c_write(MAX9867_CMD::ADC_LEVEL, adc_level.dw);
 
     // Set line-input left gain
@@ -380,10 +404,26 @@ wHalErrorCode w_hal_i2s_init_peripheral()
     left_line_input_level.bits.ligl = LineIn_Gain;
     i2c_write(MAX9867_CMD::LEFT_LINE_INPUT_LEVEL, left_line_input_level.dw);
 
-    // Enable left ADC, left line-in and power up
-    system_shutdown.bits.adlen = 1;
+    // Set line-input right gain
+    if (NUM_AUDIO_CHANNELS > 1)
+    {
+        right_line_input_level_st right_line_input_level;
+        right_line_input_level.dw        = 0;
+        right_line_input_level.bits.lirm = 1;
+        right_line_input_level.bits.ligr = LineIn_Gain;
+        i2c_write(MAX9867_CMD::RIGHT_LINE_INPUT_LEVEL,
+                  right_line_input_level.dw);
+    }
+
+    // Enable left ADC, left line-in, right ADC, right line-in and power up
     system_shutdown.bits.shdn_ = 1;
+    system_shutdown.bits.adlen = 1;
     system_shutdown.bits.lnlen = 1;
+    if (NUM_AUDIO_CHANNELS > 1)
+    {
+        system_shutdown.bits.adren = 1;
+        system_shutdown.bits.lnren = 1;
+    }
     i2c_write(MAX9867_CMD::SYSTEM_SHUTDOWN, system_shutdown.dw);
 
     error = w_hal_i2c_teardown(MAX9867_I2C_CHANNEL);

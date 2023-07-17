@@ -659,6 +659,10 @@ wHalErrorCode w_hal_i2s_init_peripheral()
         chip_ana_power.bits.vag_powerup    = 1;
         chip_ana_power.bits.vcoamp_powerup = 1;
         chip_ana_power.bits.pll_powerup    = 1;
+        if (NUM_AUDIO_CHANNELS > 1)
+        {
+            chip_ana_power.bits.adc_mono = 1;
+        }
         i2c_write(SGTL5000_CMD::CHIP_ANA_POWER, chip_ana_power.dw);
     }
     else
@@ -811,7 +815,12 @@ wHalErrorCode w_hal_i2s_init_peripheral()
     get_gain_reg_field_values(&ADC_Gain, &adc_vol_m6db);
     chip_ana_adc_ctrl.bits.adc_vol_m6db = adc_vol_m6db; // ADC volume range
                                                         // reduction by 6.0 Db
+    // Separate gain for two channels in stereo mode
     chip_ana_adc_ctrl.bits.adc_vol_left = ADC_Gain;
+    if (NUM_AUDIO_CHANNELS > 1)
+    {
+        chip_ana_adc_ctrl.bits.adc_vol_right = ADC_Gain;
+    }
     i2c_write(SGTL5000_CMD::CHIP_ANA_ADC_CTRL, chip_ana_adc_ctrl.dw);
 
     // Enable ADC High-Pass Filter, Mute both channels of DAC

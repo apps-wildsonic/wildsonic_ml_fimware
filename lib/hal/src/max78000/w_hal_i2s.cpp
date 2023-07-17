@@ -486,15 +486,16 @@ wHalErrorCode w_hal_i2s_init()
 
     i2s_instance.justify    = MXC_I2S_LSB_JUSTIFY;
     i2s_instance.wsPolarity = MXC_I2S_POL_NORMAL;
-    // Get only left channel data from on-board microphone.
-    // Right channel samples are zeros
-    i2s_instance.stereoMode = MXC_I2S_MONO_LEFT_CH;
-    i2s_instance.bitOrder   = MXC_I2S_MSB_FIRST;
+    // Get only left and Right channel data from microphone based on
+    // number of channel allocated
+    i2s_instance.stereoMode =
+        (NUM_AUDIO_CHANNELS > 1) ? MXC_I2S_STEREO : MXC_I2S_MONO_LEFT_CH;
+    i2s_instance.bitOrder = MXC_I2S_MSB_FIRST;
 
-    i2s_instance.rawData    = NULL;
-    i2s_instance.txData     = NULL;
-    i2s_instance.rxData     = i2s_rx_buffer;
-    i2s_instance.length     = I2S_RX_BUFFER_SIZE;
+    i2s_instance.rawData  = NULL;
+    i2s_instance.txData   = NULL;
+    i2s_instance.rxData   = i2s_rx_buffer;
+    i2s_instance.length   = I2S_RX_BUFFER_SIZE;
 
     int err;
     if ((err = MXC_I2S_Init(&i2s_instance)) != E_NO_ERROR)
