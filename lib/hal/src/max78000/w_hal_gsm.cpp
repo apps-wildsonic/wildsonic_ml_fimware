@@ -60,13 +60,16 @@ static const int REATTACH_WAIT_TIME_SECONDS       = 3;  // Time to wait
 // PDP context id type
 using pdp_context_id_t                            = uint8_t;
 
-static const pdp_context_id_t INVALID_PDP_CONTEXT_ID = 255; // Invalid PDP
-                                                            // context ID
-static const pdp_context_id_t DEFAULT_PDP_CONTEXT_ID = 1;   // Default PDP
-                                                            // context ID
-
+static const pdp_context_id_t INVALID_PDP_CONTEXT_ID  = 255; // Invalid PDP
+                                                             // context ID
+static const pdp_context_id_t DEFAULT_PDP_CONTEXT_ID  = 1;   // Default PDP
+                                                             // context ID
+static const uint32_t         MAX_PHONE_NUMBER_LENGTH = 16;  // Max phone
+                                                             // number length
 static const uint32_t         MAX_FILENAME_LENGTH =
-    64; // Self-imposed restriction for space saving. Ublox allows 248.
+    64;                                // Self-imposed
+                                       // restriction for
+                                       // space saving. Ublox allows 248.
 static const uint32_t BUFF_SIZE = 256; // Max internal TX and RX buffer size
 static const uint32_t IDENTIFIER_LENGTH      = 30; // max length for all
                                                    // types of identifiers
@@ -637,6 +640,8 @@ struct ublox_info_st
                                                            // include one
                                                            // entry for null
                                                            // char
+    char phone_number[MAX_PHONE_NUMBER_LENGTH + 1];        // buffer to hold
+                                                           // phone number
     operator_mode_t        operator_mode;                  // operator mode
     operator_format_t      operator_format;                // operator format
     gprs_attachment_t      gprs_attachment;    // GPRS attachment state
@@ -850,9 +855,14 @@ send_init_delete_file_command(char *                       p_command_buffer,
                               const ublox_command_info_st *p_info);
 
 static wHalErrorCode
-                     send_data_to_ublox_file(char *                       p_command_buffer,
-                                             uint32_t                     buffer_size,
-                                             const ublox_command_info_st *p_info);
+send_data_to_ublox_file(char *                       p_command_buffer,
+                        uint32_t                     buffer_size,
+                        const ublox_command_info_st *p_info);
+
+static wHalErrorCode
+                     send_phone_number_enquiry_command(char *                       p_command_buffer,
+                                                       uint32_t                     buffer_size,
+                                                       const ublox_command_info_st *p_info);
 
 static wHalErrorCode send_post_command(char *   p_command_buffer,
                                        uint32_t buffer_size,
@@ -1809,6 +1819,20 @@ static const ublox_command_info_st shutdown_sequence[] = {
 };
 
 /**
+ * @brief Sequence for getting phone number from carrier
+ */
+static const ublox_command_info_st get_phone_number_sequence[] = {
+    // Get phone number
+    {"+CUSD",
+     sizeof("+CUSD") - 1,
+     at_command_type_t::SET,
+     {S3_CHARACTER, S4_CHARACTER},
+     "%s",
+     &send_phone_number_enquiry_command,
+     &handle_generic_response},
+};
+
+/**
  * @brief Array of background poll items
  */
 static const background_poll_item_st background_poll_items[] = {
@@ -2505,6 +2529,55 @@ static bool is_new_sms_response(char *   p_response_buffer,
 }
 
 /**
+ * @brief Check if response is +CUSD URC
+ *
+ * @param p_response_buffer the response from the ublox module
+ * @param response_length the length of the response string
+ * @return true if response is +CUSD URC
+ * @return false otherwise
+ */
+static bool is_cusd_urc_response(char *   p_response_buffer,
+                                 uint32_t response_length)
+{
+    const char prefix_pattern[] = "\\+CUSD\\s*:\\s*\\d+,";
+    int        match_length;
+    int        match_index;
+
+    // Check if expected prefix has shown up
+    match_index = re_match(prefix_pattern,
+                           p_response_buffer,
+                           response_length,
+                           &match_length);
+
+    if (match_index != RE_NO_MATCH_INDEX)
+    {
+        // Skip over prefix
+        adjust_string_buffer_position(p_response_buffer,
+                                      response_length,
+                                      match_index + match_length);
+
+        match_index =
+            re_match("\\d+", p_response_buffer, response_length, &match_length);
+
+        if (match_index != RE_NO_MATCH_INDEX)
+        {
+            strncpy(ublox_info.phone_number,
+                    &p_response_buffer[match_index],
+                    match_length);
+        }
+        else
+        {
+            // Set dummy single digit phone number
+            ublox_info.phone_number[0] = '0';
+            ublox_info.phone_number[1] = '\0';
+        }
+        return true;
+    }
+
+    return false;
+}
+
+/**
  * @brief Parse a pdp type from a string buffer
  *
  * @param p_string_buffer string buffer to parse
@@ -2911,6 +2984,7 @@ static bool response_precheck(char *         p_response_buffer,
                 is_network_registration_status_response,
                 is_psd_activation_response,
                 is_new_sms_response,
+                is_cusd_urc_response,
             };
 
             bool expected_urc = false;
@@ -6262,6 +6336,41 @@ static void send_sequence(command_sequence_tracker_st &command_sequence_tracker,
 }
 
 /**
+ * @brief Command to get the phone number based on the carrier
+ *
+ * @param p_command_buffer command write buffer
+ * @param buffer_size size of command buffer in bytes
+ * @param p_info command information to prepare into write buffer
+ * @return wHalErrorCode UART_WRITE_FAILED if failed to write, BUSY if
+ * another write is occurring, UART_WRITE_COMPLETE if write completed,
+ * NO_ERROR otherwise
+ */
+static wHalErrorCode
+send_phone_number_enquiry_command(char *                       p_command_buffer,
+                                  uint32_t                     buffer_size,
+                                  const ublox_command_info_st *p_info)
+{
+    if (init_tracker.operator_type == operator_t::INDIA_AIRTEL)
+    {
+        return send_command(p_command_buffer,
+                            buffer_size,
+                            p_info->p_command,
+                            p_info->command_length,
+                            p_info->type,
+                            p_info->p_set_value,
+                            "1,\"*282#\",15");
+    }
+    else
+    {
+        // No file to delete. Skip sending AT command.
+        ublox_info.phone_number[0] = '0';
+        ublox_info.phone_number[1] = '\0';
+
+        return wHalErrorCode::GSM_SKIP_COMMAND;
+    }
+}
+
+/**
  * @brief Send foreground sequence
  *
  * @param block_for_response If true, block until response is received
@@ -6876,6 +6985,17 @@ wHalErrorCode w_hal_gsm_init()
                                           sizeof(ublox_command_info_st));
 
     w_hal_gsm_send_internal_sequence(true);
+
+    w_hal_gsm_setup_internal_sequence(get_phone_number_sequence,
+                                      sizeof(get_phone_number_sequence) /
+                                          sizeof(ublox_command_info_st));
+
+    w_hal_gsm_send_internal_sequence(true);
+
+    while (ublox_info.phone_number[0] == '\0')
+    {
+        check_for_response(handle_generic_response);
+    }
 
     // Get the latest time as the last step
     w_hal_gsm_setup_internal_sequence(get_time_sequence,
@@ -8036,6 +8156,19 @@ void w_hal_gsm_get_cell_id(const char *&p_cell_id, uint32_t &cell_id_size)
 {
     p_cell_id    = ublox_info.network.cell_id;
     cell_id_size = strlen(ublox_info.network.cell_id) + 1;
+}
+
+/**
+ * @brief To get the phone number from the SIM
+ *
+ * @param p_phone_number[out]: phone number
+ * @param phone_number_size[out]: size of the phone number string
+ */
+void w_hal_gsm_get_phone_number(const char *&p_phone_number,
+                                uint32_t &   phone_number_size)
+{
+    p_phone_number    = ublox_info.phone_number;
+    phone_number_size = strlen(ublox_info.phone_number) + 1;
 }
 
 /**

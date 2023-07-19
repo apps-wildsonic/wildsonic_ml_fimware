@@ -41,6 +41,7 @@ const char *CommTask::SECTION_NAMES[CommTask::NUM_DATA_SECTIONS] = {
     "gsm_pdp_address",
     "gsm_location_area_code",
     "gsm_cell_id",
+    "phone_number",
     "storage_total_bytes_written",
     "storage_total_capacity",
     "battery_voltage",
@@ -300,6 +301,16 @@ void CommTask::initialize(queues_info_t &queues_info)
         &m_section_sizes[static_cast<uint32_t>(data_section_t::GSM_CELL_ID)];
     w_hal_gsm_get_cell_id(*p_section_pointer, *p_size);
     m_section_types[static_cast<uint32_t>(data_section_t::GSM_CELL_ID)] =
+        bson_encode::type_t::STRING;
+
+    // Section for phone number
+    p_section_pointer = reinterpret_cast<const char **>(
+        &m_section_pointers[static_cast<uint32_t>(
+            data_section_t::PHONE_NUMBER)]);
+    p_size =
+        &m_section_sizes[static_cast<uint32_t>(data_section_t::PHONE_NUMBER)];
+    w_hal_gsm_get_phone_number(*p_section_pointer, *p_size);
+    m_section_types[static_cast<uint32_t>(data_section_t::PHONE_NUMBER)] =
         bson_encode::type_t::STRING;
 
     // Section pointer for storage task to get total_bytes_written and

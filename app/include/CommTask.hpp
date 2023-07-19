@@ -56,6 +56,7 @@ class CommTask :
         GSM_PDP_ADDRESS,
         GSM_LOCATION_AREA_CODE,
         GSM_CELL_ID,
+        PHONE_NUMBER,
         STORAGE_TOTAL_BYTES_WRITTEN,
         STORAGE_TOTAL_CAPACITY,
         BATTERY_VOLTAGE,
