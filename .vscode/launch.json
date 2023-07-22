@@ -5,7 +5,7 @@
     "version": "0.2.0",
     "configurations": [
         {
-            "name": "(gdb) Launch",
+            "name": "GDB (SIM)",
             "type": "cppdbg",
             "request": "launch",
             "program": "${workspaceFolder}/build/out/SIM/SIM.out",
@@ -86,7 +86,7 @@
                     "text": "symbol-file ${config:symbol_file}"
                 },
                 {
-                    "text": "directory ${workspaceFolder}"
+                    "text": "directory ${workspaceFolder}/build"
                 },
                 {
                     "text": "target remote localhost:3333"
@@ -164,7 +164,7 @@
                     "text": "symbol-file ${config:symbol_file}"
                 },
                 {
-                    "text": "directory ${workspaceFolder}"
+                    "text": "directory ${workspaceFolder}/build"
                 },
                 {
                     "text": "target remote localhost:3333"
@@ -227,7 +227,7 @@
                     "text": "cd ${workspaceFolder}"
                 },
                 {
-                    "text": "directory ${workspaceFolder}"
+                    "text": "directory ${workspaceFolder}/build"
                 },
                 {
                     "text": "set architecture riscv:rv32",

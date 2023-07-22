@@ -1,14 +1,28 @@
 #ifndef LIB_HAL_W_HAL_OCM_HPP
 #define LIB_HAL_W_HAL_OCM_HPP
 
+#include "device_config.hpp"
+
 #include "w_hal_error_code.hpp"
+
+/**
+ * @brief : Validate the OCM Configuration
+ *
+ * @param device_config device configuration
+ * @param fix : fix the configuration if possible
+ * @return wHalErrorCode : return enum type error code value
+ */
+wHalErrorCode
+w_hal_ocm_validate_config(DeviceConfig::config_page_st &device_config,
+                          bool                          fix);
 
 /**
  * @brief Off-chip memory initialization
  *
+ * @param device_config device configuration
  * @return wHalErrorCode NO_ERROR
  */
-wHalErrorCode w_hal_ocm_init();
+wHalErrorCode w_hal_ocm_init(DeviceConfig::config_page_st &device_config);
 
 /**
  * @brief Get off-chip memory size

@@ -1,32 +1,14 @@
-#if __CORE__ == COMM_CORE
+#if COMM_CORE != INVALID_CORE_NUM
 
 #include "w_hal_gsm.hpp"
-#include "w_hal_error_code.hpp"
-#include "w_hal_gsm_internal.hpp"
-#include "w_hal_rtc.hpp"
-#include "w_hal_system.hpp"
-#include "w_hal_uart.hpp"
+#include "w_hal_error_code.hpp" //Header file to enum of errors
 
-#include "assert.hpp"
 #include "constants.hpp"
 #include "trace.hpp"
 
-#include "re.h"
-
-#include <algorithm>
-#include <stdlib.h>
-#include <string.h>
-#include <time.h>
-
-#define USE_WILDSONIC_BACKEND_SERVER (0)
-
-static const uint32_t INITIAL_BAUD_RATE   = 115200;  // Baud rate to the
-                                                     // ublox module
-static const uint32_t SARA_MAX_BAUD_RATE  = 921600;  // Baud rate to use only
-                                                     // for SARA ublox module
 static const uint32_t BAUD_RATE           = 3000000; // Baud rate to the
                                                      // ublox module
-static const uint32_t BAUD_MARGIN_FACTOR  = 18;      // Factor specifying
+static const uint32_t BAUD_MARGIN_FACTOR  = 9;       // Factor specifying
                                                      // how much margin is
                                                      // needed to keep up
                                                      // with rate of data
@@ -38,10 +20,33 @@ static const uint32_t BAUD_MARGIN_DIVISOR = 5;       // Divisor specifying
                                                      // with rate of data
                                                      // that needs to be
                                                      // transferred.
-static const char     ASCII_MIN           = 1;       // Minimum ASCII
-                                                     // character
-static const char     ASCII_MAX           = 127;     // Maximum ASCII
-                                                     // character
+
+#if __CORE__ == COMM_CORE
+
+#include "w_hal_gsm_internal.hpp"
+#include "w_hal_rtc.hpp"
+#include "w_hal_system.hpp"
+#include "w_hal_uart.hpp"
+
+#include "assert.hpp"
+
+#include "re.h"
+
+#include <algorithm>
+#include <stdlib.h>
+#include <string.h>
+#include <time.h>
+
+#define USE_WILDSONIC_BACKEND_SERVER (0)
+
+static const uint32_t INITIAL_BAUD_RATE  = 115200; // Baud rate to the
+                                                   // ublox module
+static const uint32_t SARA_MAX_BAUD_RATE = 921600; // Baud rate to use only
+                                                   // for SARA ublox module
+static const char     ASCII_MIN          = 1;      // Minimum ASCII
+                                                   // character
+static const char     ASCII_MAX          = 127;    // Maximum ASCII
+                                                   // character
 
 static const int      GSM_COMMAND_TIMEOUT_SECONDS = 120; // Timeout time for
                                                          // GSM commands
@@ -138,24 +143,15 @@ static const char ERROR_RESPONSE_MATCH[] =
 static const char ABORTED_RESPONSE_MATCH[] =
     "[Aa][Bb][Oo][Rr][Tt][Ee][Dd][\r\n]+"; // Expected abort response
 
-const uint32_t MAX_GSM_HANDLES     = 3; // Max number of handles for open
-                                        // http requests
+const uint32_t   MAX_GSM_HANDLES     = 3; // Max number of handles for open
+                                          // http requests
 
-const uint32_t MAX_HANDLE_TRACKERS = MAX_GSM_HANDLES;
-const uint32_t INVALID_HANDLE_TRACKER_INDEX = MAX_HANDLE_TRACKERS;
-
-const uint32_t UDWNFILE_MAX_TRANSFER =
-    std::min(AUDIO_DATA_BYTE_RATE,
-             128ul * 1024); // Either every 1
-                            // second or 128K.
-                            // This allows for
-                            // opportunity to
-                            // do housekeeping
-                            // between transfers
+const uint32_t   MAX_HANDLE_TRACKERS = MAX_GSM_HANDLES;
+const uint32_t   INVALID_HANDLE_TRACKER_INDEX = MAX_HANDLE_TRACKERS;
 
 // Baud rate values to try and see if modem responds. Prioritize
 // the baud rates that this firmware configures first.
-static const int init_bauds_rates_to_try[] = {INITIAL_BAUD_RATE,
+static const int init_bauds_rates_to_try[]    = {INITIAL_BAUD_RATE,
                                               BAUD_RATE,
                                               SARA_MAX_BAUD_RATE,
                                               INITIAL_BAUD_RATE,
@@ -785,6 +781,16 @@ struct background_poll_tracker_st
     uint32_t          index;
     w_hal_rtc_time_st last_time[static_cast<uint8_t>(
         background_poll_item_index_t::NUM_ITEMS)];
+};
+
+/**
+ * @brief Interface related parameters
+ */
+struct interface_params_st
+{
+    uint32_t data_bit_rate;               // Data bit rate
+    uint32_t udwnfile_max_transfer_bytes; // Maximum number of bytes to
+                                          // transfer in one +UDWNFILE command
 };
 
 static wHalErrorCode generic_send_command(char *   p_command_buffer,
@@ -1864,6 +1870,7 @@ static_assert(
         static_cast<uint8_t>(background_poll_item_index_t::NUM_ITEMS),
     "Background poll items array size does not match constant size\n");
 
+static interface_params_st        interface_params;
 static background_poll_tracker_st background_poll_tracker;
 static init_tracker_st            init_tracker;
 static request_tracker_st         request_tracker;
@@ -5728,7 +5735,7 @@ static wHalErrorCode send_uart_baud_setup(char *   p_command_buffer,
     uint32_t baud_rate = is_sara_module() ? SARA_MAX_BAUD_RATE : BAUD_RATE;
 
     // Incoming audio data rate plus margin cannot exceed baud rate
-    SYSTEM_ASSERT_LTEQ((AUDIO_DATA_BIT_RATE * BAUD_MARGIN_FACTOR) /
+    SYSTEM_ASSERT_LTEQ((interface_params.data_bit_rate * BAUD_MARGIN_FACTOR) /
                            BAUD_MARGIN_DIVISOR,
                        baud_rate);
 
@@ -6715,14 +6722,28 @@ static wHalErrorCode w_hal_gsm_wait_for_modem_ready()
 /**
  * @brief Initialize GSM module
  *
+ * @param device_config device configuration
  * @return wHalErrorCode NO_ERROR if successful, error code otherwise
  */
-wHalErrorCode w_hal_gsm_init()
+wHalErrorCode w_hal_gsm_init(DeviceConfig::config_page_st &device_config)
 {
-    static_assert(
-        ((AUDIO_DATA_BIT_RATE * BAUD_MARGIN_FACTOR) / BAUD_MARGIN_DIVISOR) <=
-            BAUD_RATE,
-        "Incoming audio data rate plus margin cannot exceed baud rate");
+    interface_params.data_bit_rate =
+        DeviceConfig::get_data_bit_rate(device_config);
+    const uint32_t audio_data_byte_rate =
+        interface_params.data_bit_rate / CHAR_BIT;
+
+    interface_params.udwnfile_max_transfer_bytes =
+        std::min(audio_data_byte_rate,
+                 128ul * 1024); // Either every 1
+                                // second or 128K.
+                                // This allows for
+                                // opportunity to
+                                // do housekeeping
+                                // between transfers
+
+    SYSTEM_ASSERT_LTEQ((interface_params.data_bit_rate * BAUD_MARGIN_FACTOR) /
+                           BAUD_MARGIN_DIVISOR,
+                       BAUD_RATE);
 
     command_tracker.command_state         = command_state_t::NOT_ACTIVE;
     command_tracker.result_code_format    = at_result_code_format_t::DISABLED;
@@ -7116,7 +7137,8 @@ static void w_hal_gsm_check_file_upload()
                                   p_handle_tracker->uploaded_bytes);
 
         request_tracker.cmd_size =
-            std::min(remaining_bytes_in_file, UDWNFILE_MAX_TRANSFER);
+            std::min(remaining_bytes_in_file,
+                     interface_params.udwnfile_max_transfer_bytes);
         if ((request_tracker.cmd_size == remaining_bytes_in_file) &&
             ((request_tracker.upload_buffer_size -
               request_tracker.upload_buffer_transferred) >=
@@ -8278,3 +8300,123 @@ void w_hal_gsm_teardown()
 }
 
 #endif // __CORE__ == COMM_CORE
+
+/**
+ * @brief Validate GSM configuration
+ *
+ * @param device_config device configuration
+ * @param fix indicates if the configuration should be fixed
+ * @return wHalErrorCode : return enum type error code value
+ */
+wHalErrorCode
+w_hal_gsm_validate_config(DeviceConfig::config_page_st &device_config, bool fix)
+{
+    uint32_t data_bit_rate = DeviceConfig::get_data_bit_rate(device_config);
+
+    uint32_t baud_requirement =
+        (data_bit_rate * BAUD_MARGIN_FACTOR) / BAUD_MARGIN_DIVISOR;
+
+    if (baud_requirement > BAUD_RATE)
+    {
+        if (fix)
+        {
+            do
+            {
+                // First try lowering the sampling width, then the number of
+                // channels, then the sampling rate
+                if (device_config.audio_sampling_width >
+                    BITS_PER_AUDIO_SAMPLE_16)
+                {
+                    LOG_MSG_WITH_ARGS(TraceFile::W_HAL_GSM_CPP,
+                                      "Baud requirement %d at %d "
+                                      "bits per sample is not supported."
+                                      " Lowering to %d bits per sample\n",
+                                      baud_requirement,
+                                      device_config.audio_sampling_width,
+                                      BITS_PER_AUDIO_SAMPLE_16);
+
+                    device_config.audio_sampling_width =
+                        BITS_PER_AUDIO_SAMPLE_16;
+
+                    data_bit_rate =
+                        DeviceConfig::get_data_bit_rate(device_config);
+
+                    baud_requirement = (data_bit_rate * BAUD_MARGIN_FACTOR) /
+                                       BAUD_MARGIN_DIVISOR;
+
+                    if (baud_requirement <= BAUD_RATE)
+                    {
+                        break;
+                    }
+                }
+
+                if (device_config.num_audio_channels > 1)
+                {
+                    LOG_MSG_WITH_ARGS(TraceFile::W_HAL_GSM_CPP,
+                                      "Baud requirement %d at "
+                                      "%d channels is not supported. "
+                                      "Lowering to 1 channel\n",
+                                      baud_requirement,
+                                      device_config.num_audio_channels);
+
+                    device_config.num_audio_channels = 1;
+
+                    data_bit_rate =
+                        DeviceConfig::get_data_bit_rate(device_config);
+
+                    baud_requirement = (data_bit_rate * BAUD_MARGIN_FACTOR) /
+                                       BAUD_MARGIN_DIVISOR;
+
+                    if (baud_requirement <= BAUD_RATE)
+                    {
+                        break;
+                    }
+                }
+
+                if (device_config.sampling_rate > AUDIO_SAMPLE_RATE_16KHz)
+                {
+                    LOG_MSG_WITH_ARGS(TraceFile::W_HAL_GSM_CPP,
+                                      "Baud requirement %d at %d Hz "
+                                      "is not supported. "
+                                      "Lowering to %d Hz\n",
+                                      baud_requirement,
+                                      device_config.sampling_rate,
+                                      AUDIO_SAMPLE_RATE_16KHz);
+
+                    device_config.sampling_rate = AUDIO_SAMPLE_RATE_16KHz;
+
+                    data_bit_rate =
+                        DeviceConfig::get_data_bit_rate(device_config);
+
+                    baud_requirement = (data_bit_rate * BAUD_MARGIN_FACTOR) /
+                                       BAUD_MARGIN_DIVISOR;
+
+                    if (baud_requirement <= BAUD_RATE)
+                    {
+                        break;
+                    }
+                }
+
+                return wHalErrorCode::GSM_INVALID_CONFIG;
+
+            } while (false);
+        }
+        else
+        {
+            LOG_MSG_WITH_ARGS(TraceFile::W_HAL_GSM_CPP,
+                              "Baud requirement %d at "
+                              "%d bits per sample, %d "
+                              "channels, and %d Hz is not supported.\n",
+                              baud_requirement,
+                              device_config.audio_sampling_width,
+                              device_config.num_audio_channels,
+                              device_config.sampling_rate);
+
+            return wHalErrorCode::GSM_INVALID_CONFIG;
+        }
+    }
+
+    return wHalErrorCode::NO_ERROR;
+}
+
+#endif // COMM_CORE != INVALID_CORE_NUM

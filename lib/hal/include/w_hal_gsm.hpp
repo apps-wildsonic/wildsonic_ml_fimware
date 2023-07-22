@@ -1,6 +1,8 @@
 #ifndef LIB_HAL_W_HAL_GSM_HPP
 #define LIB_HAL_W_HAL_GSM_HPP
 
+#include "device_config.hpp"
+
 #include "w_hal_error_code.hpp"
 #include <time.h>
 
@@ -9,25 +11,37 @@ const wGsmTransferHandle INVALID_GSM_HANDLE      = 0; // Invalid GSM handle
 const int                INVALID_GSM_UPLOAD_SIZE = -1;
 
 /**
+ * @brief Validate GSM configuration
+ *
+ * @param device_config device configuration
+ * @param fix indicates if the configuration should be fixed
+ * @return wHalErrorCode : return enum type error code value
+ */
+wHalErrorCode
+w_hal_gsm_validate_config(DeviceConfig::config_page_st &device_config,
+                          bool                          fix);
+
+/**
  * @brief Initialize GSM module
  *
+ * @param device_config device configuration
  * @return wHalErrorCode NO_ERROR if successful, error code otherwise
  */
-wHalErrorCode            w_hal_gsm_init();
+wHalErrorCode w_hal_gsm_init(DeviceConfig::config_page_st &device_config);
 
 /**
  * @brief Get time value that was read during initialization
  *
  * @return time_t the time value in GMT
  */
-time_t                   w_hal_gsm_get_init_time();
+time_t        w_hal_gsm_get_init_time();
 
 /**
  * @brief Check if there are any available file handles
  *
  * @return uint32_t number of available file handles
  */
-uint32_t                 w_hal_gsm_get_available_post_requests();
+uint32_t      w_hal_gsm_get_available_post_requests();
 
 /**
  * @brief Check if a post request can be opened
@@ -35,7 +49,7 @@ uint32_t                 w_hal_gsm_get_available_post_requests();
  * @return wHalErrorCode GSM_TRANSFER_NO_HANDLE_AVAILABLE if no handle,
  * NO_ERROR otherwise
  */
-wHalErrorCode            w_hal_gsm_check_can_open_post_request();
+wHalErrorCode w_hal_gsm_check_can_open_post_request();
 
 /**
  * @brief Open a post request to be performed

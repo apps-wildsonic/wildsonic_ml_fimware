@@ -2,6 +2,7 @@
 
 #include "AudioTask.hpp"
 #include "assert.hpp"
+#include "device_config.hpp"
 #include "shared.hpp"
 #include "trace.hpp"
 
@@ -83,6 +84,51 @@ void AudioTask::initialize(queues_info_t &queues_info)
     {
         m_comm_hp_request_pool.push(id);
     }
+
+    m_sample_rate = DeviceConfig::p_page->sampling_rate;
+    switch (DeviceConfig::p_page->audio_sampling_width)
+    {
+        case BITS_PER_AUDIO_SAMPLE_8:
+        {
+            m_samples_per_buffer = BUFFER_SIZE;
+            break;
+        }
+        case BITS_PER_AUDIO_SAMPLE_16:
+        {
+            m_samples_per_buffer = BUFFER_SIZE / 2;
+            break;
+        }
+        case BITS_PER_AUDIO_SAMPLE_24:
+        {
+            m_samples_per_buffer = BUFFER_SIZE / 3;
+            break;
+        }
+        case BITS_PER_AUDIO_SAMPLE_32:
+        {
+            m_samples_per_buffer = BUFFER_SIZE / 4;
+            break;
+        }
+        default:
+        {
+            SYSTEM_ASSERT_TRUE(false);
+            break;
+        }
+    }
+
+    const uint32_t milliseconds =
+        1000 * BUFFER_SIZE /
+        (m_sample_rate * DeviceConfig::p_page->num_audio_channels *
+         DeviceConfig::p_page->audio_sampling_width / CHAR_BIT);
+    m_buffer_time_delta.seconds      = milliseconds / 1000;
+    m_buffer_time_delta.milliseconds = milliseconds % 1000;
+
+    // Max comm requests to make that are related to each other.
+    // Equal to Recording Length * Sample Rate * Sample Size / BUFFER_SIZE.
+    uint32_t total_wav_file_sample_data_size =
+        DeviceConfig::get_wav_file_sample_data_size();
+    m_max_connected_comm_requests =
+        total_wav_file_sample_data_size / BUFFER_SIZE +
+        ((total_wav_file_sample_data_size % BUFFER_SIZE) != 0);
 
     m_audio_process_state = audio_process_state_t::FIRST;
     m_fill_start_time.clear();
@@ -167,7 +213,7 @@ bool AudioTask::handle_detect_response()
             case MsgStatus::DETECT_SOUND_EVENT_DETECTED:
             {
                 SYSTEM_ASSERT_EQUAL(m_num_buffers_to_send, 0);
-                m_num_buffers_to_send = MAX_CONNECTED_COMM_REQUESTS;
+                m_num_buffers_to_send = m_max_connected_comm_requests;
 
                 // Detect done pointer may go past ocm write
                 // response pointer for a short time, but ocm
@@ -186,12 +232,11 @@ bool AudioTask::handle_detect_response()
                     m_ocm_store_pointer,
                     m_ocm_detect_transfer_response_pointer);
 
-                m_store_sample_counter +=
-                    diff * (BUFFER_SIZE / BYTES_PER_AUDIO_SAMPLE);
-                while (m_store_sample_counter >= AUDIO_SAMPLE_RATE)
+                m_store_sample_counter += diff * m_samples_per_buffer;
+                while (m_store_sample_counter >= m_sample_rate)
                 {
                     m_store_time.time_seconds++;
-                    m_store_sample_counter -= AUDIO_SAMPLE_RATE;
+                    m_store_sample_counter -= m_sample_rate;
                 }
 
                 // Detect done pointer may go past ocm write
@@ -652,14 +697,20 @@ bool AudioTask::process_store_buffers()
         --m_num_buffers_to_send;
 
         w_hal_rtc_time_st time = m_store_time;
-        m_store_sample_counter += BUFFER_SIZE / BYTES_PER_AUDIO_SAMPLE;
-        const uint32_t half_second_samples = AUDIO_SAMPLE_RATE / 2;
+        m_store_sample_counter += m_samples_per_buffer;
+
+        const uint32_t half_second_samples = m_sample_rate / 2;
+        const uint32_t coarse_time_seconds = 4;
+
+        // The purpose of this is to speed up the time update
+        const uint32_t coarse_time_samples =
+            m_sample_rate * coarse_time_seconds;
+
         if (m_store_sample_counter >= half_second_samples)
         {
             // Update time coarsely
-            // The purpose of this is to speed up the time update
-            const uint32_t coarse_time_samples = AUDIO_SAMPLE_RATE * 4;
-            const w_hal_rtc_time_delta_st coarse_time_delta(4, 0);
+            const w_hal_rtc_time_delta_st coarse_time_delta(coarse_time_seconds,
+                                                            0);
             while (m_store_sample_counter >= coarse_time_samples)
             {
                 m_store_time += coarse_time_delta;
@@ -768,12 +819,7 @@ bool AudioTask::process_audio_samples()
             {
                 // Otherwise, increment the time by the number of samples
                 // in the last buffer.
-                const uint32_t milliseconds =
-                    1000 * BUFFER_SIZE / AUDIO_DATA_BYTE_RATE;
-                const w_hal_rtc_time_delta_st buffer_time_delta(
-                    milliseconds / 1000,
-                    milliseconds % 1000);
-                m_fill_start_time += buffer_time_delta;
+                m_fill_start_time += m_buffer_time_delta;
             }
         }
         // FALL-THROUGH

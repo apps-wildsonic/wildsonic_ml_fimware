@@ -64,11 +64,13 @@ void               w_hal_ocm_init_dummy_cycles(uint8_t  spi_channel,
                                                uint32_t cycles);
 
 /**
- * @brief Off-chip memory initialization
+ * @brief Off-chip memory peripheral initialization
+ *
+ * @param data_bit_rate requested data rate in bits per second
  *
  * @return wHalErrorCode NO_ERROR
  */
-wHalErrorCode      w_hal_ocm_init_peripheral();
+wHalErrorCode      w_hal_ocm_init_peripheral(uint32_t data_bit_rate);
 
 /**
  * @brief Wait for outstanding spi write to complete and clear completion

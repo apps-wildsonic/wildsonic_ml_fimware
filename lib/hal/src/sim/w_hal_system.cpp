@@ -7,10 +7,12 @@
  * @brief
  * General system-wide initialization
  *
+ * @param device_config device configuration
  * @param p_time time variable to update
  * @return wHalErrorCode error code if failure, NO_ERROR if successful
  */
-wHalErrorCode w_hal_system_init(w_hal_rtc_time_st *p_time)
+wHalErrorCode w_hal_system_init(DeviceConfig::config_page_st &device_config,
+                                w_hal_rtc_time_st *           p_time)
 {
     return w_hal_rtc_init(p_time);
 }

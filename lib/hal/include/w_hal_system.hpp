@@ -1,22 +1,26 @@
 #ifndef LIB_HAL_INCLUDE_W_HAL_SYSTEM_HPP
 #define LIB_HAL_INCLUDE_W_HAL_SYSTEM_HPP
 
-#include "w_hal_error_code.hpp"
+#include "device_config.hpp"
 
+#include "w_hal_error_code.hpp"
 #include "w_hal_rtc.hpp"
 
 #define SHARED        __attribute__((section(".mailbox")))
 #define SHARED_BUFFER __attribute__((section(".shared")))
 #define TRACE_SHARED  __attribute__((section(".trace_shared")))
+#define DEVICE_CFG    __attribute__((section(".device_cfg")))
 
 /**
  * @brief
  * General system-wide initialization
  *
+ * @param device_config device configuration
  * @param p_time time variable to update
  * @return wHalErrorCode error code if failure, NO_ERROR if successful
  */
-wHalErrorCode w_hal_system_init(w_hal_rtc_time_st *p_time);
+wHalErrorCode w_hal_system_init(DeviceConfig::config_page_st &device_config,
+                                w_hal_rtc_time_st *           p_time);
 
 /**
  * @brief

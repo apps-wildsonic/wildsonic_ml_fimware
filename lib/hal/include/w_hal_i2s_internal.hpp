@@ -8,21 +8,47 @@
 constexpr uint32_t CODEC_MCLOCK = 12288000;
 
 /**
+ * @brief Correct cutoff frequency to be within the range of sampling rate
+ *
+ * @param device_config device configuration
+ * @param fix : fix the configuration if possible
+ * @return wHalErrorCode : return enum type error code value
+ */
+wHalErrorCode      w_hal_i2s_validate_cutoff_frequencies(
+         DeviceConfig::config_page_st &device_config,
+         bool                          fix);
+
+/**
+ * @brief : Validate the I2S Configuration
+ *
+ * @param device_config device configuration
+ * @param fix : fix the configuration if possible
+ * @return wHalErrorCode : return enum type error code value
+ */
+wHalErrorCode w_hal_i2s_peripheral_validate_config(
+    DeviceConfig::config_page_st &device_config,
+    bool                          fix);
+
+/**
  * @brief Initialization sequence for I2S Peripheral
+ *
+ * @param device_config [in]: device configuration
  *
  * @return wHalErrorCode error code
  */
-wHalErrorCode      w_hal_i2s_init_peripheral();
+wHalErrorCode
+     w_hal_i2s_init_peripheral(DeviceConfig::config_page_st &device_config);
 
 /**
  * @brief Get I2S Control Bit lengths
  *
- * @param sample_length bits per sample over interface. Not to be confused with
- * what software shifts down
- * @param bits_per_ws number of cycles per channel when ws/lrclk toggles
+ * @param sample_length [out]: bits per sample over interface. Not to be
+ * confused with what software shifts down
+ * @param bits_per_ws [out]: number of cycles per channel when ws/lrclk
+ * toggles
  */
-void               w_hal_i2s_get_channel_lengths(uint32_t &sample_length,
-                                                 uint32_t &bits_per_ws);
+void w_hal_i2s_get_channel_lengths(uint32_t &sample_length,
+                                   uint32_t &bits_per_ws);
 
 /**
  * @brief Check whether SCLK and LRCLK is coming from peripheral
@@ -30,13 +56,13 @@ void               w_hal_i2s_get_channel_lengths(uint32_t &sample_length,
  * @return true if SCLK and LRCLK is from peripheral
  * @return false if SCLK and LRCLK is from controller
  */
-bool               w_hal_i2s_is_sck_from_peripheral();
+bool w_hal_i2s_is_sck_from_peripheral();
 
 /**
  * @brief Teardown sequence for I2S Peripheral
  *
  * @return wHalErrorCode error code
  */
-wHalErrorCode      w_hal_i2s_teardown_peripheral();
+wHalErrorCode w_hal_i2s_teardown_peripheral();
 
 #endif // LIB_HAL_INCLUDE_W_HAL_I2S_INTERNAL_HPP

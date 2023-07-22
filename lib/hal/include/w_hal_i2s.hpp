@@ -1,14 +1,29 @@
 #ifndef LIB_HAL_INCLUDE_W_HAL_I2S_HPP
 #define LIB_HAL_INCLUDE_W_HAL_I2S_HPP
 
+#include "device_config.hpp"
+
 #include "w_hal_error_code.hpp"
 #include <stdint.h>
 
 /**
+ * @brief : Validate the I2S Configuration
+ *
+ * @param device_config device configuration
+ * @param fix : fix the configuration if possible
+ * @return wHalErrorCode : return enum type error code value
+ */
+wHalErrorCode
+w_hal_i2s_validate_config(DeviceConfig::config_page_st &device_config,
+                          bool                          fix);
+
+/**
  * @brief : This function initialises the I2S of the MCU
  *
+ * @param device_config device configuration
+ * @return wHalErrorCode : return enum type error code value
  */
-wHalErrorCode w_hal_i2s_init();
+wHalErrorCode w_hal_i2s_init(DeviceConfig::config_page_st &device_config);
 
 /**
  * @brief Check if sample drops are happening or are about to happen

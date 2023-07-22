@@ -12,10 +12,25 @@ struct i2s_buffer_state_st
 static i2s_buffer_state_st i2s_buffer_state;
 
 /**
+ * @brief : Validate the I2S Configuration
+ *
+ * @param device_config device configuration
+ * @param fix : fix the configuration if possible
+ * @return wHalErrorCode : return enum type error code value
+ */
+wHalErrorCode
+w_hal_i2s_validate_config(DeviceConfig::config_page_st &device_config, bool fix)
+{
+    return wHalErrorCode::NO_ERROR;
+}
+
+/**
  * @brief : This function initialises the I2S of the MCU
  *
+ * @param device_config device configuration
+ * @return wHalErrorCode : return enum type error code value
  */
-wHalErrorCode              w_hal_i2s_init()
+wHalErrorCode w_hal_i2s_init(DeviceConfig::config_page_st &device_config)
 {
     // TODO: Replace with real SIM implementation
 

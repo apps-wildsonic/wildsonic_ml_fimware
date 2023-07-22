@@ -1,18 +1,25 @@
 #include "console.hpp"
-
 #include "constants.hpp"
+#include "device_config.hpp"
+
+#if AUDIO_CORE != INVALID_CORE_NUM
+#include "w_hal_i2s.hpp"
+#endif
 #include "w_hal_rtc.hpp"
+#if STORAGE_CORE != INVALID_CORE_NUM
+#include "w_hal_sd_card.hpp"
+#endif
 #include "w_hal_uart.hpp"
 
+#include <algorithm>
 #include <ctype.h>
 #include <stdio.h>
+#include <stdlib.h>
 #include <string.h>
-
-void                  display_console_help();
 
 static const uint32_t MAX_UART_CMD_LEN = 20;
 
-typedef enum
+enum class console_config_cmd_t : uint32_t
 {
     HELP,    // Help function to understand console configuration
     SAMF,    // Sampling frequency
@@ -20,17 +27,24 @@ typedef enum
     TIME,    // System Time
     DATE,    // System Date
     BTPS,    // Bits per second
+    NUMCH,   // Number of channels
     NUM_CMDS // Number of Commands
-} console_config_cmd_t;
+};
 
-console_config_cmd_t console_cmd_lookup_func(char cmd[]);
+console_config_cmd_t console_cmd_lookup_func(char cmd[], uint32_t &arg_offset);
 
 /**
  *  Console commands lookup / translation table
  *
  */
 const char *         console_cmd_lookup_table[] =
-    {"HELP", "SAMF", "RECT", "TIME", "DATE", "BTPS"};
+    {"HELP", "SAMF", "RECT", "TIME", "DATE", "BTPS", "NUMCH"};
+
+// Ensure the length of the string table matches the enum
+static_assert((sizeof(console_cmd_lookup_table) /
+               sizeof(console_cmd_lookup_table[0])) ==
+                  static_cast<int>(console_config_cmd_t::NUM_CMDS),
+              "console_cmd_lookup_table size mismatch");
 
 /**
  * @brief Func to handle incoming character
@@ -51,23 +65,45 @@ static char          uart_console_cmd[MAX_UART_CMD_LEN] = "";
  */
 static uint16_t      uart_char_cnt                      = 0;
 
-console_config_cmd_t val                                = HELP;
-
 /**
  * @brief Func to lookup command table
  *
  * @param cmd buffer containing characters from terminal
+ * @param arg_offset is the offset to the arguments in the command
+ *
  * @return console_config_cmd_t command ID
  */
-console_config_cmd_t console_cmd_lookup_func(char cmd[])
+console_config_cmd_t console_cmd_lookup_func(char cmd[], uint32_t &arg_offset)
 {
-    for (int cmd_id = 0; cmd_id != NUM_CMDS; cmd_id++)
+    size_t lenstr = strlen(cmd);
+
+    for (int cmd_id = 0;
+         cmd_id < static_cast<int>(console_config_cmd_t::NUM_CMDS);
+         cmd_id++)
     {
-        if (strcmp(cmd, console_cmd_lookup_table[cmd_id]) == 0)
+        size_t lenpre             = strlen(console_cmd_lookup_table[cmd_id]);
+        // Check if the lookup table entry is a substring of the command
+        // and the next character is a space or the end of the string
+        bool   equal_length       = (lenstr == lenpre);
+        bool   next_char_is_space = ((lenstr > lenpre) && (cmd[lenpre] == ' '));
+
+        if ((equal_length || next_char_is_space) &&
+            (memcmp(console_cmd_lookup_table[cmd_id], cmd, lenpre) == 0))
+        {
+            if (next_char_is_space)
+            {
+                arg_offset = lenpre + 1;
+            }
+            else
+            {
+                arg_offset = lenpre;
+            }
+
             return static_cast<console_config_cmd_t>(cmd_id);
+        }
     }
     printf("\n Unknown or BAD command : %s", uart_console_cmd);
-    return HELP;
+    return console_config_cmd_t::HELP;
 }
 
 /**
@@ -94,16 +130,166 @@ static void reset_console_cmd()
  * @brief HELP command console display
  *
  */
-void display_console_help()
+static void display_console_help()
 {
     printf("\n List of commands \t \n");
-    for (int cmd_id = 0; cmd_id != NUM_CMDS; cmd_id++)
+    for (int cmd_id = 0;
+         cmd_id < static_cast<int>(console_config_cmd_t::NUM_CMDS);
+         cmd_id++)
     {
         // Print the list of commands available, TBD: print the command usage
         printf(" %s \n", console_cmd_lookup_table[cmd_id]);
     }
     printf("\n");
 }
+
+#if AUDIO_CORE != INVALID_CORE_NUM
+/**
+ * @brief Sampling frequency console command
+ *
+ * @param p_args arguments to the command
+ * @param args_length number of characters in the arguments
+ */
+static void set_sampling_frequency(const char *p_args, const size_t args_length)
+{
+    uint32_t sr = static_cast<uint32_t>(atoi(p_args));
+
+    if (sr != 0)
+    {
+        uint32_t old_value = DeviceConfig::p_page->sampling_rate;
+        DeviceConfig::p_page->sampling_rate = sr;
+
+        if (!DeviceConfig::hal_validate(true))
+        {
+            printf("\nInvalid sampling frequency %d Hz\n", sr);
+            sr                                  = 0;
+            DeviceConfig::p_page->sampling_rate = old_value;
+        }
+        else
+        {
+            DeviceConfig::write_config_page_to_flash();
+        }
+    }
+
+    printf("\nSampling frequency is set to %d Hz\n",
+           DeviceConfig::p_page->sampling_rate);
+
+    if (sr != 0)
+    {
+        printf("\nReboot to apply changes\n");
+    }
+}
+
+/**
+ * @brief Sample width console command
+ *
+ * @param p_args arguments to the command
+ * @param args_length number of characters in the arguments
+ */
+static void set_sample_width(const char *p_args, const size_t args_length)
+{
+    uint32_t sw = static_cast<uint32_t>(atoi(p_args));
+
+    if (sw != 0)
+    {
+        uint32_t old_value = DeviceConfig::p_page->audio_sampling_width;
+        DeviceConfig::p_page->audio_sampling_width = sw;
+
+        if (!DeviceConfig::hal_validate(true))
+        {
+            printf("\nInvalid sample width %d bits\n", sw);
+            sw                                         = 0;
+            DeviceConfig::p_page->audio_sampling_width = old_value;
+        }
+        else
+        {
+            DeviceConfig::write_config_page_to_flash();
+        }
+    }
+
+    printf("\nSample width is set to %d bits\n",
+           DeviceConfig::p_page->audio_sampling_width);
+
+    if (sw != 0)
+    {
+        printf("\nReboot to apply changes\n");
+    }
+}
+
+/**
+ * @brief Number of audio channels console command
+ *
+ * @param p_args arguments to the command
+ * @param args_length number of characters in the arguments
+ */
+static void set_num_audio_channels(const char *p_args, const size_t args_length)
+{
+    uint32_t num_channels = static_cast<uint32_t>(atoi(p_args));
+
+    if (num_channels != 0)
+    {
+        uint32_t old_value = DeviceConfig::p_page->num_audio_channels;
+        DeviceConfig::p_page->num_audio_channels = num_channels;
+
+        if (!DeviceConfig::hal_validate(true))
+        {
+            printf("\nInvalid number of channels %d\n", num_channels);
+            num_channels                             = 0;
+            DeviceConfig::p_page->num_audio_channels = old_value;
+        }
+        else
+        {
+            DeviceConfig::write_config_page_to_flash();
+        }
+    }
+
+    printf("\nNumber of channels set to %d\n",
+           DeviceConfig::p_page->num_audio_channels);
+
+    if (num_channels != 0)
+    {
+        printf("\nReboot to apply changes\n");
+    }
+}
+#endif // AUDIO_CORE != INVALID_CORE_NUM
+
+#if STORAGE_CORE != INVALID_CORE_NUM
+/**
+ * @brief Recording time length console command
+ *
+ * @param p_args arguments to the command
+ * @param args_length number of characters in the arguments
+ */
+static void set_recording_length(const char *p_args, const size_t args_length)
+{
+    uint32_t recording_length = static_cast<uint32_t>(atoi(p_args));
+
+    if (recording_length != 0)
+    {
+        uint32_t old_value = DeviceConfig::p_page->recording_length;
+        DeviceConfig::p_page->recording_length = recording_length;
+
+        if (!DeviceConfig::hal_validate(true))
+        {
+            printf("\nInvalid recording length %d seconds\n", recording_length);
+            recording_length                       = 0;
+            DeviceConfig::p_page->recording_length = old_value;
+        }
+        else
+        {
+            DeviceConfig::write_config_page_to_flash();
+        }
+    }
+
+    printf("\nRecording time per file is %d seconds\n",
+           DeviceConfig::p_page->recording_length);
+
+    if (recording_length != 0)
+    {
+        printf("\nReboot to apply changes\n");
+    }
+}
+#endif // STORAGE_CORE != INVALID_CORE_NUM
 
 /**
  * @brief Routine to handle the character returned from the console, form a
@@ -130,35 +316,50 @@ static void new_character_handler(char c)
         reset_console_cmd();
         printf(">"); // Move to new line
     }
-    // Process command once character limit is reached or return character is
-    // entered
+    // Process command once character limit is reached or return character
+    // is entered
     else if ((c == '\r') || (uart_char_cnt == MAX_UART_CMD_LEN - 1))
     {
         printf("\n");
         uart_console_cmd[uart_char_cnt] = '\0';
-        val = console_cmd_lookup_func(uart_console_cmd);
+        uint32_t             arg_offset = 0;
+        console_config_cmd_t val =
+            console_cmd_lookup_func(uart_console_cmd, arg_offset);
+
+        const char * p_args      = &uart_console_cmd[arg_offset];
+        const size_t args_length = uart_char_cnt - arg_offset;
 
         switch (val)
         {
             // HELP command displays all the commands and arguments
-            case HELP:
+            case console_config_cmd_t::HELP:
                 display_console_help();
                 break;
 
+#if AUDIO_CORE != INVALID_CORE_NUM
             // Command to Read recording sampling frequency
-            case SAMF:
-                printf("\n Sampling frequency is at %d Hz\n",
-                       AUDIO_SAMPLE_RATE);
+            case console_config_cmd_t::SAMF:
+                set_sampling_frequency(p_args, args_length);
                 break;
 
-            // Command to Read recording time length
-            case RECT:
-                printf("\n Recording time per file is %d seconds\n",
-                       SECONDS_PER_AUDIO_FILE);
+            case console_config_cmd_t::BTPS:
+                set_sample_width(p_args, args_length);
                 break;
+
+            case console_config_cmd_t::NUMCH:
+                set_num_audio_channels(p_args, args_length);
+                break;
+#endif
+
+#if STORAGE_CORE != INVALID_CORE_NUM
+            // Command to Read recording time length
+            case console_config_cmd_t::RECT:
+                set_recording_length(p_args, args_length);
+                break;
+#endif
 
             // Command to read system time
-            case TIME:
+            case console_config_cmd_t::TIME:
             {
                 tm     tm_struct;
                 time_t current_time = w_hal_rtc_get_time();
@@ -167,11 +368,10 @@ static void new_character_handler(char c)
                        tm_struct.tm_hour,
                        tm_struct.tm_min,
                        tm_struct.tm_sec);
-
                 break;
             }
             // Command to read system date
-            case DATE:
+            case console_config_cmd_t::DATE:
             {
                 tm     tm_struct;
                 time_t current_time = w_hal_rtc_get_time();
@@ -184,10 +384,6 @@ static void new_character_handler(char c)
 
                 break;
             }
-            case BTPS:
-                printf("\n Audio is recording at %d bits per sample\n",
-                       BITS_PER_AUDIO_SAMPLE);
-                break;
 
             // Unknown command sequence
             default:

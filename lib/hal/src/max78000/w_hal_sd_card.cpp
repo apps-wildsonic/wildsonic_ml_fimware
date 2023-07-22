@@ -1,14 +1,21 @@
-#if __CORE__ == STORAGE_CORE
+#if STORAGE_CORE != INVALID_CORE_NUM
 
 #include "w_hal_sd_card.hpp"
 #include "w_hal_error_code.hpp" //Header file to enum of errors
+
+#include "device_config.hpp"
+#include "trace.hpp"
+
+#if __CORE__ == STORAGE_CORE
+
 #include "w_hal_spi_shared.hpp"
 
 #include "assert.hpp"
-#include "trace.hpp"
+
+#include "ff.h" //Header file for file handling
 
 #include "board.h"
-#include "ff.h" //Header file for file handling
+#include "diskio.h"
 #include "gpio.h"
 #include "mxc_delay.h"  //Header file for MAX78000 delay
 #include "mxc_device.h" //Header file for MAX78000 device
@@ -58,12 +65,14 @@ static BYTE           work[4096];
 static file_t         file_instance[NUMBER_OF_FILES]; // Variable to store the
                                                       // file pointer
 
+static DeviceConfig::config_page_st *p_device_config;
+
 /**
  * @brief : Unmount the SD card
  *
  * @return wHalErrorCode : return enum type error code value
  */
-static wHalErrorCode  w_hal_sd_card_unmount()
+static wHalErrorCode                 w_hal_sd_card_unmount()
 {
     FRESULT err;
 
@@ -83,16 +92,26 @@ static wHalErrorCode  w_hal_sd_card_unmount()
 /**
  * @brief : Initialises the SD card, Mounts the SD card and formats if
  * filesystem doesn't match
+ *
+ * @param device_config device configuration
  * @return wHalErrorCode : return enum type error code value
  */
-wHalErrorCode w_hal_sd_card_init()
+wHalErrorCode w_hal_sd_card_init(DeviceConfig::config_page_st &device_config)
 {
+    p_device_config = &device_config;
+
     FRESULT err;
     FATFS * file_system; // FFat Filesystem Object
     // Create file system object
     file_system = &file_system_object;
 
     SD_Power(0);
+
+    // Scale SPI frequency based off data rate. Always provide at least 2x the
+    // data rate.
+    const uint32_t data_bit_rate =
+        DeviceConfig::get_data_bit_rate(device_config);
+    disk_set_min_spi_frequency(data_bit_rate * 2);
 
     // If mounting failed mount to default or unmount
     if ((err = f_mount(file_system, "", 1)) != FR_OK)
@@ -849,7 +868,7 @@ wHalErrorCode w_hal_sd_card_format()
         else
         {
             // Mount the SD card
-            w_hal_sd_card_init();
+            w_hal_sd_card_init(*p_device_config);
 
             // Set the label for the SD card
             f_setlabel("WILDSONIC");
@@ -1095,3 +1114,38 @@ w_hal_sd_card_last_folder_file(char *                p_found_name,
 }
 
 #endif // __CORE__ == STORAGE_CORE
+
+/**
+ * @brief Validate sd card configuration
+ *
+ * @param device_config device configuration
+ * @param fix : fix the configuration if possible
+ * @return wHalErrorCode : return enum type error code value
+ */
+wHalErrorCode
+w_hal_sd_card_validate_config(DeviceConfig::config_page_st &device_config,
+                              bool                          fix)
+{
+    // Make sure file size does not exceed 4GB.
+    uint64_t file_size = DeviceConfig::get_file_size();
+
+    if (file_size > 0xFFFFFFFFULL)
+    {
+        if (fix)
+        {
+            // Set the number of seconds per file to default.
+            device_config.recording_length = DEFAULT_SECONDS_PER_AUDIO_FILE;
+        }
+        else
+        {
+            LOG_MSG(TraceFile::W_HAL_SD_CARD_CPP,
+                    "File size exceeds 4GB limit.\n");
+
+            return wHalErrorCode::SD_CARD_FILE_SIZE_EXCEEDS_4GB;
+        }
+    }
+
+    return wHalErrorCode::NO_ERROR;
+}
+
+#endif // STORAGE_CORE != INVALID_CORE_NUM

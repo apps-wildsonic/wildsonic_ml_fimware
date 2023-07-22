@@ -1,10 +1,14 @@
-#if __CORE__ == STORAGE_CORE
+#if STORAGE_CORE != INVALID_CORE_NUM
 
 #include "w_hal_sd_card.hpp"
-#include "w_hal_error_code.hpp"
+#include "w_hal_error_code.hpp" //Header file to enum of errors
+
+#include "device_config.hpp"
+#include "trace.hpp"
+
+#if __CORE__ == STORAGE_CORE
 
 #include "constants.hpp"
-#include "trace.hpp"
 
 #include "SdFs.h" //SD card library
 
@@ -81,9 +85,11 @@ static wHalErrorCode  w_hal_sd_card_unmount()
 /**
  * @brief : Initialises the SD card, Mounts the SD card and formats if
  * filesystem doesn't match
+ *
+ * @param device_config device configuration
  * @return wHalErrorCode : return enum type error code value
  */
-wHalErrorCode w_hal_sd_card_init()
+wHalErrorCode w_hal_sd_card_init(DeviceConfig::config_page_st &device_config)
 {
     wHalErrorCode error_code; // Variable to store the
                               // w_hal_error_code enum type
@@ -770,3 +776,20 @@ w_hal_sd_card_last_folder_file(char *                p_found_name,
 }
 
 #endif // __CORE__ == STORAGE_CORE
+
+/**
+ * @brief Validate sd card configuration
+ *
+ * @param device_config device configuration
+ * @param fix : fix the configuration if possible
+ * @return wHalErrorCode : return enum type error code value
+ */
+wHalErrorCode
+w_hal_sd_card_validate_config(DeviceConfig::config_page_st &device_config,
+                              bool                          fix)
+{
+    // TODO: Implement and check
+    return wHalErrorCode::NO_ERROR;
+}
+
+#endif // STORAGE_CORE != INVALID_CORE_NUM

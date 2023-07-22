@@ -247,11 +247,12 @@ static wHalErrorCode w_hal_i2s_set_PLLs()
 }
 
 /**
- * @brief : This function initialises the I2S of the MCU and associated
- * parameters
+ * @brief : This function initialises the I2S of the MCU
  *
+ * @param device_config device configuration
+ * @return wHalErrorCode : return enum type error code value
  */
-wHalErrorCode w_hal_i2s_init()
+wHalErrorCode w_hal_i2s_init(DeviceConfig::config_page_st &device_config)
 {
 
     i2s_buffer_state.p_buffer = nullptr;

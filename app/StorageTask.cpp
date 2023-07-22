@@ -4,6 +4,7 @@
 #include "WAVFile.hpp"
 #include "assert.hpp"
 #include "constants.hpp"
+#include "device_config.hpp"
 #include "shared.hpp"
 #include "trace.hpp"
 
@@ -603,7 +604,7 @@ void StorageTask::setup_current_time()
         // Otherwise, time should be for the next file
         if (error_code != wHalErrorCode::SD_CARD_FOLDER_EMPTY)
         {
-            m_current_time.time_seconds += SECONDS_PER_AUDIO_FILE;
+            m_current_time.time_seconds += m_recording_length;
         }
     }
 
@@ -635,7 +636,15 @@ void StorageTask::initialize(queues_info_t &queues_info)
 {
     Task::initialize();
 
-    m_file_tracker.file_handle                        = nullptr;
+    const uint32_t wav_file_data_size =
+        DeviceConfig::get_wav_file_sample_data_size();
+
+    m_recording_length         = DeviceConfig::p_page->recording_length;
+
+    // WAV file size in bytes to be written
+    m_total_wav_file_size      = sizeof(wav_header_t) + wav_file_data_size;
+
+    m_file_tracker.file_handle = nullptr;
     m_file_tracker.bytes_written_in_write_chunk       = 0;
     m_file_tracker.bytes_written_in_file              = 0;
 
@@ -657,11 +666,11 @@ void StorageTask::initialize(queues_info_t &queues_info)
     m_p_storage_response_queue = &queues_info.storage_response_queue;
 
     wav_file_init_header(m_wav_header,
-                         NUM_AUDIO_CHANNELS,
-                         AUDIO_SAMPLE_RATE,
-                         BITS_PER_AUDIO_SAMPLE);
+                         DeviceConfig::p_page->num_audio_channels,
+                         DeviceConfig::p_page->sampling_rate,
+                         DeviceConfig::p_page->audio_sampling_width);
 
-    wav_file_set_data_size(m_wav_header, TOTAL_WAV_FILE_SAMPLE_DATA_SIZE);
+    wav_file_set_data_size(m_wav_header, wav_file_data_size);
 
     // File and folder name initialized to empty string
     m_folder_name[0] = '\0';
@@ -1140,7 +1149,7 @@ TaskErrorCode StorageTask::run()
             }
 
             // Move time ahead
-            m_current_time.time_seconds += SECONDS_PER_AUDIO_FILE;
+            m_current_time.time_seconds += m_recording_length;
             m_current_minute        = m_time_struct.tm_min;
             m_current_hour          = m_time_struct.tm_hour;
             m_current_dayInMonth    = m_time_struct.tm_mday;
@@ -1251,7 +1260,7 @@ TaskErrorCode StorageTask::run()
             uint32_t remaining_bytes_in_current_buffer =
                 buffer_size - m_request_tracker.current_offset_in_buffer;
             uint32_t remaining_bytes_in_file =
-                TOTAL_WAV_FILE_SIZE - m_file_tracker.bytes_written_in_file;
+                m_total_wav_file_size - m_file_tracker.bytes_written_in_file;
             uint32_t remaining_bytes_in_write_chunk =
                 WRITE_CHUNK_SIZE - m_file_tracker.bytes_written_in_write_chunk;
 
@@ -1304,7 +1313,7 @@ TaskErrorCode StorageTask::run()
 
                 m_file_tracker.bytes_written_in_file += bytes_to_write;
                 SYSTEM_ASSERT_LTEQ(m_file_tracker.bytes_written_in_file,
-                                   TOTAL_WAV_FILE_SIZE);
+                                   m_total_wav_file_size);
 
                 m_request_tracker.current_offset_in_buffer += bytes_to_write;
                 SYSTEM_ASSERT_LTEQ(m_request_tracker.current_offset_in_buffer,
@@ -1355,7 +1364,7 @@ TaskErrorCode StorageTask::run()
                                BUFFER_SIZE);
             check_send_request_response();
 
-            if (m_file_tracker.bytes_written_in_file == TOTAL_WAV_FILE_SIZE)
+            if (m_file_tracker.bytes_written_in_file == m_total_wav_file_size)
             {
                 m_request_tracker.state = State::CLOSE_FILE;
             }
@@ -1413,7 +1422,7 @@ TaskErrorCode StorageTask::run()
             else
             {
                 shared_glbl.storage_info.total_bytes_written +=
-                    TOTAL_WAV_FILE_SIZE;
+                    m_total_wav_file_size;
             }
 
             if (m_request_tracker.current_request_id == INVALID_STORAGE_MSG_ID)

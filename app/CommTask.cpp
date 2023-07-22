@@ -11,7 +11,6 @@
 
 #include <string.h>
 
-const char CommTask::DEVICE_NAME_FORMAT_STRING[] = "DEVXXXXXXX";
 const char CommTask::FILE_FORMAT_STRING[] =
     "%10s%04d%02d%02d_%02d%02d%02d_%03d.bson";
 
@@ -81,22 +80,17 @@ void CommTask::initialize(queues_info_t &queues_info)
     m_p_comm_hp_response_queue = &queues_info.comm_hp_response_queue;
 
     wav_file_init_header(m_wav_header,
-                         NUM_AUDIO_CHANNELS,
-                         AUDIO_SAMPLE_RATE,
-                         BITS_PER_AUDIO_SAMPLE);
+                         DeviceConfig::p_page->num_audio_channels,
+                         DeviceConfig::p_page->sampling_rate,
+                         DeviceConfig::p_page->audio_sampling_width);
     m_remaining_audio_buffers_to_write = 0;
 
     m_file_name[0]                     = '\0';
 
     // Set up device name and create file
-    // TODO: Proper formatting of device name
-    int retval                         = snprintf(m_device_name,
-                          DEVICE_NAME_STRING_MAX_LENGTH + 1,
-                          DEVICE_NAME_FORMAT_STRING);
-
-    SYSTEM_ASSERT_GT(retval, 0);
-    SYSTEM_ASSERT_LTEQ(static_cast<uint32_t>(retval),
-                       DEVICE_NAME_STRING_MAX_LENGTH);
+    strncpy(m_device_name,
+            DeviceConfig::p_page->device_name,
+            DEVICE_NAME_STRING_MAX_LENGTH);
 
     m_section_pointers[static_cast<uint32_t>(data_section_t::DEVICE_NAME)] =
         reinterpret_cast<uint8_t *>(m_device_name);
@@ -605,7 +599,7 @@ uint32_t CommTask::prepare_data_header()
     // Set up file name
     int retval =
         snprintf(m_file_name,
-                 FILE_NAME_MAX_LENGTH + 1,
+                 FILE_NAME_MAX_LENGTH,
                  FILE_FORMAT_STRING,
                  m_device_name,
                  TIME_BASE_YEAR + static_cast<uint32_t>(tm_struct.tm_year),
@@ -617,7 +611,7 @@ uint32_t CommTask::prepare_data_header()
                  transfer_time.time_milliseconds);
 
     SYSTEM_ASSERT_GT(retval, 0);
-    SYSTEM_ASSERT_LTEQ(static_cast<uint32_t>(retval), FILE_NAME_MAX_LENGTH);
+    SYSTEM_ASSERT_LT(static_cast<uint32_t>(retval), FILE_NAME_MAX_LENGTH);
 
     // Prepare wav header
     m_remaining_audio_buffers_to_write =

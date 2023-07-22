@@ -1,13 +1,18 @@
-#if __CORE__ == AUDIO_CORE
+#if AUDIO_CORE != INVALID_CORE_NUM
 
-#include "w_hal_i2c.hpp"
+#include "w_hal_error_code.hpp"
 #include "w_hal_i2s.hpp" //I2S header file
 #include "w_hal_i2s_internal.hpp"
-#include "w_hal_system.hpp"
 
 #include "assert.hpp"
 #include "constants.hpp"
+#include "device_config.hpp"
 #include "trace.hpp"
+
+#if __CORE__ == AUDIO_CORE
+
+#include "w_hal_i2c.hpp"
+#include "w_hal_system.hpp"
 
 // FIXME: Remove calls to Maxim. We should be calling our own api functions
 #include "board.h" //To get the board configurations
@@ -16,25 +21,19 @@
 /**
  * @brief Initialization sequence for I2S Peripheral
  *
+ * @param device_config [in]: device configuration
+ *
  * @return wHalErrorCode error code
  */
-wHalErrorCode w_hal_i2s_init_peripheral()
+wHalErrorCode
+w_hal_i2s_init_peripheral(DeviceConfig::config_page_st &device_config)
 {
-    // No support for gain adjustments
-    if (AUDIO_GAIN_TIMES_TEN != 0)
-    {
-        LOG_MSG(TraceFile::W_HAL_I2S_SPH_CPP,
-                "No support for gain adjustments\n");
-    }
-    static_assert(BITS_PER_AUDIO_SAMPLE == BITS_PER_AUDIO_SAMPLE_16,
-                  "Only support 16-bit samples here");
-
     // FIXME: Remove calls to Maxim. We should be calling our own api functions
     int err;
     // Enable microphone power on Feather board
     if ((err = Microphone_Power(POWER_ON)) != E_NO_ERROR)
     {
-        LOG_MSG_WITH_ARGS(TraceFile::W_HAL_I2S_CPP,
+        LOG_MSG_WITH_ARGS(TraceFile::W_HAL_I2S_SPH_CPP,
                           "Unable to power on microphone. "
                           "Got error 0x%x\n",
                           err);
@@ -61,6 +60,18 @@ void w_hal_i2s_get_channel_lengths(uint32_t &sample_length,
 }
 
 /**
+ * @brief Teardown sequence for I2S Peripheral
+ *
+ * @return wHalErrorCode error code
+ */
+wHalErrorCode w_hal_i2s_teardown_peripheral()
+{
+    return wHalErrorCode::NO_ERROR;
+}
+
+#endif // __CORE__ == AUDIO_CORE
+
+/**
  * @brief Check whether SCLK and LRCLK is coming from peripheral
  *
  * @return true if SCLK and LRCLK is from peripheral
@@ -72,12 +83,153 @@ bool w_hal_i2s_is_sck_from_peripheral()
 }
 
 /**
- * @brief Teardown sequence for I2S Peripheral
+ * @brief : Validate the I2S Configuration
  *
- * @return wHalErrorCode error code
+ * @param device_config device configuration
+ * @param fix : fix the configuration if possible
+ * @return wHalErrorCode : return enum type error code value
  */
-wHalErrorCode w_hal_i2s_teardown_peripheral()
+wHalErrorCode w_hal_i2s_peripheral_validate_config(
+    DeviceConfig::config_page_st &device_config,
+    bool                          fix)
 {
+    if (device_config.sampling_rate > AUDIO_SAMPLE_RATE_64KHz)
+    {
+        if (fix)
+        {
+            LOG_MSG_WITH_ARGS(
+                TraceFile::W_HAL_I2S_SPH_CPP,
+                "Sampling rate %d is not supported. Setting to 64kHz\n",
+                device_config.sampling_rate);
+
+            device_config.sampling_rate = AUDIO_SAMPLE_RATE_64KHz;
+            wHalErrorCode error =
+                w_hal_i2s_validate_cutoff_frequencies(device_config, fix);
+            SYSTEM_ASSERT_EQUAL(error, wHalErrorCode::NO_ERROR);
+        }
+        else
+        {
+            LOG_MSG_WITH_ARGS(TraceFile::W_HAL_I2S_SPH_CPP,
+                              "Sampling rate %d is not supported.\n",
+                              device_config.sampling_rate);
+
+            return wHalErrorCode::I2S_INVALID_SAMPLING_RATE;
+        }
+    }
+
+    if (device_config.num_audio_channels != 1)
+    {
+        if (fix)
+        {
+            LOG_MSG_WITH_ARGS(
+                TraceFile::W_HAL_I2S_SPH_CPP,
+                "Number of channels %d is not supported. Setting to 1\n",
+                device_config.num_audio_channels);
+
+            device_config.num_audio_channels = 1;
+        }
+        else
+        {
+            LOG_MSG_WITH_ARGS(TraceFile::W_HAL_I2S_SPH_CPP,
+                              "Number of channels %d is not supported.\n",
+                              device_config.num_audio_channels);
+
+            return wHalErrorCode::I2S_INVALID_NUM_CHANNELS;
+        }
+    }
+
+    if (device_config.audio_sampling_width != BITS_PER_AUDIO_SAMPLE_16)
+    {
+        if (fix)
+        {
+            LOG_MSG_WITH_ARGS(
+                TraceFile::W_HAL_I2S_SPH_CPP,
+                "Sampling width %d is not supported. Setting to 16 bits\n",
+                device_config.audio_sampling_width);
+
+            device_config.audio_sampling_width = BITS_PER_AUDIO_SAMPLE_16;
+        }
+        else
+        {
+
+            LOG_MSG_WITH_ARGS(TraceFile::W_HAL_I2S_SPH_CPP,
+                              "Sampling width %d is not supported.\n",
+                              device_config.audio_sampling_width);
+
+            return wHalErrorCode::I2S_INVALID_SAMPLING_WIDTH;
+        }
+    }
+
+    if (device_config.mic_gain_times_ten != 0)
+    {
+        if (fix)
+        {
+            LOG_MSG_WITH_ARGS(
+                TraceFile::W_HAL_I2S_SPH_CPP,
+                "Mic gain 0.1*%d is not supported. Setting to 0\n",
+                device_config.mic_gain_times_ten);
+
+            device_config.mic_gain_times_ten = 0;
+        }
+        else
+        {
+            LOG_MSG_WITH_ARGS(TraceFile::W_HAL_I2S_SPH_CPP,
+                              "Mic gain 0.1*%d is not supported.\n",
+                              device_config.mic_gain_times_ten);
+
+            return wHalErrorCode::I2S_INVALID_GAIN;
+        }
+    }
+
+    // Check lower and upper cutoff frequencies should be min and max values
+    // respectively
+    const uint32_t max_cutoff_frequency =
+        (device_config.sampling_rate / 2) + (device_config.sampling_rate % 2);
+    if (device_config.upper_cutoff_frequency != max_cutoff_frequency)
+    {
+        if (fix)
+        {
+            LOG_MSG_WITH_ARGS(TraceFile::W_HAL_I2S_SPH_CPP,
+                              "Upper cutoff frequency %d is not supported. "
+                              "Setting to %d\n",
+                              device_config.upper_cutoff_frequency,
+                              max_cutoff_frequency);
+
+            device_config.upper_cutoff_frequency = max_cutoff_frequency;
+        }
+        else
+        {
+            LOG_MSG_WITH_ARGS(TraceFile::W_HAL_I2S_SPH_CPP,
+                              "Upper cutoff frequency %d is not supported.\n",
+                              device_config.upper_cutoff_frequency);
+
+            return wHalErrorCode::I2S_INVALID_UPPER_CUTOFF_FREQUENCY;
+        }
+    }
+
+    if (device_config.lower_cutoff_frequency != 0)
+    {
+        if (fix)
+        {
+            LOG_MSG_WITH_ARGS(TraceFile::W_HAL_I2S_SPH_CPP,
+                              "Lower cutoff frequency %d is not supported. "
+                              "Setting to %d\n",
+                              device_config.lower_cutoff_frequency,
+                              0);
+
+            device_config.lower_cutoff_frequency = 0;
+        }
+        else
+        {
+            LOG_MSG_WITH_ARGS(TraceFile::W_HAL_I2S_SPH_CPP,
+                              "Lower cutoff frequency %d is not supported.\n",
+                              device_config.lower_cutoff_frequency);
+
+            return wHalErrorCode::I2S_INVALID_LOWER_CUTOFF_FREQUENCY;
+        }
+    }
+
+    return wHalErrorCode::NO_ERROR;
 }
 
-#endif // __CORE__ == AUDIO_CORE
+#endif // AUDIO_CORE != INVALID_CORE_NUM

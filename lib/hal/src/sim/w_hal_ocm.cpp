@@ -15,14 +15,28 @@ enum class ocm_state_t : uint8_t
     DONE  // Transfer is done
 };
 
-ocm_state_t   ocm_state;
+ocm_state_t ocm_state;
+
+/**
+ * @brief : Validate the OCM Configuration
+ *
+ * @param device_config device configuration
+ * @param fix : fix the configuration if possible
+ * @return wHalErrorCode : return enum type error code value
+ */
+wHalErrorCode
+w_hal_ocm_validate_config(DeviceConfig::config_page_st &device_config, bool fix)
+{
+    return wHalErrorCode::NO_ERROR;
+}
 
 /**
  * @brief Off-chip memory initialization
  *
+ * @param device_config device configuration
  * @return wHalErrorCode NO_ERROR
  */
-wHalErrorCode w_hal_ocm_init()
+wHalErrorCode w_hal_ocm_init(DeviceConfig::config_page_st &device_config)
 {
     memset(memory_store, 0, sizeof(memory_store));
 

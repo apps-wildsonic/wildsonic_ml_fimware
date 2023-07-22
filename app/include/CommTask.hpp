@@ -23,8 +23,9 @@ class CommTask :
 
   private:
     // Max length of data section names
-    static const uint32_t DEVICE_NAME_STRING_MAX_LENGTH = 19;
-    static const uint32_t FILE_NAME_MAX_LENGTH          = 39;
+    static const uint32_t DEVICE_NAME_STRING_MAX_LENGTH =
+        DeviceConfig::DEVICE_NAME_LENGTH;
+    static const uint32_t FILE_NAME_MAX_LENGTH = 40;
 
     /**
      * @brief Data sections that will be part of binary to send
@@ -85,8 +86,7 @@ class CommTask :
         DUMMY_ALIGN_SIZE - 1; // Mask to align
                               // to 4 byte boundary
 
-    static const char  DEVICE_NAME_FORMAT_STRING[]; // Device name string
-    static const char  FILE_FORMAT_STRING[];        // File name format string
+    static const char  FILE_FORMAT_STRING[]; // File name format string
 
     static const char *SECTION_NAMES[NUM_DATA_SECTIONS]; // Name of each section
 
@@ -196,15 +196,15 @@ class CommTask :
     bool                m_abort_requests; // Flag to abort
                                           // requests
 
-    char                m_device_id[DEVICE_ID_SIZE]; // Device ID
-    char m_device_unique_id[DEVICE_UNIQUE_ID_SIZE];  // Device unique serial
-                                                     // number
+    char                m_device_id[DEVICE_ID_SIZE];   // Device ID
+    char    m_device_unique_id[DEVICE_UNIQUE_ID_SIZE]; // Device unique
+                                                       // serial number
 
-    char m_device_name[DEVICE_NAME_STRING_MAX_LENGTH + 1]; // Device name string
-    char m_file_name[FILE_NAME_MAX_LENGTH + 1];            // File name string
+    char    m_device_name[DEVICE_NAME_STRING_MAX_LENGTH]; // Device name string
+    char    m_file_name[FILE_NAME_MAX_LENGTH];            // File name string
 
-    uint8_t           m_dummy_align[DUMMY_ALIGN_SIZE]; // Dummy alignment
-                                                       // to 4 byte boundary
+    uint8_t m_dummy_align[DUMMY_ALIGN_SIZE]; // Dummy alignment
+                                             // to 4 byte boundary
 
     CommRequestMsg *  m_p_comm_msgs;    // Array of comm
                                         // request messages

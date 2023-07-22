@@ -66,9 +66,11 @@ static ocm_tracker_st ocm_tracker;
 /**
  * @brief Off-chip memory peripheral initialization
  *
+ * @param data_bit_rate requested data rate in bits per second
+ *
  * @return wHalErrorCode NO_ERROR
  */
-wHalErrorCode         w_hal_ocm_init_peripheral()
+wHalErrorCode         w_hal_ocm_init_peripheral(uint32_t data_bit_rate)
 {
     const int num_slaves = 0;
 
@@ -81,6 +83,12 @@ wHalErrorCode         w_hal_ocm_init_peripheral()
     w_hal_ocm_set_hold(false);
     w_hal_ocm_cs(false);
 
+    uint32_t spi_sram_freq = SPI_SRAM_FREQ;
+    if (data_bit_rate * 2 > SPI_SRAM_FREQ)
+    {
+        spi_sram_freq = data_bit_rate * 2;
+    }
+
     // Initialize SPI interface as standard spi
     // If dual or quad mode desired, switch to it only after
     // sending reset and switch commands in single full-duplex
@@ -89,7 +97,7 @@ wHalErrorCode         w_hal_ocm_init_peripheral()
                                          whal_spi_mode::FOUR_WIRE_FULL_DUPLEX,
                                          whal_master_slave_select::MASTER,
                                          whal_voltage_select::VOLTAGE_3V3,
-                                         SPI_SRAM_FREQ,
+                                         spi_sram_freq,
                                          num_slaves);
 
     // While chip is not selected, do dummy cycles over SPI
@@ -125,7 +133,7 @@ wHalErrorCode         w_hal_ocm_init_peripheral()
                                spi_mode,
                                whal_master_slave_select::MASTER,
                                whal_voltage_select::VOLTAGE_3V3,
-                               SPI_SRAM_FREQ,
+                               spi_sram_freq,
                                num_slaves);
         SYSTEM_ASSERT_EQUAL(error, wHalErrorCode::NO_ERROR);
     }

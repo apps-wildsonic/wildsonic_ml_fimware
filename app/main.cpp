@@ -1,5 +1,6 @@
 #include "assert.hpp"
 #include "console.hpp"
+#include "device_config.hpp"
 #include "globals.hpp"
 #include "shared.hpp"
 #include "trace.hpp"
@@ -32,11 +33,11 @@ static void                    hal_init()
 {
     wHalErrorCode error_code;
 
-    error_code = w_hal_system_init(&shared_glbl.time);
+    error_code = w_hal_system_init(*DeviceConfig::p_page, &shared_glbl.time);
     SYSTEM_ASSERT_EQUAL(error_code, wHalErrorCode::NO_ERROR);
 
 #if __CORE__ == COMM_CORE
-    error_code = w_hal_gsm_init();
+    error_code = w_hal_gsm_init(*DeviceConfig::p_page);
     SYSTEM_ASSERT_EQUAL(error_code, wHalErrorCode::NO_ERROR);
 
     time_t            current_time = w_hal_gsm_get_init_time();
@@ -51,18 +52,18 @@ static void                    hal_init()
 #endif // __CORE__ == COMM_CORE
 
 #if __CORE__ == OFF_CHIP_MEMORY_CORE
-    error_code = w_hal_ocm_init();
+    error_code = w_hal_ocm_init(*DeviceConfig::p_page);
     SYSTEM_ASSERT_EQUAL(error_code, wHalErrorCode::NO_ERROR);
     shared_glbl.external_memory_size = w_hal_ocm_get_size();
 #endif
 
 #if __CORE__ == STORAGE_CORE
-    error_code = w_hal_sd_card_init();
+    error_code = w_hal_sd_card_init(*DeviceConfig::p_page);
     SYSTEM_ASSERT_EQUAL(error_code, wHalErrorCode::NO_ERROR);
 #endif // __CORE__ == STORAGE_CORE
 
 #if __CORE__ == AUDIO_CORE
-    error_code = w_hal_i2s_init();
+    error_code = w_hal_i2s_init(*DeviceConfig::p_page);
     SYSTEM_ASSERT_EQUAL(error_code, wHalErrorCode::NO_ERROR);
 #endif // __CORE__ == AUDIO_CORE
 }
@@ -94,6 +95,10 @@ static void initialize()
     // HAL initialization will add to the trace log.
     // Trace must be initialized before here.
     Trace::initialize();
+
+    DeviceConfig::initialize(shared_glbl.device_config);
+#else
+    DeviceConfig::set_config_page(shared_glbl.device_config);
 #endif
 
     hal_init();

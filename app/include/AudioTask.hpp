@@ -35,12 +35,6 @@ class AudioTask :
         NUM_EXPECTED_COMM_STORAGE_RESPONSES +
         1; // One OCM Read, Comm, and Storage Response
 
-    // Max comm requests to make that are related to each other
-    // This is equal to 10 seconds * Sample Rate * Sample Size / BUFFER_SIZE
-    static const uint32_t MAX_CONNECTED_COMM_REQUESTS =
-        TOTAL_WAV_FILE_SAMPLE_DATA_SIZE / BUFFER_SIZE +
-        ((TOTAL_WAV_FILE_SAMPLE_DATA_SIZE % BUFFER_SIZE) != 0);
-
     // OCM Pointer management. Highest bit in pointer indicates wrap condition
     // to distinguish between full and empty.
     using ocm_pointer_t = uint32_t;
@@ -157,15 +151,22 @@ class AudioTask :
     CommHpRequestPool  m_comm_hp_request_pool; // Pool of comm high priority
                                                // request id's
 
-    audio_process_state_t m_audio_process_state; // Audio processing routine
-                                                 // state machine state
+    audio_process_state_t   m_audio_process_state; // Audio processing routine
+                                                   // state machine state
 
-    w_hal_rtc_time_st     m_fill_start_time; // Buffer fill start time
-    w_hal_rtc_time_st     m_store_time;      // Time to use when sending
-                                             // next storage or comm request
-    uint32_t              m_store_sample_counter; // Store sample counter for
-                                                  // incrementing store time
-    w_hal_rtc_time_st     m_led_toggle_time;      // Time to toggle activity led
+    w_hal_rtc_time_st       m_fill_start_time; // Buffer fill start time
+    w_hal_rtc_time_st       m_store_time;      // Time to use when sending
+                                               // next storage or comm request
+    uint32_t                m_store_sample_counter; // Store sample counter for
+                                                    // incrementing store time
+    w_hal_rtc_time_st       m_led_toggle_time;   // Time to toggle activity led
+    w_hal_rtc_time_delta_st m_buffer_time_delta; // Expected time elapsed since
+                                                 // buffer fill start time
+
+    uint32_t                m_sample_rate;        // Sample rate of
+                                                  // audio samples
+    uint32_t                m_samples_per_buffer; // Number of audio
+                                                  // samples per buffer
 
     FifoQueue<buffer_id_t, NUM_BUFFERS> m_ocm_read_response_buffers_queue;
 
@@ -233,17 +234,19 @@ class AudioTask :
 
     uint32_t      m_ocm_size; // Size of Off-chip memory
 
-    uint32_t      m_num_buffers_to_send; // Number of buffers to
-                                         // send after positive
-                                         // detection
+    uint32_t m_max_connected_comm_requests; // Max comm requests to make that
+                                            // are related to each other
+    uint32_t m_num_buffers_to_send;         // Number of buffers to
+                                            // send after positive
+                                            // detection
 
-    bool          m_stall_detect_requests; // Stall OCM and detect
-                                           // requests while waiting
-                                           // for detect result and
-                                           // OCM transfers to Comm
-                                           // and Storage
-    bool          m_suspend_comm_requests; // Don't send Comm requests if
-                                           // CommTask is stalled
+    bool     m_stall_detect_requests; // Stall OCM and detect
+                                      // requests while waiting
+                                      // for detect result and
+                                      // OCM transfers to Comm
+                                      // and Storage
+    bool     m_suspend_comm_requests; // Don't send Comm requests if
+                                      // CommTask is stalled
     w_hal_rtc_time_st m_last_comm_status_query_time; // Last time
                                                      // CommTask
                                                      // status

@@ -26,11 +26,6 @@ class StorageTask :
     TaskErrorCode run() override;
 
   private:
-    static const uint32_t TOTAL_WAV_FILE_SIZE =
-        sizeof(wav_header_t) + TOTAL_WAV_FILE_SAMPLE_DATA_SIZE; // WAV file size
-                                                                // in bytes
-                                                                // to be written
-
     static const uint32_t WRITE_CHUNK_SIZE = SECTOR_SIZE_4K; // Assumed to be
                                                              // multiple of
                                                              // sector size used
@@ -212,6 +207,11 @@ class StorageTask :
 
     // Handle saving of trace log
     bool        handle_save_trace_log();
+
+    uint32_t    m_recording_length;    // Recording length
+                                       // in seconds
+    uint32_t    m_total_wav_file_size; // Total size of wav file
+                                       // to be written to file system
 
     file_tracker_st    m_file_tracker;    // File tracker
     request_tracker_st m_request_tracker; // Request tracker

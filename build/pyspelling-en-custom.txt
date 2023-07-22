@@ -4,6 +4,7 @@ ai
 airtel
 api
 apn
+arg
 args
 ascii
 att
@@ -55,6 +56,7 @@ db
 dequeue
 dir
 dirEntry
+dma
 dout
 dte
 ecno
@@ -94,6 +96,7 @@ incrementing
 ip
 ipr
 ipv
+isr
 issi
 jio
 loopback
@@ -160,6 +163,7 @@ struct
 subchunk
 subfolder
 submodules
+substring
 subtype
 sys
 TBD
@@ -207,6 +211,7 @@ vsys
 vtable
 wav
 wavfile
+WF
 whal
 wildsonic
 writeable

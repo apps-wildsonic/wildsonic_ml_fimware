@@ -29,11 +29,25 @@ static wGsmTransferHandle open_handles[MAX_OPEN_HANDLES];
 static int                remaining_bytes[MAX_OPEN_HANDLES];
 
 /**
+ * @brief Validate GSM configuration
+ *
+ * @param device_config device configuration
+ * @param fix indicates if the configuration should be fixed
+ * @return wHalErrorCode : return enum type error code value
+ */
+wHalErrorCode
+w_hal_gsm_validate_config(DeviceConfig::config_page_st &device_config, bool fix)
+{
+    return wHalErrorCode::NO_ERROR;
+}
+
+/**
  * @brief Initialize GSM module
  *
+ * @param device_config device configuration
  * @return wHalErrorCode NO_ERROR if successful, error code otherwise
  */
-wHalErrorCode             w_hal_gsm_init()
+wHalErrorCode w_hal_gsm_init(DeviceConfig::config_page_st &device_config)
 {
     handle_counter = 0;
     data_counter   = 0;
@@ -261,11 +275,11 @@ wHalErrorCode w_hal_gsm_upload(const uint8_t *    p_buffer,
                                 reinterpret_cast<wav_header_t *>(
                                     &receive_buffer[wav_file_offset]);
 
-                            bool result =
-                                wav_file_verify_header(*p_wav_header,
-                                                       NUM_AUDIO_CHANNELS,
-                                                       AUDIO_SAMPLE_RATE,
-                                                       BITS_PER_AUDIO_SAMPLE);
+                            bool result = wav_file_verify_header(
+                                *p_wav_header,
+                                DeviceConfig::p_page->num_audio_channels,
+                                DeviceConfig::p_page->sampling_rate,
+                                DeviceConfig::p_page->audio_sampling_width);
 
                             SYSTEM_ASSERT_TRUE(result);
 

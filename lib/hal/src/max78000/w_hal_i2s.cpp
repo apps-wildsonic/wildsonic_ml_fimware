@@ -1,14 +1,19 @@
-#if __CORE__ == AUDIO_CORE
+#if AUDIO_CORE != INVALID_CORE_NUM
 
 #include "w_hal_i2s.hpp"        //I2S header file
 #include "w_hal_error_code.hpp" //Error code header foe HAL
 #include "w_hal_i2s_internal.hpp"
+
+#include "device_config.hpp"
+#include "trace.hpp"
+
+#if __CORE__ == AUDIO_CORE
+
 #include "w_hal_rtc.hpp"
 
 #include "FifoQueue.hpp"
 #include "assert.hpp"
 #include "constants.hpp"
-#include "trace.hpp"
 
 #include "board.h"    //To get the board configurations
 #include "i2s.h"      //I2S header for MAX78000
@@ -19,11 +24,6 @@
 
 #include <climits>
 #include <cstring>
-
-// Number of samples to discard due to microphone charging cap effect and also
-// this gives time to other modules to start up
-static const uint32_t NUM_DISCARD_SAMPLES =
-    2 * AUDIO_SAMPLE_RATE * NUM_AUDIO_CHANNELS;
 
 // MAX I2S Buffers in HAL
 static const uint32_t MAX_I2S_BUFFERS            = 2;
@@ -69,8 +69,15 @@ static FifoQueue<uint8_t, MAX_I2S_BUFFERS> filled_index_queue; // Finished
 static uint8_t        current_buffer_state_index; // working buffer state index
 static uint32_t       current_buffer_offset;      // working buffer byte offset
 
+// Number of bits per audio sample
+static uint32_t       bits_per_audio_sample;
+
 // Number of bits to downshift after receiving sample
 static uint32_t       num_discard_lower_bits = 0;
+
+// Number of samples to discard due to microphone charging cap effect and also
+// this gives time to other modules to start up.
+static uint32_t       num_discard_samples    = 0;
 
 static uint32_t       discard_samples;
 static uint32_t       dropped_samples;
@@ -204,7 +211,7 @@ static void w_hal_i2s_get_buffer_to_fill(uint8_t *&p_buffer, uint32_t &size)
     }
 
     p_buffer                      = nullptr;
-    size                          = BYTES_PER_AUDIO_SAMPLE;
+    size                          = bits_per_audio_sample / CHAR_BIT;
 
     // Check if buffer is available. Otherwise I2S fifo gets overrun and
     // samples are dropped
@@ -346,14 +353,44 @@ extern "C" void __attribute__((interrupt("machine"))) I2S_IRQHandler(void)
                  (p_buffer < (reserve_buffer + RESERVE_BUFFER_SIZE_BYTES))))
             {
                 // Increment the head pointer of the reserve buffer
-                uint32_t dropped_bytes;
-                increment_reserve_head(bytes_read, dropped_bytes);
+                uint32_t reserve_dropped_bytes;
+                increment_reserve_head(bytes_read, reserve_dropped_bytes);
 
-                if (dropped_bytes > 0)
+                if (reserve_dropped_bytes > 0)
                 {
-                    dropped_samples += dropped_bytes / BYTES_PER_AUDIO_SAMPLE;
-                    dropped_samples_for_print +=
-                        dropped_bytes / BYTES_PER_AUDIO_SAMPLE;
+                    uint32_t reserve_dropped_samples = 0;
+
+                    switch (bits_per_audio_sample)
+                    {
+                        case BITS_PER_AUDIO_SAMPLE_8:
+                        {
+                            reserve_dropped_samples = reserve_dropped_bytes;
+                            break;
+                        }
+                        case BITS_PER_AUDIO_SAMPLE_16:
+                        {
+                            reserve_dropped_samples = reserve_dropped_bytes / 2;
+                            break;
+                        }
+                        case BITS_PER_AUDIO_SAMPLE_24:
+                        {
+                            reserve_dropped_samples = reserve_dropped_bytes / 3;
+                            break;
+                        }
+                        case BITS_PER_AUDIO_SAMPLE_32:
+                        {
+                            reserve_dropped_samples = reserve_dropped_bytes / 4;
+                            break;
+                        }
+                        default:
+                        {
+                            SYSTEM_ASSERT_TRUE(false);
+                            break;
+                        }
+                    }
+
+                    dropped_samples += reserve_dropped_samples;
+                    dropped_samples_for_print += reserve_dropped_samples;
                 }
             }
         }
@@ -365,9 +402,15 @@ extern "C" void __attribute__((interrupt("machine"))) I2S_IRQHandler(void)
 /**
  * @brief : This function initialises the I2S of the MCU
  *
+ * @param device_config device configuration
+ * @return wHalErrorCode : return enum type error code value
  */
-wHalErrorCode w_hal_i2s_init()
+wHalErrorCode w_hal_i2s_init(DeviceConfig::config_page_st &device_config)
 {
+    w_hal_i2s_validate_config(device_config, true);
+
+    bits_per_audio_sample = device_config.audio_sampling_width;
+
     memset(i2s_rx_buffer, 0, sizeof(i2s_rx_buffer));
     free_index_queue.initialize();
     active_index_queue.initialize();
@@ -393,7 +436,7 @@ wHalErrorCode w_hal_i2s_init()
     dropped_samples_for_print  = 0;
     last_dropped_print_time    = 0;
 
-    wHalErrorCode error        = w_hal_i2s_init_peripheral();
+    wHalErrorCode error        = w_hal_i2s_init_peripheral(device_config);
 
     if (error != wHalErrorCode::NO_ERROR)
     {
@@ -437,6 +480,9 @@ wHalErrorCode w_hal_i2s_init()
         i2s_instance.sampleSize = MXC_I2S_SAMPLESIZE_THIRTYTWO;
         num_discard_lower_bits  = 32 - sample_length;
     }
+    // Discard samples to allow microphone to charge up.
+    num_discard_samples =
+        2 * device_config.sampling_rate * device_config.num_audio_channels;
 
     uint32_t bits_per_ws_log2;
     SYSTEM_ASSERT_LTEQ(bits_per_ws, 32);
@@ -475,12 +521,61 @@ wHalErrorCode w_hal_i2s_init()
     }
     else
     {
-        // Reference clock cannot be divided to desired sample rate
-        SYSTEM_ASSERT_NOT_EQUAL(AUDIO_SAMPLE_RATE, AUDIO_SAMPLE_RATE_44_1KHz);
+        // I2S sample rate = 12.288MHz / (2*(clkdiv + 1)) / (2 * bits_per_ws)
+
+        uint32_t clock_dividend;
+        switch (device_config.sampling_rate)
+        {
+            case AUDIO_SAMPLE_RATE_16KHz:
+            {
+                clock_dividend = CODEC_MCLOCK / AUDIO_SAMPLE_RATE_16KHz;
+                break;
+            }
+            case AUDIO_SAMPLE_RATE_24KHz:
+            {
+                clock_dividend = CODEC_MCLOCK / AUDIO_SAMPLE_RATE_24KHz;
+                break;
+            }
+            case AUDIO_SAMPLE_RATE_32KHz:
+            {
+                clock_dividend = CODEC_MCLOCK / AUDIO_SAMPLE_RATE_32KHz;
+                break;
+            }
+            case AUDIO_SAMPLE_RATE_48KHz:
+            {
+                clock_dividend = CODEC_MCLOCK / AUDIO_SAMPLE_RATE_48KHz;
+                break;
+            }
+            case AUDIO_SAMPLE_RATE_64KHz:
+            {
+                clock_dividend = CODEC_MCLOCK / AUDIO_SAMPLE_RATE_64KHz;
+                break;
+            }
+            case AUDIO_SAMPLE_RATE_96KHz:
+            {
+                clock_dividend = CODEC_MCLOCK / AUDIO_SAMPLE_RATE_96KHz;
+                break;
+            }
+            case AUDIO_SAMPLE_RATE_192KHz:
+            {
+                clock_dividend = CODEC_MCLOCK / AUDIO_SAMPLE_RATE_192KHz;
+                break;
+            }
+            case AUDIO_SAMPLE_RATE_22_05KHz:
+            case AUDIO_SAMPLE_RATE_44_1KHz:
+            default:
+            {
+                LOG_MSG_WITH_ARGS(TraceFile::W_HAL_I2S_CPP,
+                                  "Reference clock cannot be divided to "
+                                  "desired sample rate: %d\n",
+                                  device_config.sampling_rate);
+                SYSTEM_ASSERT_TRUE(false);
+                break;
+            }
+        }
 
         // I2S sample rate = 12.288MHz / (2*(clkdiv + 1)) / (2 * bits_per_ws)
-        i2s_instance.clkdiv =
-            ((CODEC_MCLOCK / (4 * AUDIO_SAMPLE_RATE)) >> bits_per_ws_log2) - 1;
+        i2s_instance.clkdiv = ((clock_dividend >> 2) >> bits_per_ws_log2) - 1;
         i2s_instance.channelMode = MXC_I2S_INTERNAL_SCK_WS_0;
     }
 
@@ -488,14 +583,15 @@ wHalErrorCode w_hal_i2s_init()
     i2s_instance.wsPolarity = MXC_I2S_POL_NORMAL;
     // Get only left and Right channel data from microphone based on
     // number of channel allocated
-    i2s_instance.stereoMode =
-        (NUM_AUDIO_CHANNELS > 1) ? MXC_I2S_STEREO : MXC_I2S_MONO_LEFT_CH;
-    i2s_instance.bitOrder = MXC_I2S_MSB_FIRST;
+    i2s_instance.stereoMode = (device_config.num_audio_channels > 1) ?
+                                  MXC_I2S_STEREO :
+                                  MXC_I2S_MONO_LEFT_CH;
+    i2s_instance.bitOrder   = MXC_I2S_MSB_FIRST;
 
-    i2s_instance.rawData  = NULL;
-    i2s_instance.txData   = NULL;
-    i2s_instance.rxData   = i2s_rx_buffer;
-    i2s_instance.length   = I2S_RX_BUFFER_SIZE;
+    i2s_instance.rawData    = NULL;
+    i2s_instance.txData     = NULL;
+    i2s_instance.rxData     = i2s_rx_buffer;
+    i2s_instance.length     = I2S_RX_BUFFER_SIZE;
 
     int err;
     if ((err = MXC_I2S_Init(&i2s_instance)) != E_NO_ERROR)
@@ -687,6 +783,9 @@ static uint32_t w_hal_i2s_get_audio_sample(void *    p_buffer,
     samples_read                          = 0;
     const uint32_t word_size_bytes        = 1 << i2s_instance.wordSize;
     const uint32_t samples_per_fifo_entry = 4 >> i2s_instance.wordSize;
+    const bool     all_fifo_bits_usable =
+        ((samples_per_fifo_entry * bits_per_audio_sample) ==
+         (sizeof(uint32_t) * CHAR_BIT));
 
     // Check how many number of samples are available
     rx_size = MXC_I2S->dmach0 >> MXC_F_I2S_DMACH0_RX_LVL_POS;
@@ -695,7 +794,7 @@ static uint32_t w_hal_i2s_get_audio_sample(void *    p_buffer,
     {
         uint32_t fifo_entry = MXC_I2S->fifoch0;
 
-        if (discard_samples < NUM_DISCARD_SAMPLES)
+        if (discard_samples < num_discard_samples)
         {
             discard_samples += samples_per_fifo_entry;
         }
@@ -711,15 +810,15 @@ static uint32_t w_hal_i2s_get_audio_sample(void *    p_buffer,
             // Remaining size in buffer should be aligned in size with the
             // samples returned from the fifo
             SYSTEM_ASSERT_GTEQ(size,
-                               BYTES_PER_AUDIO_SAMPLE * samples_per_fifo_entry);
+                               (bits_per_audio_sample / CHAR_BIT) *
+                                   samples_per_fifo_entry);
 
             // Optimization here to avoid multiple access to memory in a loop if
             // the number of usable bits in the fifo entry matches the max
             // possible bits per fifo entry
-            if ((samples_per_fifo_entry * BITS_PER_AUDIO_SAMPLE) ==
-                (sizeof(fifo_entry) * CHAR_BIT))
+            if (all_fifo_bits_usable)
             {
-                switch (BITS_PER_AUDIO_SAMPLE)
+                switch (bits_per_audio_sample)
                 {
                     case BITS_PER_AUDIO_SAMPLE_8:
                     case BITS_PER_AUDIO_SAMPLE_16:
@@ -750,7 +849,7 @@ static uint32_t w_hal_i2s_get_audio_sample(void *    p_buffer,
 
                     sample = sample >> num_discard_lower_bits;
 
-                    switch (BITS_PER_AUDIO_SAMPLE)
+                    switch (bits_per_audio_sample)
                     {
                         case BITS_PER_AUDIO_SAMPLE_8:
                         {
@@ -786,8 +885,11 @@ static uint32_t w_hal_i2s_get_audio_sample(void *    p_buffer,
             }
 
             samples_read += samples_per_fifo_entry;
-            size -= BYTES_PER_AUDIO_SAMPLE * samples_per_fifo_entry;
-            num_byte_samples += BYTES_PER_AUDIO_SAMPLE * samples_per_fifo_entry;
+
+            const uint32_t bytes_per_fifo_entry =
+                (bits_per_audio_sample / CHAR_BIT) * samples_per_fifo_entry;
+            size -= bytes_per_fifo_entry;
+            num_byte_samples += bytes_per_fifo_entry;
         }
 
         rx_size--;
@@ -825,3 +927,351 @@ wHalErrorCode w_hal_i2s_teardown()
 }
 
 #endif // __CORE__ == AUDIO_CORE
+
+/**
+ * @brief Correct cutoff frequency to be within the range of sampling rate
+ *
+ *
+ * @param device_config device configuration
+ * @param fix : fix the configuration if possible
+ * @return wHalErrorCode : return enum type error code value
+ */
+wHalErrorCode w_hal_i2s_validate_cutoff_frequencies(
+    DeviceConfig::config_page_st &device_config,
+    bool                          fix)
+{
+    uint32_t max_cutoff_frequency =
+        (device_config.sampling_rate / 2) + (device_config.sampling_rate % 2);
+
+    if (device_config.upper_cutoff_frequency > max_cutoff_frequency)
+    {
+        if (fix)
+        {
+            LOG_MSG_WITH_ARGS(TraceFile::W_HAL_I2S_CPP,
+                              "Upper cutoff frequency %d is not supported. "
+                              "Setting to %d\n",
+                              device_config.upper_cutoff_frequency,
+                              max_cutoff_frequency);
+            device_config.upper_cutoff_frequency = max_cutoff_frequency;
+        }
+        else
+        {
+            LOG_MSG_WITH_ARGS(TraceFile::W_HAL_I2S_CPP,
+                              "Upper cutoff frequency %d is not supported.\n",
+                              device_config.upper_cutoff_frequency);
+            return wHalErrorCode::I2S_INVALID_UPPER_CUTOFF_FREQUENCY;
+        }
+    }
+
+    if (device_config.lower_cutoff_frequency >= max_cutoff_frequency)
+    {
+        if (fix)
+        {
+            LOG_MSG_WITH_ARGS(TraceFile::W_HAL_I2S_CPP,
+                              "Lower cutoff frequency %d is not supported. "
+                              "Setting to 0\n",
+                              device_config.lower_cutoff_frequency);
+            device_config.lower_cutoff_frequency = 0;
+        }
+        else
+        {
+            LOG_MSG_WITH_ARGS(TraceFile::W_HAL_I2S_CPP,
+                              "Lower cutoff frequency %d is not supported.\n",
+                              device_config.lower_cutoff_frequency);
+            return wHalErrorCode::I2S_INVALID_LOWER_CUTOFF_FREQUENCY;
+        }
+    }
+
+    if (device_config.lower_cutoff_frequency >=
+        device_config.upper_cutoff_frequency)
+    {
+        if (fix)
+        {
+            LOG_MSG_WITH_ARGS(TraceFile::W_HAL_I2S_CPP,
+                              "Lower cutoff frequency %d is greater than or "
+                              "equal to upper cutoff frequency %d. "
+                              "Setting to 0 and %d\n",
+                              device_config.lower_cutoff_frequency,
+                              device_config.upper_cutoff_frequency,
+                              max_cutoff_frequency);
+
+            device_config.lower_cutoff_frequency = 0;
+            device_config.upper_cutoff_frequency = max_cutoff_frequency;
+        }
+        else
+        {
+            LOG_MSG_WITH_ARGS(TraceFile::W_HAL_I2S_CPP,
+                              "Lower cutoff frequency %d is greater than or "
+                              "equal to upper cutoff frequency %d.\n",
+                              device_config.lower_cutoff_frequency,
+                              device_config.upper_cutoff_frequency);
+
+            return wHalErrorCode::I2S_INVALID_CUTOFF_FREQUENCY;
+        }
+    }
+
+    return wHalErrorCode::NO_ERROR;
+}
+
+/**
+ * @brief : Validate the I2S Configuration
+ *
+ * @param device_config device configuration
+ * @param fix : fix the configuration if possible
+ * @return wHalErrorCode : return enum type error code value
+ */
+wHalErrorCode
+w_hal_i2s_validate_config(DeviceConfig::config_page_st &device_config, bool fix)
+{
+    wHalErrorCode error =
+        w_hal_i2s_peripheral_validate_config(device_config, fix);
+
+    if (error != wHalErrorCode::NO_ERROR)
+    {
+        return error;
+    }
+
+    error = w_hal_i2s_validate_cutoff_frequencies(device_config, fix);
+
+    if (error != wHalErrorCode::NO_ERROR)
+    {
+        return error;
+    }
+
+    // If I2S is using internal clock, then validate the frequency selections
+    // here
+    if (!w_hal_i2s_is_sck_from_peripheral())
+    {
+        uint32_t new_rate;
+        if (device_config.sampling_rate < AUDIO_SAMPLE_RATE_24KHz)
+        {
+            new_rate = AUDIO_SAMPLE_RATE_16KHz;
+        }
+        else if (device_config.sampling_rate < AUDIO_SAMPLE_RATE_32KHz)
+        {
+            new_rate = AUDIO_SAMPLE_RATE_24KHz;
+        }
+        else if (device_config.sampling_rate < AUDIO_SAMPLE_RATE_48KHz)
+        {
+            new_rate = AUDIO_SAMPLE_RATE_32KHz;
+        }
+        else if (device_config.sampling_rate < AUDIO_SAMPLE_RATE_64KHz)
+        {
+            new_rate = AUDIO_SAMPLE_RATE_48KHz;
+        }
+        else if (device_config.sampling_rate < AUDIO_SAMPLE_RATE_96KHz)
+        {
+            new_rate = AUDIO_SAMPLE_RATE_64KHz;
+        }
+        else if (device_config.sampling_rate < AUDIO_SAMPLE_RATE_192KHz)
+        {
+            new_rate = AUDIO_SAMPLE_RATE_96KHz;
+        }
+        else
+        {
+            new_rate = AUDIO_SAMPLE_RATE_192KHz;
+        }
+
+        if (new_rate != device_config.sampling_rate)
+        {
+            if (fix)
+            {
+                LOG_MSG_WITH_ARGS(TraceFile::W_HAL_I2S_CPP,
+                                  "Sampling rate %d is not supported. "
+                                  "Setting to %d\n",
+                                  device_config.sampling_rate,
+                                  new_rate);
+
+                device_config.sampling_rate = new_rate;
+            }
+            else
+            {
+                LOG_MSG_WITH_ARGS(TraceFile::W_HAL_I2S_CPP,
+                                  "Sampling rate %d is not supported.\n",
+                                  device_config.sampling_rate);
+
+                return wHalErrorCode::I2S_INVALID_SAMPLING_RATE;
+            }
+        }
+    }
+
+    if (device_config.num_audio_channels == 0)
+    {
+        if (fix)
+        {
+            LOG_MSG(TraceFile::W_HAL_I2S_CPP,
+                    "Number of audio channels cannot be 0. Setting number of "
+                    "audio channels to 1.\n");
+
+            device_config.num_audio_channels = 1;
+        }
+        else
+        {
+            LOG_MSG(TraceFile::W_HAL_I2S_CPP,
+                    "Number of audio channels cannot be 0\n");
+
+            return wHalErrorCode::I2S_INVALID_NUM_CHANNELS;
+        }
+    }
+    else if (device_config.num_audio_channels > 2)
+    {
+        if (fix)
+        {
+            LOG_MSG_WITH_ARGS(TraceFile::W_HAL_I2S_CPP,
+                              "Number of channels %d is not supported. "
+                              "Setting to 2\n",
+                              device_config.num_audio_channels);
+
+            device_config.num_audio_channels = 2;
+        }
+        else
+        {
+            LOG_MSG_WITH_ARGS(TraceFile::W_HAL_I2S_CPP,
+                              "Number of channels %d is not supported.\n",
+                              device_config.num_audio_channels);
+
+            return wHalErrorCode::I2S_INVALID_NUM_CHANNELS;
+        }
+    }
+
+    uint32_t new_width;
+    if (device_config.audio_sampling_width < BITS_PER_AUDIO_SAMPLE_32)
+    {
+        new_width = BITS_PER_AUDIO_SAMPLE_16;
+    }
+    else
+    {
+        new_width = BITS_PER_AUDIO_SAMPLE_32;
+    }
+
+    if (new_width != device_config.audio_sampling_width)
+    {
+        if (fix)
+        {
+            LOG_MSG_WITH_ARGS(TraceFile::W_HAL_I2S_CPP,
+                              "Sampling width %d is not supported. "
+                              "Setting to 16\n",
+                              device_config.audio_sampling_width);
+
+            device_config.audio_sampling_width = new_width;
+        }
+        else
+        {
+            LOG_MSG_WITH_ARGS(TraceFile::W_HAL_I2S_CPP,
+                              "Sampling width %d is not supported.\n",
+                              device_config.audio_sampling_width);
+
+            return wHalErrorCode::I2S_INVALID_SAMPLING_WIDTH;
+        }
+    }
+
+    // This is a firmware limitation. Getting data through the I2S ISR
+    // is not possible at higher data rates. Switch to using the DMA
+    // to get samples at higher data rates (WF-59).
+    uint32_t MAX_DATA_BIT_RATE = 3000000;
+    uint32_t data_bit_rate     = DeviceConfig::get_data_bit_rate(device_config);
+    if (data_bit_rate >= MAX_DATA_BIT_RATE)
+    {
+        if (fix)
+        {
+            do
+            {
+                // First try lowering the sampling width, then the number of
+                // channels, then the sampling rate
+                if (device_config.audio_sampling_width >
+                    BITS_PER_AUDIO_SAMPLE_16)
+                {
+                    LOG_MSG_WITH_ARGS(TraceFile::W_HAL_I2S_CPP,
+                                      "Data bit rate "
+                                      "%d cannot be "
+                                      "supported at "
+                                      "%d bits per sample. "
+                                      "Lowering to %d "
+                                      "bits per sample\n",
+                                      data_bit_rate,
+                                      device_config.audio_sampling_width,
+                                      BITS_PER_AUDIO_SAMPLE_16);
+
+                    device_config.audio_sampling_width =
+                        BITS_PER_AUDIO_SAMPLE_16;
+
+                    data_bit_rate =
+                        DeviceConfig::get_data_bit_rate(device_config);
+
+                    if (data_bit_rate < MAX_DATA_BIT_RATE)
+                    {
+                        break;
+                    }
+                }
+
+                if (device_config.num_audio_channels > 1)
+                {
+                    LOG_MSG_WITH_ARGS(TraceFile::W_HAL_I2S_CPP,
+                                      "Data bit rate "
+                                      "%d cannot be "
+                                      "supported at "
+                                      "%d channels. "
+                                      "Lowering to 1 "
+                                      "channel\n",
+                                      data_bit_rate,
+                                      device_config.num_audio_channels);
+
+                    device_config.num_audio_channels = 1;
+
+                    data_bit_rate =
+                        DeviceConfig::get_data_bit_rate(device_config);
+
+                    if (data_bit_rate < MAX_DATA_BIT_RATE)
+                    {
+                        break;
+                    }
+                }
+
+                if (device_config.sampling_rate > AUDIO_SAMPLE_RATE_16KHz)
+                {
+                    LOG_MSG_WITH_ARGS(TraceFile::W_HAL_I2S_CPP,
+                                      "Data bit rate "
+                                      "%d cannot be "
+                                      "supported at "
+                                      "%d Hz. "
+                                      "Lowering to "
+                                      "%d Hz\n",
+                                      data_bit_rate,
+                                      device_config.sampling_rate,
+                                      AUDIO_SAMPLE_RATE_16KHz);
+
+                    device_config.sampling_rate = AUDIO_SAMPLE_RATE_16KHz;
+
+                    data_bit_rate =
+                        DeviceConfig::get_data_bit_rate(device_config);
+
+                    if (data_bit_rate < MAX_DATA_BIT_RATE)
+                    {
+                        break;
+                    }
+                }
+
+                return wHalErrorCode::I2S_INVALID_CONFIG;
+
+            } while (false);
+        }
+        else
+        {
+            LOG_MSG_WITH_ARGS(TraceFile::W_HAL_I2S_CPP,
+                              "Data bit rate %d "
+                              "cannot be supported at "
+                              "%d bits per sample, %d "
+                              "channels, and %d Hz\n",
+                              data_bit_rate,
+                              device_config.audio_sampling_width,
+                              device_config.num_audio_channels,
+                              device_config.sampling_rate);
+
+            return wHalErrorCode::I2S_INVALID_CONFIG;
+        }
+    }
+
+    return wHalErrorCode::NO_ERROR;
+}
+
+#endif // AUDIO_CORE != INVALID_CORE_NUM

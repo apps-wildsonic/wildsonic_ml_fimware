@@ -1,0 +1,244 @@
+#ifndef LIB_CONFIG_DEVICE_CONFIG_HPP
+#define LIB_CONFIG_DEVICE_CONFIG_HPP
+
+#include "WAVFile.hpp"
+#include "constants.hpp"
+
+#include <stdint.h>
+#include <time.h>
+
+/**
+ * @brief Device configuration management class
+ */
+class DeviceConfig
+{
+  public:
+    static const uint32_t SERIAL_NUMBER_LENGTH = 16;
+    static const uint32_t DEVICE_NAME_LENGTH   = 12;
+    static const uint32_t PHONE_NUMBER_LENGTH  = 16;
+    static const uint32_t SERVER_URL_LENGTH    = 64;
+
+    /**
+     * @brief Transmission mode
+     */
+    enum transmission_mode_t : uint8_t
+    {
+        MODE_2G = 0,
+        MODE_3G,
+        MODE_4G,
+    };
+
+    /**
+     * @brief Detector select
+     */
+    enum detector_select_t : uint8_t
+    {
+        NONE,
+        AI,
+        SILENCE_AMPLITUDE,
+    };
+
+    /**
+     * @brief Config flag mask
+     */
+    union config_flags_t
+    {
+        uint32_t dw;
+        struct
+        {
+            uint32_t save_only_detected_sounds     : 1;
+            uint32_t transmit_only_detected_sounds : 1;
+            uint32_t reserved                      : 30;
+        } flags;
+    };
+
+    /**
+     * @brief Date structure
+     */
+    struct date_st
+    {
+        uint8_t day;   // day of the month
+        uint8_t month; // months since January
+        uint8_t year;  // years since 1900
+        uint8_t rsvd;  // reserved
+    };
+
+    /**
+     * @brief Config page structure
+     */
+    struct config_page_st
+    {
+        uint32_t            magic_number;
+        uint32_t            version;         // Incremented on
+                                             // every config
+                                             // layout format
+                                             // change
+        uint32_t            sequence_number; // Incremented on
+                                             // every config
+                                             // change
+
+        char                serial_number[SERIAL_NUMBER_LENGTH];
+        char                device_name[DEVICE_NAME_LENGTH];
+        char                server_phone_number[PHONE_NUMBER_LENGTH];
+        char                server_url[SERVER_URL_LENGTH];
+        uint16_t            server_port;
+        uint8_t             reserved1[2];
+
+        int16_t             mic_gain_times_ten;
+        uint8_t             audio_sampling_width; // 8, 16, 24, 32
+        uint8_t             num_audio_channels;   // 1, 2
+        uint32_t            sampling_rate;
+        uint32_t            recording_length;
+        uint32_t            sleep_pause_interval;
+
+        time_t              program_time; // Time in seconds since
+                                          // 00:00:00 UTC, January
+                                          // 1, 1970
+
+        date_st             start_date;
+        date_st             end_date;
+        uint32_t            start_time_of_day; // Any time from 00:00
+                                               // to 23:59 (in seconds)
+        uint32_t            end_time_of_day;   // Any time from 00:00
+                                               // to 23:59 (in seconds)
+        uint8_t             day_of_week_mask;  // 0x7F for all days
+                                               // of the week
+
+        detector_select_t   detector;
+        uint8_t             sensitivity_AI;    // From 0 to 100
+        transmission_mode_t transmission_mode; // 2G, 3G, 4G
+
+        uint32_t            lower_cutoff_frequency;
+        uint32_t            upper_cutoff_frequency;
+
+        config_flags_t      flags;
+
+        uint32_t            reserved2[17];
+        uint32_t            checksum;
+    };
+
+    static constexpr uint8_t  INVALID_YEAR         = 0xFF;
+    static constexpr uint8_t  INVALID_MONTH        = 0xFF;
+    static constexpr uint8_t  INVALID_DAY_IN_MONTH = 0xFF;
+    static constexpr uint32_t NUM_SECONDS_IN_DAY   = 24 * 60 * 60;
+
+    // Validate HAL configuration
+    static bool               hal_validate(bool fix);
+
+    // Read and initialize device config.
+    static void               initialize(config_page_st &config_page);
+
+    // Set config page
+    static void               set_config_page(config_page_st &config_page);
+
+    // Write config page to flash.
+    static void               write_config_page_to_flash();
+
+    // Get the data bit rate
+    static uint32_t           get_data_bit_rate(config_page_st &config_page);
+
+    // Get the data bit rate
+    static uint32_t           get_data_bit_rate();
+
+    // Get wav file sample data size.
+    static uint64_t get_wav_file_sample_data_size(config_page_st &config_page);
+
+    // Get wav file sample data size.
+    static uint64_t get_wav_file_sample_data_size();
+
+    // Get file size.
+    static uint64_t get_file_size(DeviceConfig::config_page_st &config_page);
+
+    // Get file size.
+    static uint64_t get_file_size();
+
+    static config_page_st *p_page; // Global device config info
+
+  private:
+    DeviceConfig() = default;
+
+    // Generate checksum for config page.
+    static uint32_t generate_checksum();
+
+    // Validate config page.
+    static bool     validate();
+
+    // Initialize config defaults.
+    static void     initialize_config_defaults();
+};
+
+static_assert(sizeof(DeviceConfig::config_flags_t) == sizeof(uint32_t),
+              "config_flags_t size mismatch");
+static_assert(sizeof(DeviceConfig::config_page_st) == 256,
+              "config_page_st size mismatch");
+
+/**
+ * @brief Get data bit rate
+ *
+ * @return uint32_t the data bit rate
+ */
+inline uint32_t
+DeviceConfig::get_data_bit_rate(DeviceConfig::config_page_st &config_page)
+{
+    return (config_page.sampling_rate * config_page.num_audio_channels *
+            config_page.audio_sampling_width);
+}
+
+/**
+ * @brief Get data bit rate
+ *
+ * @return uint32_t the data bit rate
+ */
+inline uint32_t DeviceConfig::get_data_bit_rate()
+{
+    return get_data_bit_rate(*p_page);
+}
+
+/**
+ * @brief Get wav file sample data size
+ *
+ * @param config_page device configuration page
+ *
+ * @return uint64_t number of bytes of wav file sample data
+ */
+inline uint64_t DeviceConfig::get_wav_file_sample_data_size(
+    DeviceConfig::config_page_st &config_page)
+{
+    const uint64_t data_byte_rate = get_data_bit_rate(config_page) / CHAR_BIT;
+
+    return data_byte_rate * config_page.recording_length;
+}
+
+/**
+ * @brief Get wav file sample data size
+ *
+ * @return uint64_t number of bytes of wav file sample data
+ */
+inline uint64_t DeviceConfig::get_wav_file_sample_data_size()
+{
+    return get_wav_file_sample_data_size(*p_page);
+}
+
+/**
+ * @brief Get file size to be written to storage
+ *
+ * @param config_page device configuration page
+ * @return uint64_t number of bytes of the file
+ */
+inline uint64_t
+DeviceConfig::get_file_size(DeviceConfig::config_page_st &config_page)
+{
+    return get_wav_file_sample_data_size(config_page) + sizeof(wav_header_t);
+}
+
+/**
+ * @brief Get file size to be written to storage
+ *
+ * @return uint64_t number of bytes of the file
+ */
+inline uint64_t DeviceConfig::get_file_size()
+{
+    return get_file_size(*p_page);
+}
+
+#endif // LIB_CONFIG_DEVICE_CONFIG_HPP

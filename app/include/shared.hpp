@@ -2,6 +2,7 @@
 #define _SHARED_HPP
 
 #include "Messages.hpp"
+#include "device_config.hpp"
 
 #include "w_hal_rtc.hpp"
 
@@ -39,15 +40,17 @@ struct shared_power_mgmt_info_st
  */
 struct shared_t
 {
-    queues_info_t             queues_info;          // contains all the message
-                                                    // arrays and queues
-    w_hal_rtc_time_st         time;                 // current time
-    uint32_t                  external_memory_size; // external memory size
-    int                       core_init_done[NUM_CORES];
-    shared_storage_info_st    storage_info;    // structure containing
-                                               // Storage info
-    shared_power_mgmt_info_st power_mgmt_info; // structure containing
-                                               // power mgmt info
+    queues_info_t                queues_info;          // contains all the
+                                                       // message arrays
+                                                       // and queues
+    w_hal_rtc_time_st            time;                 // current time
+    uint32_t                     external_memory_size; // external memory size
+    int                          core_init_done[NUM_CORES];
+    DeviceConfig::config_page_st device_config;   // device configuration
+    shared_storage_info_st       storage_info;    // structure containing
+                                                  // Storage info
+    shared_power_mgmt_info_st    power_mgmt_info; // structure containing
+                                                  // power mgmt info
 };
 
 struct shared_buffers_t

@@ -2,7 +2,6 @@
 #include "AudioTask.hpp"
 
 #include "shared.hpp"
-#include "w_hal_i2s.hpp"
 #include "w_hal_pm.hpp"
 
 /**

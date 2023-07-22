@@ -1,6 +1,8 @@
 #ifndef LIB_HAL_INCLUDE_W_HAL_SD_CARD_HPP
 #define LIB_HAL_INCLUDE_W_HAL_SD_CARD_HPP
 
+#include "device_config.hpp"
+
 #include "w_hal_error_code.hpp"
 #include <stdint.h>
 
@@ -26,11 +28,24 @@ using sd_compare_files_func = bool (*)(w_hal_file_info_t *p_file_info_1,
                                        w_hal_file_info_t *p_file_info_2);
 
 /**
- * @brief : Initialises the SD card, Mounts the SD card and formats if
- * filesystem doesn't match
+ * @brief Validate sd card configuration
+ *
+ * @param device_config device configuration
+ * @param fix : fix the configuration if possible
  * @return wHalErrorCode : return enum type error code value
  */
-wHalErrorCode w_hal_sd_card_init();
+wHalErrorCode
+w_hal_sd_card_validate_config(DeviceConfig::config_page_st &device_config,
+                              bool                          fix);
+
+/**
+ * @brief : Initialises the SD card, Mounts the SD card and formats if
+ * filesystem doesn't match
+ *
+ * @param device_config device configuration
+ * @return wHalErrorCode : return enum type error code value
+ */
+wHalErrorCode w_hal_sd_card_init(DeviceConfig::config_page_st &device_config);
 
 /**
  * @brief : Unmount the SD card

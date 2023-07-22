@@ -1,7 +1,9 @@
-#if __CORE__ == OFF_CHIP_MEMORY_CORE
-
+#if OFF_CHIP_MEMORY_CORE != INVALID_CORE_NUM
 #include "w_hal_ocm.hpp"
 #include "w_hal_error_code.hpp" //Header file to enum of errors
+
+#if __CORE__ == OFF_CHIP_MEMORY_CORE
+
 #include "w_hal_ocm_internal.hpp"
 #include "w_hal_spi_shared.hpp"
 
@@ -88,9 +90,10 @@ void w_hal_ocm_set_hold(bool select)
 /**
  * @brief Off-chip memory initialization
  *
+ * @param device_config device configuration
  * @return wHalErrorCode NO_ERROR
  */
-wHalErrorCode w_hal_ocm_init()
+wHalErrorCode w_hal_ocm_init(DeviceConfig::config_page_st &device_config)
 {
     // Initialize structures
     memset(&ocm_info, 0, sizeof(ocm_info));
@@ -99,7 +102,9 @@ wHalErrorCode w_hal_ocm_init()
     wHalErrorCode error = w_hal_spi_shared_initialize();
     SYSTEM_ASSERT_EQUAL(error, wHalErrorCode::NO_ERROR);
 
-    error = w_hal_ocm_init_peripheral();
+    const uint32_t audio_data_bit_rate =
+        DeviceConfig::get_data_bit_rate(device_config);
+    error = w_hal_ocm_init_peripheral(audio_data_bit_rate);
     SYSTEM_ASSERT_EQUAL(error, wHalErrorCode::NO_ERROR);
 
     return wHalErrorCode::NO_ERROR;
@@ -255,3 +260,20 @@ wHalErrorCode w_hal_ocm_teardown()
 }
 
 #endif // __CORE__ == OFF_CHIP_MEMORY_CORE
+
+/**
+ * @brief : Validate the OCM Configuration
+ *
+ * @param device_config device configuration
+ * @param fix : fix the configuration if possible
+ * @return wHalErrorCode : return enum type error code value
+ */
+wHalErrorCode
+w_hal_ocm_validate_config(DeviceConfig::config_page_st &device_config, bool fix)
+{
+    // If there is a limit to the max SPI clock frequency, check that the
+    // requested data rate times 2 is not greater than the max.
+    return wHalErrorCode::NO_ERROR;
+}
+
+#endif // OFF_CHIP_MEMORY_CORE != INVALID_CORE_NUM

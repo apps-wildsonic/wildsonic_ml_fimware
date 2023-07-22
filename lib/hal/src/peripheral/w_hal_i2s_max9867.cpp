@@ -1,13 +1,21 @@
+#if AUDIO_CORE != INVALID_CORE_NUM
+
+#include "w_hal_i2s.hpp" //I2S header file
+#include "w_hal_i2s_internal.hpp"
+
+#include "assert.hpp"
+#include "device_config.hpp"
+#include "trace.hpp"
+
+static const int MIN_GAIN_TIMES_TEN = -180; // Min total gain offered by a codec
+static const int MAX_GAIN_TIMES_TEN = 270;  // Max total gain offered by a codec
+
 #if __CORE__ == AUDIO_CORE
 
 #include "w_hal_i2c.hpp"
-#include "w_hal_i2s.hpp" //I2S header file
-#include "w_hal_i2s_internal.hpp"
 #include "w_hal_system.hpp"
 
-#include "assert.hpp"
 #include "constants.hpp"
-#include "trace.hpp"
 
 static const uint32_t I2C_FREQUENCY         = 100000; // Standard frequency
 
@@ -15,21 +23,19 @@ static const uint8_t  MAX9867_I2C_CHANNEL   = 0x01;
 static const uint16_t MAX9867_SLAVE_ADDRESS = 0x18;
 static const uint8_t  MAX9867_REG_ADDRESS_SIZE_BYTES = 1;
 static const uint8_t  MAX9867_REG_DATA_SIZE_BYTES    = 1;
-static const int MIN_GAIN_TIMES_TEN = -180; // Min total gain offered by a codec
-static const int MAX_GAIN_TIMES_TEN = 270;  // Max total gain offered by a codec
-static const int FIRST_CYCLE_ADC_GAIN_MSB      = 120; // 12Db gain at 0xF
-                                                      // ADC_Gain value and
-                                                      // 0x0 LineIn_Gain value
+static const int      FIRST_CYCLE_ADC_GAIN_MSB       = 120; // 12Db gain at 0xF
+                                                 // ADC_Gain value and
+                                                 // 0x0 LineIn_Gain value
 
-static const int SECOND_CYCLE_ADC_GAIN_MSB     = -40; //-4Db gain at 0xF
-                                                      // ADC_Gain value and
-                                                      // 0x8 LineIn_Gain value
+static const int      SECOND_CYCLE_ADC_GAIN_MSB      = -40; //-4Db gain at 0xF
+                                                  // ADC_Gain value and
+                                                  // 0x8 LineIn_Gain value
 
-static const int THIRD_CYCLE_ADC_GAIN_LSB      = -50; //-5Db gain at 0x2
-                                                      // ADC_Gain value and
-                                                      // 0xF LineIn_Gain value
+static const int      THIRD_CYCLE_ADC_GAIN_LSB       = -50; //-5Db gain at 0x2
+                                                 // ADC_Gain value and
+                                                 // 0xF LineIn_Gain value
 
-static const int DIFFERENCE_BETWEEN_GAINS      = 10;
+static const int      DIFFERENCE_BETWEEN_GAINS       = 10;
 static const int HALF_DIFFERENCE_BETWEEN_GAINS = DIFFERENCE_BETWEEN_GAINS / 2;
 
 /**
@@ -208,28 +214,31 @@ union system_shutdown_st
 /**
  * @brief Get the gain reg field values object
  *
+ * @param desired_gain_times_ten[in]: the gain value in 0.1*Db
  * @param ADC_Gain[out]: a register value to set for specific ADC_Gain
  * @param LineIn_Gain[out]: a register value to set for specific LineIN_Gain
  */
-static void get_gain_reg_field_values(uint8_t *ADC_Gain, uint8_t *LineIn_Gain)
+static void get_gain_reg_field_values(int      desired_gain_times_ten,
+                                      uint8_t *ADC_Gain,
+                                      uint8_t *LineIn_Gain)
 {
     int quotient, remainder, reg_val;
-    quotient  = AUDIO_GAIN_TIMES_TEN / AUDIO_GAIN_DIVIDER;
-    remainder = abs(AUDIO_GAIN_TIMES_TEN % AUDIO_GAIN_DIVIDER);
-    if (AUDIO_GAIN_TIMES_TEN >= MAX_GAIN_TIMES_TEN)
+    quotient  = desired_gain_times_ten / AUDIO_GAIN_DIVIDER;
+    remainder = abs(desired_gain_times_ten % AUDIO_GAIN_DIVIDER);
+    if (desired_gain_times_ten >= MAX_GAIN_TIMES_TEN)
     {
         *LineIn_Gain = 0x0;
         *ADC_Gain    = 0x0;
-        LOG_MSG_WITH_ARGS(TraceFile::W_HAL_I2S_CPP,
+        LOG_MSG_WITH_ARGS(TraceFile::W_HAL_I2S_MXC_CPP,
                           "The gain is out of bound, After clipping the"
                           "selected gain is : %d\n",
                           (MAX_GAIN_TIMES_TEN / AUDIO_GAIN_DIVIDER));
     }
-    else if (AUDIO_GAIN_TIMES_TEN <= MIN_GAIN_TIMES_TEN)
+    else if (desired_gain_times_ten <= MIN_GAIN_TIMES_TEN)
     {
         *LineIn_Gain = 0xF;
         *ADC_Gain    = 0xF;
-        LOG_MSG_WITH_ARGS(TraceFile::W_HAL_I2S_CPP,
+        LOG_MSG_WITH_ARGS(TraceFile::W_HAL_I2S_MXC_CPP,
                           "The gain is out of bound, After clipping the"
                           "selected gain is : %d\n",
                           (MAX_GAIN_TIMES_TEN / AUDIO_GAIN_DIVIDER));
@@ -242,7 +251,7 @@ static void get_gain_reg_field_values(uint8_t *ADC_Gain, uint8_t *LineIn_Gain)
         // In first cycle the LineIn_Gain is set to 0x00 and by varying ADC_Gain
         // from 0x00 to 0x0F,we can get the total gain value in the range of
         // 12Db to 27Db
-        if (AUDIO_GAIN_TIMES_TEN >= FIRST_CYCLE_ADC_GAIN_MSB)
+        if (desired_gain_times_ten >= FIRST_CYCLE_ADC_GAIN_MSB)
         {
             *LineIn_Gain = 0x0;
             reg_val      = (MAX_GAIN_TIMES_TEN / AUDIO_GAIN_DIVIDER) - quotient;
@@ -251,7 +260,7 @@ static void get_gain_reg_field_values(uint8_t *ADC_Gain, uint8_t *LineIn_Gain)
         // In Second cycle the LineIn_Gain is set to 0x08 and by varying
         // ADC_Gain from 0x00 to 0x0F, we can get the total gain value in the
         // range of -4Db to 11Db.
-        else if (AUDIO_GAIN_TIMES_TEN >= SECOND_CYCLE_ADC_GAIN_MSB)
+        else if (desired_gain_times_ten >= SECOND_CYCLE_ADC_GAIN_MSB)
         {
             *LineIn_Gain = 0x8;
             reg_val =
@@ -267,6 +276,7 @@ static void get_gain_reg_field_values(uint8_t *ADC_Gain, uint8_t *LineIn_Gain)
             reg_val =
                 2 + (THIRD_CYCLE_ADC_GAIN_LSB / AUDIO_GAIN_DIVIDER) - quotient;
         }
+
         if (remainder == 0)
         {
             *ADC_Gain = reg_val;
@@ -275,7 +285,7 @@ static void get_gain_reg_field_values(uint8_t *ADC_Gain, uint8_t *LineIn_Gain)
         {
             if (remainder < HALF_DIFFERENCE_BETWEEN_GAINS)
             {
-                LOG_MSG_WITH_ARGS(TraceFile::W_HAL_I2S_CPP,
+                LOG_MSG_WITH_ARGS(TraceFile::W_HAL_I2S_MXC_CPP,
                                   "The gain is out of bound, After clipping the"
                                   "selected gain is : %d\n",
                                   quotient);
@@ -283,7 +293,7 @@ static void get_gain_reg_field_values(uint8_t *ADC_Gain, uint8_t *LineIn_Gain)
             }
             else
             {
-                LOG_MSG_WITH_ARGS(TraceFile::W_HAL_I2S_CPP,
+                LOG_MSG_WITH_ARGS(TraceFile::W_HAL_I2S_MXC_CPP,
                                   "The gain is out of bound, After clipping the"
                                   "selected gain is : %d\n",
                                   quotient + 1);
@@ -315,9 +325,12 @@ static void i2c_write(MAX9867_CMD address, uint8_t word)
 /**
  * @brief Initialization sequence for I2S Peripheral
  *
+ * @param device_config [in]: device configuration
+ *
  * @return wHalErrorCode error code
  */
-wHalErrorCode w_hal_i2s_init_peripheral()
+wHalErrorCode
+w_hal_i2s_init_peripheral(DeviceConfig::config_page_st &device_config)
 {
     wHalErrorCode error = w_hal_i2c_init(MAX9867_I2C_CHANNEL,
                                          whal_i2c_mode::MASTER,
@@ -326,6 +339,10 @@ wHalErrorCode w_hal_i2s_init_peripheral()
     {
         return error;
     }
+
+    // Validation should have already been done to fix the sampling rate
+    SYSTEM_ASSERT_EQUAL(device_config.audio_sampling_width,
+                        BITS_PER_AUDIO_SAMPLE_16);
 
     // Shutdown codec before configuration
     system_shutdown_st system_shutdown;
@@ -379,19 +396,21 @@ wHalErrorCode w_hal_i2s_init_peripheral()
     adc_input_st adc_input;
     adc_input.dw         = 0;
     adc_input.bits.mxinl = 2;
-    if (NUM_AUDIO_CHANNELS > 1)
+    if (device_config.num_audio_channels > 1)
     {
         adc_input.bits.mxinr = 2;
     }
     i2c_write(MAX9867_CMD::ADC_INPUT, adc_input.dw);
 
-    uint8_t ADC_Gain, LineIn_Gain;
+    uint8_t ADC_Gain = 0, LineIn_Gain = 0;
     // Set ADC gain for both left and right line-in
-    get_gain_reg_field_values(&ADC_Gain, &LineIn_Gain);
+    get_gain_reg_field_values(device_config.mic_gain_times_ten,
+                              &ADC_Gain,
+                              &LineIn_Gain);
     adc_level_st adc_level;
     adc_level.dw       = 0;
     adc_level.bits.avl = ADC_Gain;
-    if (NUM_AUDIO_CHANNELS > 1)
+    if (device_config.num_audio_channels > 1)
     {
         adc_level.bits.avr = ADC_Gain;
     }
@@ -405,7 +424,7 @@ wHalErrorCode w_hal_i2s_init_peripheral()
     i2c_write(MAX9867_CMD::LEFT_LINE_INPUT_LEVEL, left_line_input_level.dw);
 
     // Set line-input right gain
-    if (NUM_AUDIO_CHANNELS > 1)
+    if (device_config.num_audio_channels > 1)
     {
         right_line_input_level_st right_line_input_level;
         right_line_input_level.dw        = 0;
@@ -419,7 +438,7 @@ wHalErrorCode w_hal_i2s_init_peripheral()
     system_shutdown.bits.shdn_ = 1;
     system_shutdown.bits.adlen = 1;
     system_shutdown.bits.lnlen = 1;
-    if (NUM_AUDIO_CHANNELS > 1)
+    if (device_config.num_audio_channels > 1)
     {
         system_shutdown.bits.adren = 1;
         system_shutdown.bits.lnren = 1;
@@ -442,21 +461,8 @@ wHalErrorCode w_hal_i2s_init_peripheral()
 void w_hal_i2s_get_channel_lengths(uint32_t &sample_length,
                                    uint32_t &bits_per_ws)
 {
-    static_assert(BITS_PER_AUDIO_SAMPLE == BITS_PER_AUDIO_SAMPLE_16,
-                  "Only 16-bit supported");
     sample_length = 16;
     bits_per_ws   = 16;
-}
-
-/**
- * @brief Check whether SCLK and LRCLK is coming from peripheral
- *
- * @return true if SCLK and LRCLK is from peripheral
- * @return false if SCLK and LRCLK is from controller
- */
-bool w_hal_i2s_is_sck_from_peripheral()
-{
-    return false;
 }
 
 /**
@@ -488,3 +494,188 @@ wHalErrorCode w_hal_i2s_teardown_peripheral()
 }
 
 #endif // __CORE__ == AUDIO_CORE
+
+/**
+ * @brief Check whether SCLK and LRCLK is coming from peripheral
+ *
+ * @return true if SCLK and LRCLK is from peripheral
+ * @return false if SCLK and LRCLK is from controller
+ */
+bool w_hal_i2s_is_sck_from_peripheral()
+{
+    return false;
+}
+
+/**
+ * @brief : Validate the I2S Configuration
+ *
+ * @param device_config device configuration
+ * @param fix : fix the configuration if possible
+ * @return wHalErrorCode : return enum type error code value
+ */
+wHalErrorCode w_hal_i2s_peripheral_validate_config(
+    DeviceConfig::config_page_st &device_config,
+    bool                          fix)
+{
+    // Can support sampling rates from 8-48kHz
+    if (device_config.sampling_rate > AUDIO_SAMPLE_RATE_48KHz)
+    {
+        if (fix)
+        {
+            LOG_MSG_WITH_ARGS(
+                TraceFile::W_HAL_I2S_MXC_CPP,
+                "Sampling rate %d is not supported. Setting to 48kHz\n",
+                device_config.sampling_rate);
+
+            device_config.sampling_rate = AUDIO_SAMPLE_RATE_48KHz;
+            wHalErrorCode error =
+                w_hal_i2s_validate_cutoff_frequencies(device_config, fix);
+            SYSTEM_ASSERT_EQUAL(error, wHalErrorCode::NO_ERROR);
+        }
+        else
+        {
+            LOG_MSG_WITH_ARGS(TraceFile::W_HAL_I2S_MXC_CPP,
+                              "Sampling rate %d is not supported.\n",
+                              device_config.sampling_rate);
+
+            return wHalErrorCode::I2S_INVALID_SAMPLING_RATE;
+        }
+    }
+    else if (device_config.sampling_rate < AUDIO_SAMPLE_RATE_8KHz)
+    {
+        if (fix)
+        {
+            LOG_MSG_WITH_ARGS(
+                TraceFile::W_HAL_I2S_MXC_CPP,
+                "Sampling rate %d is not supported. Setting to 8kHz\n",
+                device_config.sampling_rate);
+
+            device_config.sampling_rate = AUDIO_SAMPLE_RATE_8KHz;
+            wHalErrorCode error =
+                w_hal_i2s_validate_cutoff_frequencies(device_config, fix);
+            SYSTEM_ASSERT_EQUAL(error, wHalErrorCode::NO_ERROR);
+        }
+        else
+        {
+            LOG_MSG_WITH_ARGS(TraceFile::W_HAL_I2S_MXC_CPP,
+                              "Sampling rate %d is not supported.\n",
+                              device_config.sampling_rate);
+
+            return wHalErrorCode::I2S_INVALID_SAMPLING_RATE;
+        }
+    }
+
+    // Can support 1-2 channel
+    if (device_config.num_audio_channels == 0)
+    {
+        if (fix)
+        {
+            LOG_MSG_WITH_ARGS(TraceFile::W_HAL_I2S_MXC_CPP,
+                              "Number of audio channels %d cannot be 0. "
+                              "Setting to 1\n",
+                              device_config.num_audio_channels);
+
+            device_config.num_audio_channels = 1;
+        }
+        else
+        {
+            LOG_MSG_WITH_ARGS(TraceFile::W_HAL_I2S_MXC_CPP,
+                              "Number of audio channels %d cannot be 0\n",
+                              device_config.num_audio_channels);
+
+            return wHalErrorCode::I2S_INVALID_NUM_CHANNELS;
+        }
+    }
+    else if (device_config.num_audio_channels > 2)
+    {
+        if (fix)
+        {
+            LOG_MSG_WITH_ARGS(
+                TraceFile::W_HAL_I2S_MXC_CPP,
+                "Number of audio channels %d cannot be greater than 2. "
+                "Setting to 2\n",
+                device_config.num_audio_channels);
+
+            device_config.num_audio_channels = 2;
+        }
+        else
+        {
+            LOG_MSG_WITH_ARGS(
+                TraceFile::W_HAL_I2S_MXC_CPP,
+                "Number of audio channels %d cannot be greater than 2.\n",
+                device_config.num_audio_channels);
+
+            return wHalErrorCode::I2S_INVALID_NUM_CHANNELS;
+        }
+    }
+
+    // Can only support 16-bit
+    if (device_config.audio_sampling_width != BITS_PER_AUDIO_SAMPLE_16)
+    {
+        if (fix)
+        {
+            LOG_MSG_WITH_ARGS(
+                TraceFile::W_HAL_I2S_MXC_CPP,
+                "Sampling width %d is not supported. Setting to 16 bits\n",
+                device_config.audio_sampling_width);
+
+            device_config.audio_sampling_width = BITS_PER_AUDIO_SAMPLE_16;
+        }
+        else
+        {
+
+            LOG_MSG_WITH_ARGS(TraceFile::W_HAL_I2S_MXC_CPP,
+                              "Sampling width %d is not supported.\n",
+                              device_config.audio_sampling_width);
+
+            return wHalErrorCode::I2S_INVALID_SAMPLING_WIDTH;
+        }
+    }
+
+    if (device_config.mic_gain_times_ten < MIN_GAIN_TIMES_TEN)
+    {
+        if (fix)
+        {
+            LOG_MSG_WITH_ARGS(TraceFile::W_HAL_I2S_MXC_CPP,
+                              "Mic gain 0.1*%d is not supported. "
+                              "Setting to 0.1*%d\n",
+                              device_config.mic_gain_times_ten,
+                              MIN_GAIN_TIMES_TEN);
+
+            device_config.mic_gain_times_ten = MIN_GAIN_TIMES_TEN;
+        }
+        else
+        {
+            LOG_MSG_WITH_ARGS(TraceFile::W_HAL_I2S_MXC_CPP,
+                              "Mic gain 0.1*%d is not supported.\n",
+                              device_config.mic_gain_times_ten);
+
+            return wHalErrorCode::I2S_INVALID_GAIN;
+        }
+    }
+    else if (device_config.mic_gain_times_ten > MAX_GAIN_TIMES_TEN)
+    {
+        if (fix)
+        {
+            LOG_MSG_WITH_ARGS(TraceFile::W_HAL_I2S_MXC_CPP,
+                              "Mic gain 0.1*%d is not supported. "
+                              "Setting to 0.1*%d\n",
+                              device_config.mic_gain_times_ten,
+                              MAX_GAIN_TIMES_TEN);
+
+            device_config.mic_gain_times_ten = MAX_GAIN_TIMES_TEN;
+        }
+        else
+        {
+            LOG_MSG_WITH_ARGS(TraceFile::W_HAL_I2S_MXC_CPP,
+                              "Mic gain 0.1*%d is not supported.\n",
+                              device_config.mic_gain_times_ten);
+
+            return wHalErrorCode::I2S_INVALID_GAIN;
+        }
+    }
+
+    return w_hal_i2s_validate_cutoff_frequencies(device_config, fix);
+}
+
+#endif // AUDIO_CORE != INVALID_CORE_NUM

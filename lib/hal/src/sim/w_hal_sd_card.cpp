@@ -41,11 +41,27 @@ const uint32_t  DIR_LENGTH = 2048;
 static char     root_folder[DIR_LENGTH];
 
 /**
- * @brief : Initialises the SD card, Mounts the SD card and formats if
- * filesystem doesn't match
+ * @brief Validate sd card configuration
+ *
+ * @param device_config device configuration
+ * @param fix : fix the configuration if possible
  * @return wHalErrorCode : return enum type error code value
  */
-wHalErrorCode   w_hal_sd_card_init()
+wHalErrorCode
+w_hal_sd_card_validate_config(DeviceConfig::config_page_st &device_config,
+                              bool                          fix)
+{
+    return wHalErrorCode::NO_ERROR;
+}
+
+/**
+ * @brief : Initialises the SD card, Mounts the SD card and formats if
+ * filesystem doesn't match
+ *
+ * @param device_config device configuration
+ * @return wHalErrorCode : return enum type error code value
+ */
+wHalErrorCode w_hal_sd_card_init(DeviceConfig::config_page_st &device_config)
 {
     file.open                         = false;
     file.remainingExpectedBytes       = 0;
@@ -499,19 +515,22 @@ wHalErrorCode w_hal_sd_card_write_to_file(void *      p_buffer,
         {
             wav_header_t *p_wav_header = static_cast<wav_header_t *>(p_buffer);
 
-            bool          result       = wav_file_verify_header(*p_wav_header,
-                                                 NUM_AUDIO_CHANNELS,
-                                                 AUDIO_SAMPLE_RATE,
-                                                 BITS_PER_AUDIO_SAMPLE);
+            bool          result       = wav_file_verify_header(
+                *p_wav_header,
+                DeviceConfig::p_page->num_audio_channels,
+                DeviceConfig::p_page->sampling_rate,
+                DeviceConfig::p_page->audio_sampling_width);
 
             SYSTEM_ASSERT_TRUE(result);
 
-            result = wav_file_verify_data_size(*p_wav_header,
-                                               TOTAL_WAV_FILE_SAMPLE_DATA_SIZE);
+            result = wav_file_verify_data_size(
+                *p_wav_header,
+                DeviceConfig::get_wav_file_sample_data_size());
 
             SYSTEM_ASSERT_TRUE(result);
 
-            file.remainingExpectedBytes = TOTAL_WAV_FILE_SAMPLE_DATA_SIZE;
+            file.remainingExpectedBytes =
+                DeviceConfig::get_wav_file_sample_data_size();
 
             data_offset += sizeof(wav_header_t);
         }
