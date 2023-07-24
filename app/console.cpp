@@ -11,6 +11,8 @@
 #endif
 #include "w_hal_uart.hpp"
 
+#include "re.h"
+
 #include <algorithm>
 #include <ctype.h>
 #include <stdio.h>
@@ -28,6 +30,7 @@ enum class console_config_cmd_t : uint32_t
     DATE,    // System Date
     BTPS,    // Bits per second
     NUMCH,   // Number of channels
+    GAIN,    // Audio gain
     NUM_CMDS // Number of Commands
 };
 
@@ -38,7 +41,7 @@ console_config_cmd_t console_cmd_lookup_func(char cmd[], uint32_t &arg_offset);
  *
  */
 const char *         console_cmd_lookup_table[] =
-    {"HELP", "SAMF", "RECT", "TIME", "DATE", "BTPS", "NUMCH"};
+    {"HELP", "SAMF", "RECT", "TIME", "DATE", "BTPS", "NUMCH", "GAIN"};
 
 // Ensure the length of the string table matches the enum
 static_assert((sizeof(console_cmd_lookup_table) /
@@ -251,6 +254,59 @@ static void set_num_audio_channels(const char *p_args, const size_t args_length)
         printf("\nReboot to apply changes\n");
     }
 }
+
+/**
+ * @brief Audio gain console command
+ *
+ * @param p_args arguments to the command
+ * @param args_length number of characters in the arguments
+ */
+static void set_audio_gain(const char *p_args, const size_t args_length)
+{
+    int      match_length = 0;
+    int      match_index;
+    uint32_t audio_gain_times_ten = 0;
+
+    match_index = re_match("\\d+\\.?\\d?", p_args, args_length, &match_length);
+
+    if (match_index != RE_NO_MATCH_INDEX)
+    {
+        audio_gain_times_ten = 10 * static_cast<uint32_t>(atoi(p_args));
+
+        // See if there are any digits after the decimal point
+        match_length         = 0;
+        match_index = re_match("\\.\\d", p_args, args_length, &match_length);
+
+        if (match_index != RE_NO_MATCH_INDEX)
+        {
+            // convert char to int
+            audio_gain_times_ten += p_args[match_index + 1] - '0';
+        }
+
+        uint32_t old_value = DeviceConfig::p_page->mic_gain_times_ten;
+        DeviceConfig::p_page->mic_gain_times_ten = audio_gain_times_ten;
+
+        if (!DeviceConfig::hal_validate(true))
+        {
+            printf("\nInvalid audio gain 0.1*%d\n", audio_gain_times_ten);
+            audio_gain_times_ten                     = 0;
+            DeviceConfig::p_page->mic_gain_times_ten = old_value;
+        }
+        else
+        {
+            DeviceConfig::write_config_page_to_flash();
+        }
+    }
+
+    printf("\nAudio gain set to 0.1*%d\n",
+           DeviceConfig::p_page->mic_gain_times_ten);
+
+    if (audio_gain_times_ten != 0)
+    {
+        printf("\nReboot to apply changes\n");
+    }
+}
+
 #endif // AUDIO_CORE != INVALID_CORE_NUM
 
 #if STORAGE_CORE != INVALID_CORE_NUM
@@ -348,6 +404,9 @@ static void new_character_handler(char c)
 
             case console_config_cmd_t::NUMCH:
                 set_num_audio_channels(p_args, args_length);
+                break;
+            case console_config_cmd_t::GAIN:
+                set_audio_gain(p_args, args_length);
                 break;
 #endif
 

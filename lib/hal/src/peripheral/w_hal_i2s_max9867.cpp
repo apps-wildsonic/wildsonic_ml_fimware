@@ -9,6 +9,24 @@
 
 static const int MIN_GAIN_TIMES_TEN = -180; // Min total gain offered by a codec
 static const int MAX_GAIN_TIMES_TEN = 270;  // Max total gain offered by a codec
+static const int FIRST_CYCLE_ADC_GAIN_MSB      = 120; // 12Db gain at 0xF
+                                                      // ADC_Gain value and
+                                                      // 0x0 LineIn_Gain value
+
+static const int SECOND_CYCLE_ADC_GAIN_MSB     = -40; //-4Db gain at 0xF
+                                                      // ADC_Gain value and
+                                                      // 0x8 LineIn_Gain value
+
+static const int THIRD_CYCLE_ADC_GAIN_LSB      = -50; //-5Db gain at 0x2
+                                                      // ADC_Gain value and
+                                                      // 0xF LineIn_Gain value
+
+static const int DIFFERENCE_BETWEEN_GAINS      = 10;
+static const int HALF_DIFFERENCE_BETWEEN_GAINS = DIFFERENCE_BETWEEN_GAINS / 2;
+
+static int       get_gain_reg_field_values(int      desired_gain_times_ten,
+                                           uint8_t &ADC_Gain,
+                                           uint8_t &LineIn_Gain);
 
 #if __CORE__ == AUDIO_CORE
 
@@ -23,20 +41,6 @@ static const uint8_t  MAX9867_I2C_CHANNEL   = 0x01;
 static const uint16_t MAX9867_SLAVE_ADDRESS = 0x18;
 static const uint8_t  MAX9867_REG_ADDRESS_SIZE_BYTES = 1;
 static const uint8_t  MAX9867_REG_DATA_SIZE_BYTES    = 1;
-static const int      FIRST_CYCLE_ADC_GAIN_MSB       = 120; // 12Db gain at 0xF
-                                                 // ADC_Gain value and
-                                                 // 0x0 LineIn_Gain value
-
-static const int      SECOND_CYCLE_ADC_GAIN_MSB      = -40; //-4Db gain at 0xF
-                                                  // ADC_Gain value and
-                                                  // 0x8 LineIn_Gain value
-
-static const int      THIRD_CYCLE_ADC_GAIN_LSB       = -50; //-5Db gain at 0x2
-                                                 // ADC_Gain value and
-                                                 // 0xF LineIn_Gain value
-
-static const int      DIFFERENCE_BETWEEN_GAINS       = 10;
-static const int HALF_DIFFERENCE_BETWEEN_GAINS = DIFFERENCE_BETWEEN_GAINS / 2;
 
 /**
  * @brief Register addresses for Maxim MAX9867 Codec
@@ -212,98 +216,6 @@ union system_shutdown_st
 };
 
 /**
- * @brief Get the gain reg field values object
- *
- * @param desired_gain_times_ten[in]: the gain value in 0.1*Db
- * @param ADC_Gain[out]: a register value to set for specific ADC_Gain
- * @param LineIn_Gain[out]: a register value to set for specific LineIN_Gain
- */
-static void get_gain_reg_field_values(int      desired_gain_times_ten,
-                                      uint8_t *ADC_Gain,
-                                      uint8_t *LineIn_Gain)
-{
-    int quotient, remainder, reg_val;
-    quotient  = desired_gain_times_ten / AUDIO_GAIN_DIVIDER;
-    remainder = abs(desired_gain_times_ten % AUDIO_GAIN_DIVIDER);
-    if (desired_gain_times_ten >= MAX_GAIN_TIMES_TEN)
-    {
-        *LineIn_Gain = 0x0;
-        *ADC_Gain    = 0x0;
-        LOG_MSG_WITH_ARGS(TraceFile::W_HAL_I2S_MXC_CPP,
-                          "The gain is out of bound, After clipping the"
-                          "selected gain is : %d\n",
-                          (MAX_GAIN_TIMES_TEN / AUDIO_GAIN_DIVIDER));
-    }
-    else if (desired_gain_times_ten <= MIN_GAIN_TIMES_TEN)
-    {
-        *LineIn_Gain = 0xF;
-        *ADC_Gain    = 0xF;
-        LOG_MSG_WITH_ARGS(TraceFile::W_HAL_I2S_MXC_CPP,
-                          "The gain is out of bound, After clipping the"
-                          "selected gain is : %d\n",
-                          (MAX_GAIN_TIMES_TEN / AUDIO_GAIN_DIVIDER));
-    }
-
-    // Here the gain is divided into 3 bands. LineIn_Gain will be constants in
-    // different bands,by varying ADC_Gain we will get full range of values
-    else
-    {
-        // In first cycle the LineIn_Gain is set to 0x00 and by varying ADC_Gain
-        // from 0x00 to 0x0F,we can get the total gain value in the range of
-        // 12Db to 27Db
-        if (desired_gain_times_ten >= FIRST_CYCLE_ADC_GAIN_MSB)
-        {
-            *LineIn_Gain = 0x0;
-            reg_val      = (MAX_GAIN_TIMES_TEN / AUDIO_GAIN_DIVIDER) - quotient;
-        }
-
-        // In Second cycle the LineIn_Gain is set to 0x08 and by varying
-        // ADC_Gain from 0x00 to 0x0F, we can get the total gain value in the
-        // range of -4Db to 11Db.
-        else if (desired_gain_times_ten >= SECOND_CYCLE_ADC_GAIN_MSB)
-        {
-            *LineIn_Gain = 0x8;
-            reg_val =
-                (FIRST_CYCLE_ADC_GAIN_MSB / AUDIO_GAIN_DIVIDER) - quotient - 1;
-        }
-
-        // In third cycle the LineIn_Gain is set to 0x0F and by varying ADC_Gain
-        // from 0x00 to 0x0F, we can get the total gain value in the range of
-        // -18Db to -5Db
-        else
-        {
-            *LineIn_Gain = 0xF;
-            reg_val =
-                2 + (THIRD_CYCLE_ADC_GAIN_LSB / AUDIO_GAIN_DIVIDER) - quotient;
-        }
-
-        if (remainder == 0)
-        {
-            *ADC_Gain = reg_val;
-        }
-        else
-        {
-            if (remainder < HALF_DIFFERENCE_BETWEEN_GAINS)
-            {
-                LOG_MSG_WITH_ARGS(TraceFile::W_HAL_I2S_MXC_CPP,
-                                  "The gain is out of bound, After clipping the"
-                                  "selected gain is : %d\n",
-                                  quotient);
-                *ADC_Gain = reg_val;
-            }
-            else
-            {
-                LOG_MSG_WITH_ARGS(TraceFile::W_HAL_I2S_MXC_CPP,
-                                  "The gain is out of bound, After clipping the"
-                                  "selected gain is : %d\n",
-                                  quotient + 1);
-                *ADC_Gain = reg_val + 1;
-            }
-        }
-    }
-}
-
-/**
  * @brief Write to register on codec
  *
  * @param address register address
@@ -404,9 +316,20 @@ w_hal_i2s_init_peripheral(DeviceConfig::config_page_st &device_config)
 
     uint8_t ADC_Gain = 0, LineIn_Gain = 0;
     // Set ADC gain for both left and right line-in
-    get_gain_reg_field_values(device_config.mic_gain_times_ten,
-                              &ADC_Gain,
-                              &LineIn_Gain);
+    int     new_gain_times_ten =
+        get_gain_reg_field_values(device_config.mic_gain_times_ten,
+                                  ADC_Gain,
+                                  LineIn_Gain);
+
+    if (new_gain_times_ten != device_config.mic_gain_times_ten)
+    {
+        LOG_MSG_WITH_ARGS(TraceFile::W_HAL_I2S_MXC_CPP,
+                          "Mic gain 0.1*%d is not supported. "
+                          "Setting to 0.1*%d\n",
+                          device_config.mic_gain_times_ten,
+                          new_gain_times_ten);
+    }
+
     adc_level_st adc_level;
     adc_level.dw       = 0;
     adc_level.bits.avl = ADC_Gain;
@@ -504,6 +427,92 @@ wHalErrorCode w_hal_i2s_teardown_peripheral()
 bool w_hal_i2s_is_sck_from_peripheral()
 {
     return false;
+}
+
+/**
+ * @brief Get the gain reg field values object
+ *
+ * @param desired_gain_times_ten[in]: the gain value in 0.1*Db
+ * @param ADC_Gain[out]: a register value to set for specific ADC_Gain
+ * @param LineIn_Gain[out]: a register value to set for specific LineIN_Gain
+ */
+static int get_gain_reg_field_values(int      desired_gain_times_ten,
+                                     uint8_t &ADC_Gain,
+                                     uint8_t &LineIn_Gain)
+{
+    int quotient, remainder, reg_val;
+    quotient               = desired_gain_times_ten / AUDIO_GAIN_DIVIDER;
+    remainder              = abs(desired_gain_times_ten % AUDIO_GAIN_DIVIDER);
+
+    int new_gain_times_ten = desired_gain_times_ten;
+
+    if (desired_gain_times_ten >= MAX_GAIN_TIMES_TEN)
+    {
+        LineIn_Gain        = 0x0;
+        ADC_Gain           = 0x0;
+
+        new_gain_times_ten = MAX_GAIN_TIMES_TEN;
+    }
+    else if (desired_gain_times_ten <= MIN_GAIN_TIMES_TEN)
+    {
+        LineIn_Gain        = 0xF;
+        ADC_Gain           = 0xF;
+        new_gain_times_ten = MIN_GAIN_TIMES_TEN;
+    }
+
+    // Here the gain is divided into 3 bands. LineIn_Gain will be constants in
+    // different bands,by varying ADC_Gain we will get full range of values
+    else
+    {
+        // In first cycle the LineIn_Gain is set to 0x00 and by varying ADC_Gain
+        // from 0x00 to 0x0F,we can get the total gain value in the range of
+        // 12Db to 27Db
+        if (desired_gain_times_ten >= FIRST_CYCLE_ADC_GAIN_MSB)
+        {
+            LineIn_Gain = 0x0;
+            reg_val     = (MAX_GAIN_TIMES_TEN / AUDIO_GAIN_DIVIDER) - quotient;
+        }
+
+        // In Second cycle the LineIn_Gain is set to 0x08 and by varying
+        // ADC_Gain from 0x00 to 0x0F, we can get the total gain value in the
+        // range of -4Db to 11Db.
+        else if (desired_gain_times_ten >= SECOND_CYCLE_ADC_GAIN_MSB)
+        {
+            LineIn_Gain = 0x8;
+            reg_val =
+                (FIRST_CYCLE_ADC_GAIN_MSB / AUDIO_GAIN_DIVIDER) - quotient - 1;
+        }
+
+        // In third cycle the LineIn_Gain is set to 0x0F and by varying ADC_Gain
+        // from 0x00 to 0x0F, we can get the total gain value in the range of
+        // -18Db to -5Db
+        else
+        {
+            LineIn_Gain = 0xF;
+            reg_val =
+                2 + (THIRD_CYCLE_ADC_GAIN_LSB / AUDIO_GAIN_DIVIDER) - quotient;
+        }
+
+        if (remainder == 0)
+        {
+            ADC_Gain = reg_val;
+        }
+        else
+        {
+            if (remainder < HALF_DIFFERENCE_BETWEEN_GAINS)
+            {
+                new_gain_times_ten = quotient * AUDIO_GAIN_DIVIDER;
+                ADC_Gain           = reg_val;
+            }
+            else
+            {
+                new_gain_times_ten = (quotient + 1) * AUDIO_GAIN_DIVIDER;
+                ADC_Gain           = reg_val + 1;
+            }
+        }
+    }
+
+    return new_gain_times_ten;
 }
 
 /**
@@ -632,7 +641,13 @@ wHalErrorCode w_hal_i2s_peripheral_validate_config(
         }
     }
 
-    if (device_config.mic_gain_times_ten < MIN_GAIN_TIMES_TEN)
+    uint8_t ADC_Gain = 0, LineIn_Gain = 0;
+    int     new_gain_times_ten =
+        get_gain_reg_field_values(device_config.mic_gain_times_ten,
+                                  ADC_Gain,
+                                  LineIn_Gain);
+
+    if (new_gain_times_ten != device_config.mic_gain_times_ten)
     {
         if (fix)
         {
@@ -640,30 +655,9 @@ wHalErrorCode w_hal_i2s_peripheral_validate_config(
                               "Mic gain 0.1*%d is not supported. "
                               "Setting to 0.1*%d\n",
                               device_config.mic_gain_times_ten,
-                              MIN_GAIN_TIMES_TEN);
+                              new_gain_times_ten);
 
-            device_config.mic_gain_times_ten = MIN_GAIN_TIMES_TEN;
-        }
-        else
-        {
-            LOG_MSG_WITH_ARGS(TraceFile::W_HAL_I2S_MXC_CPP,
-                              "Mic gain 0.1*%d is not supported.\n",
-                              device_config.mic_gain_times_ten);
-
-            return wHalErrorCode::I2S_INVALID_GAIN;
-        }
-    }
-    else if (device_config.mic_gain_times_ten > MAX_GAIN_TIMES_TEN)
-    {
-        if (fix)
-        {
-            LOG_MSG_WITH_ARGS(TraceFile::W_HAL_I2S_MXC_CPP,
-                              "Mic gain 0.1*%d is not supported. "
-                              "Setting to 0.1*%d\n",
-                              device_config.mic_gain_times_ten,
-                              MAX_GAIN_TIMES_TEN);
-
-            device_config.mic_gain_times_ten = MAX_GAIN_TIMES_TEN;
+            device_config.mic_gain_times_ten = new_gain_times_ten;
         }
         else
         {

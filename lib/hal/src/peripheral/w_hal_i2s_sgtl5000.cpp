@@ -18,6 +18,13 @@ static const int M6DB_MAX_GAIN_TIMES_TEN =
 static const int M6DB_MIN_GAIN_TIMES_TEN =
     -60; // Min Gain in M6DB operation, i.e reduction of gain value by 6Db than
          // normal operation
+static const int DIFFERENCE_BETWEEN_GAINS = 15;
+static const int HALF_DIFFERENCE_BETWEEN_GAINS =
+    (DIFFERENCE_BETWEEN_GAINS - 1) / 2 + 1;
+
+static int get_gain_reg_field_values(int      desired_gain_times_ten,
+                                     uint8_t &ADC_Gain,
+                                     uint8_t &adc_vol_m6db);
 
 #if __CORE__ == AUDIO_CORE
 
@@ -33,9 +40,6 @@ static const uint8_t  SGTL5000_I2C_CHANNEL   = 0x01;
 static const uint16_t SGTL5000_SLAVE_ADDRESS = 0x0A;
 static const uint8_t  SGTL5000_REG_ADDRESS_SIZE_BYTES = 2;
 static const uint8_t  SGTL5000_REG_DATA_SIZE_BYTES    = 2;
-static const int      DIFFERENCE_BETWEEN_GAINS        = 15;
-static const int      HALF_DIFFERENCE_BETWEEN_GAINS =
-    (DIFFERENCE_BETWEEN_GAINS - 1) / 2 + 1;
 
 /**
  * @brief Register addresses for TI SGTL5000 Codec
@@ -418,81 +422,6 @@ union dap_control_st
 static uint32_t i2s_sample_length;
 
 /**
- * @brief Get the gain reg field values object
- *
- * @param desired_gain_times_ten[in]: Gain value in multiple of ten
- * @param ADC_Gain[out]: Register value to set for specific ADC_Gain value
- * @param adc_vol_m6db[out]: set if desired_gain_times_ten is less than zero
- */
-static void     get_gain_reg_field_values(int      desired_gain_times_ten,
-                                          uint8_t *ADC_Gain,
-                                          uint8_t *adc_vol_m6db)
-{
-    int min_gain_times_ten;
-    int max_gain_times_ten;
-    if (desired_gain_times_ten < 0)
-    {
-        *adc_vol_m6db      = 1;
-        min_gain_times_ten = M6DB_MIN_GAIN_TIMES_TEN;
-        max_gain_times_ten = M6DB_MAX_GAIN_TIMES_TEN;
-    }
-    else
-    {
-        *adc_vol_m6db      = 0;
-        min_gain_times_ten = MIN_GAIN_TIMES_TEN;
-        max_gain_times_ten = MAX_GAIN_TIMES_TEN;
-    }
-
-    if (desired_gain_times_ten <= min_gain_times_ten)
-    {
-        LOG_MSG_WITH_ARGS(TraceFile::W_HAL_I2S_SGTL_CPP,
-                          "The gain is out of bounds, After clipping, the "
-                          "selected gain is : %d\n",
-                          min_gain_times_ten);
-        *ADC_Gain = 0x0;
-    }
-    else if (desired_gain_times_ten >= max_gain_times_ten)
-    {
-        LOG_MSG_WITH_ARGS(TraceFile::W_HAL_I2S_SGTL_CPP,
-                          "The gain is out of bounds, After clipping, the "
-                          "selected gain is : %d/10\n",
-                          max_gain_times_ten);
-        *ADC_Gain = 0xF;
-    }
-    else
-    {
-        uint8_t quotient, remainder;
-        quotient  = desired_gain_times_ten / DIFFERENCE_BETWEEN_GAINS;
-        remainder = desired_gain_times_ten % DIFFERENCE_BETWEEN_GAINS;
-        if (remainder == 0)
-        {
-            *ADC_Gain = quotient;
-        }
-        else
-        {
-            if (remainder < HALF_DIFFERENCE_BETWEEN_GAINS)
-            {
-                LOG_MSG_WITH_ARGS(
-                    TraceFile::W_HAL_I2S_SGTL_CPP,
-                    "The gain is out of bounds, After clipping, the "
-                    "selected gain is :%d\n",
-                    DIFFERENCE_BETWEEN_GAINS * quotient);
-                *ADC_Gain = quotient;
-            }
-            else
-            {
-                LOG_MSG_WITH_ARGS(
-                    TraceFile::W_HAL_I2S_SGTL_CPP,
-                    "The gain is out of bounds, After clipping, the "
-                    "selected gain is : %d\n",
-                    DIFFERENCE_BETWEEN_GAINS * (quotient + 1));
-                *ADC_Gain = quotient + 1;
-            }
-        }
-    }
-}
-
-/**
  * @brief Read from register on codec
  *
  * @param address register address
@@ -845,9 +774,20 @@ w_hal_i2s_init_peripheral(DeviceConfig::config_page_st &device_config)
     uint8_t              ADC_Gain = 0, adc_vol_m6db = 0;
     chip_ana_adc_ctrl_st chip_ana_adc_ctrl;
     chip_ana_adc_ctrl.dw = 0;
-    get_gain_reg_field_values(device_config.mic_gain_times_ten,
-                              &ADC_Gain,
-                              &adc_vol_m6db);
+    int new_gain_times_ten =
+        get_gain_reg_field_values(device_config.mic_gain_times_ten,
+                                  ADC_Gain,
+                                  adc_vol_m6db);
+
+    if (new_gain_times_ten != device_config.mic_gain_times_ten)
+    {
+        LOG_MSG_WITH_ARGS(TraceFile::W_HAL_I2S_SGTL_CPP,
+                          "Mic gain 0.1*%d is not supported. "
+                          "Setting to 0.1*%d\n",
+                          device_config.mic_gain_times_ten,
+                          new_gain_times_ten);
+    }
+
     chip_ana_adc_ctrl.bits.adc_vol_m6db = adc_vol_m6db; // ADC volume range
                                                         // reduction by 6.0 Db
     // Separate gain for two channels in stereo mode
@@ -972,6 +912,72 @@ wHalErrorCode w_hal_i2s_teardown_peripheral()
 bool w_hal_i2s_is_sck_from_peripheral()
 {
     return I2S_PERIPHERAL_MASTER;
+}
+
+/**
+ * @brief Get the gain reg field values object
+ *
+ * @param desired_gain_times_ten[in]: Gain value in multiple of ten
+ * @param ADC_Gain[out]: Register value to set for specific ADC_Gain value
+ * @param adc_vol_m6db[out]: set if desired_gain_times_ten is less than zero
+ *
+ * @param int new gain times ten if correction needed, otherwise same as input
+ */
+static int get_gain_reg_field_values(int      desired_gain_times_ten,
+                                     uint8_t &ADC_Gain,
+                                     uint8_t &adc_vol_m6db)
+{
+    int min_gain_times_ten;
+    int max_gain_times_ten;
+    if (desired_gain_times_ten < 0)
+    {
+        adc_vol_m6db       = 1;
+        min_gain_times_ten = M6DB_MIN_GAIN_TIMES_TEN;
+        max_gain_times_ten = M6DB_MAX_GAIN_TIMES_TEN;
+    }
+    else
+    {
+        adc_vol_m6db       = 0;
+        min_gain_times_ten = MIN_GAIN_TIMES_TEN;
+        max_gain_times_ten = MAX_GAIN_TIMES_TEN;
+    }
+
+    uint32_t new_gain_times_ten = desired_gain_times_ten;
+    if (desired_gain_times_ten < min_gain_times_ten)
+    {
+        new_gain_times_ten = min_gain_times_ten;
+        ADC_Gain           = 0x0;
+    }
+    else if (desired_gain_times_ten > max_gain_times_ten)
+    {
+        new_gain_times_ten = max_gain_times_ten;
+        ADC_Gain           = 0xF;
+    }
+    else
+    {
+        uint8_t quotient, remainder;
+        quotient  = desired_gain_times_ten / DIFFERENCE_BETWEEN_GAINS;
+        remainder = desired_gain_times_ten % DIFFERENCE_BETWEEN_GAINS;
+        if (remainder == 0)
+        {
+            ADC_Gain = quotient;
+        }
+        else
+        {
+            if (remainder < HALF_DIFFERENCE_BETWEEN_GAINS)
+            {
+                new_gain_times_ten = quotient * DIFFERENCE_BETWEEN_GAINS;
+                ADC_Gain           = quotient;
+            }
+            else
+            {
+                new_gain_times_ten = (quotient + 1) * DIFFERENCE_BETWEEN_GAINS;
+                ADC_Gain           = quotient + 1;
+            }
+        }
+    }
+
+    return new_gain_times_ten;
 }
 
 /**
@@ -1115,7 +1121,13 @@ wHalErrorCode w_hal_i2s_peripheral_validate_config(
         }
     }
 
-    if (device_config.mic_gain_times_ten < M6DB_MIN_GAIN_TIMES_TEN)
+    uint8_t ADC_Gain = 0, adc_vol_m6db = 0;
+    int     new_gain_times_ten =
+        get_gain_reg_field_values(device_config.mic_gain_times_ten,
+                                  ADC_Gain,
+                                  adc_vol_m6db);
+
+    if (new_gain_times_ten != device_config.mic_gain_times_ten)
     {
         if (fix)
         {
@@ -1123,30 +1135,9 @@ wHalErrorCode w_hal_i2s_peripheral_validate_config(
                               "Mic gain 0.1*%d is not supported. "
                               "Setting to 0.1*%d\n",
                               device_config.mic_gain_times_ten,
-                              M6DB_MIN_GAIN_TIMES_TEN);
+                              new_gain_times_ten);
 
-            device_config.mic_gain_times_ten = M6DB_MIN_GAIN_TIMES_TEN;
-        }
-        else
-        {
-            LOG_MSG_WITH_ARGS(TraceFile::W_HAL_I2S_SGTL_CPP,
-                              "Mic gain 0.1*%d is not supported.\n",
-                              device_config.mic_gain_times_ten);
-
-            return wHalErrorCode::I2S_INVALID_GAIN;
-        }
-    }
-    else if (device_config.mic_gain_times_ten > MAX_GAIN_TIMES_TEN)
-    {
-        if (fix)
-        {
-            LOG_MSG_WITH_ARGS(TraceFile::W_HAL_I2S_SGTL_CPP,
-                              "Mic gain 0.1*%d is not supported. "
-                              "Setting to 0.1*%d\n",
-                              device_config.mic_gain_times_ten,
-                              MAX_GAIN_TIMES_TEN);
-
-            device_config.mic_gain_times_ten = MAX_GAIN_TIMES_TEN;
+            device_config.mic_gain_times_ten = new_gain_times_ten;
         }
         else
         {
