@@ -9,6 +9,7 @@
 #include "w_hal_gsm.hpp"
 #include "w_hal_rtc.hpp"
 
+#include <inttypes.h>
 #include <string.h>
 
 const char CommTask::FILE_FORMAT_STRING[] =
@@ -55,19 +56,190 @@ const char *CommTask::SECTION_NAMES[CommTask::NUM_DATA_SECTIONS] = {
     "audio",
 };
 
+#pragma GCC diagnostic push
+#pragma GCC diagnostic ignored "-Wpedantic"
+// Right now, everything is sent over data. Some sections are sent over SMS.
+// SMS is limited to 160 characters, so we break up the sections into multiple
+// SMS messages. Every SMS message includes the device name and created_at.
+const CommTask::section_flags_st
+    CommTask::SECTION_FLAGS[CommTask::NUM_DATA_SECTIONS] = {
+        {.bits = {.send_over_data       = 1,
+                  .send_over_sms        = 0,
+                  .include_in_every_sms = 0,
+                  .reserved             = 0}}, // device_name
+        {.bits = {.send_over_data       = 1,
+                  .send_over_sms        = 0,
+                  .include_in_every_sms = 0,
+                  .reserved             = 0}}, // record_time
+        {.bits = {.send_over_data       = 1,
+                  .send_over_sms        = 1,
+                  .include_in_every_sms = 1,
+                  .reserved             = 0}}, // created_at
+        {.bits = {.send_over_data       = 1,
+                  .send_over_sms        = 0,
+                  .include_in_every_sms = 0,
+                  .reserved             = 0}}, // device_id
+        {.bits = {.send_over_data       = 1,
+                  .send_over_sms        = 0,
+                  .include_in_every_sms = 0,
+                  .reserved             = 0}}, // device_unique_id
+        {.bits = {.send_over_data       = 1,
+                  .send_over_sms        = 0,
+                  .include_in_every_sms = 0,
+                  .reserved             = 0}}, // gsm_modem_name
+        {.bits = {.send_over_data       = 1,
+                  .send_over_sms        = 0,
+                  .include_in_every_sms = 0,
+                  .reserved             = 0}}, // gsm_firmware_version
+        {.bits = {.send_over_data       = 1,
+                  .send_over_sms        = 0,
+                  .include_in_every_sms = 0,
+                  .reserved             = 0}}, // gsm_imei
+        {.bits = {.send_over_data       = 1,
+                  .send_over_sms        = 0,
+                  .include_in_every_sms = 0,
+                  .reserved             = 0}}, // gsm_imsi
+        {.bits = {.send_over_data       = 1,
+                  .send_over_sms        = 0,
+                  .include_in_every_sms = 0,
+                  .reserved             = 0}}, // gsm_iccid
+        {.bits = {.send_over_data       = 1,
+                  .send_over_sms        = 0,
+                  .include_in_every_sms = 0,
+                  .reserved             = 0}}, // gsm_operator_name
+        {.bits = {.send_over_data       = 1,
+                  .send_over_sms        = 0,
+                  .include_in_every_sms = 0,
+                  .reserved             = 0}}, // gsm_gprs_attachment
+        {.bits = {.send_over_data       = 1,
+                  .send_over_sms        = 0,
+                  .include_in_every_sms = 0,
+                  .reserved             = 0}}, // gsm_power_status
+        {.bits = {.send_over_data       = 1,
+                  .send_over_sms        = 0,
+                  .include_in_every_sms = 0,
+                  .reserved             = 0}}, // gsm_sim_lock_status
+        {.bits = {.send_over_data       = 1,
+                  .send_over_sms        = 1,
+                  .include_in_every_sms = 0,
+                  .reserved             = 0}}, // gsm_rssi
+        {.bits = {.send_over_data       = 1,
+                  .send_over_sms        = 1,
+                  .include_in_every_sms = 0,
+                  .reserved             = 0}}, // gsm_rxqual
+        {.bits = {.send_over_data       = 1,
+                  .send_over_sms        = 1,
+                  .include_in_every_sms = 0,
+                  .reserved             = 0}}, // gsm_rscp
+        {.bits = {.send_over_data       = 1,
+                  .send_over_sms        = 1,
+                  .include_in_every_sms = 0,
+                  .reserved             = 0}}, // gsm_ecno
+        {.bits = {.send_over_data       = 1,
+                  .send_over_sms        = 1,
+                  .include_in_every_sms = 0,
+                  .reserved             = 0}}, // gsm_rsrp
+        {.bits = {.send_over_data       = 1,
+                  .send_over_sms        = 1,
+                  .include_in_every_sms = 0,
+                  .reserved             = 0}}, // gsm_rsrq
+        {.bits = {.send_over_data       = 1,
+                  .send_over_sms        = 0,
+                  .include_in_every_sms = 0,
+                  .reserved             = 0}}, // gsm_boot_time
+        {.bits = {.send_over_data       = 1,
+                  .send_over_sms        = 0,
+                  .include_in_every_sms = 0,
+                  .reserved             = 0}}, // gsm_carrier_polled_time
+        {.bits = {.send_over_data       = 1,
+                  .send_over_sms        = 0,
+                  .include_in_every_sms = 0,
+                  .reserved             = 0}}, // gsm_pdp_address
+        {.bits = {.send_over_data       = 1,
+                  .send_over_sms        = 0,
+                  .include_in_every_sms = 0,
+                  .reserved             = 0}}, // gsm_location_area_code
+        {.bits = {.send_over_data       = 1,
+                  .send_over_sms        = 0,
+                  .include_in_every_sms = 0,
+                  .reserved             = 0}}, // gsm_cell_id
+        {.bits = {.send_over_data       = 1,
+                  .send_over_sms        = 0,
+                  .include_in_every_sms = 0,
+                  .reserved             = 0}}, // phone_number
+        {.bits = {.send_over_data       = 1,
+                  .send_over_sms        = 1,
+                  .include_in_every_sms = 0,
+                  .reserved             = 0}}, // storage_total_bytes_written
+        {.bits = {.send_over_data       = 1,
+                  .send_over_sms        = 1,
+                  .include_in_every_sms = 0,
+                  .reserved             = 0}}, // storage_total_capacity
+        {.bits = {.send_over_data       = 1,
+                  .send_over_sms        = 1,
+                  .include_in_every_sms = 0,
+                  .reserved             = 0}}, // battery_voltage
+        {.bits = {.send_over_data       = 1,
+                  .send_over_sms        = 1,
+                  .include_in_every_sms = 0,
+                  .reserved             = 0}}, // battery_current
+        {.bits = {.send_over_data       = 1,
+                  .send_over_sms        = 1,
+                  .include_in_every_sms = 0,
+                  .reserved             = 0}}, // battery_remaining_capacity
+        {.bits = {.send_over_data       = 1,
+                  .send_over_sms        = 1,
+                  .include_in_every_sms = 0,
+                  .reserved             = 0}}, // battery_full_charge_capacity
+        {.bits = {.send_over_data       = 1,
+                  .send_over_sms        = 1,
+                  .include_in_every_sms = 0,
+                  .reserved             = 0}}, // battery_average_current
+        {.bits = {.send_over_data       = 1,
+                  .send_over_sms        = 1,
+                  .include_in_every_sms = 0,
+                  .reserved             = 0}}, // battery_time_to_empty
+        {.bits = {.send_over_data       = 1,
+                  .send_over_sms        = 1,
+                  .include_in_every_sms = 0,
+                  .reserved             = 0}}, // battery_average_power
+        {.bits = {.send_over_data       = 1,
+                  .send_over_sms        = 1,
+                  .include_in_every_sms = 0,
+                  .reserved             = 0}}, // battery_temperature
+        {.bits = {.send_over_data       = 1,
+                  .send_over_sms        = 0,
+                  .include_in_every_sms = 0,
+                  .reserved             = 0}}, // dummy
+        {.bits = {.send_over_data       = 1,
+                  .send_over_sms        = 0,
+                  .include_in_every_sms = 0,
+                  .reserved             = 0}}, // audio
+};
+#pragma GCC diagnostic pop
+
 /**
  * @brief
  * Set up and initialization for Comm Task
  *
  * @param queues_info queue information
  */
-void CommTask::initialize(queues_info_t &queues_info)
+void                   CommTask::initialize(queues_info_t &queues_info)
 {
     Task::initialize();
 
-    m_state                    = State::WAIT_FOR_COMM_REQUEST;
-    m_handle                   = INVALID_GSM_HANDLE;
-    m_request_id               = INVALID_COMM_MSG_ID;
+    m_state      = State::WAIT_FOR_COMM_REQUEST;
+    m_handle     = INVALID_GSM_HANDLE;
+    m_request_id = INVALID_COMM_MSG_ID;
+
+    m_last_send_status_time.clear();
+    m_comm_request_time_ms          = 0;
+    m_comm_request_transfer_time_ms = 0;
+
+    strncpy(m_server_phone_number,
+            DeviceConfig::p_page->server_phone_number,
+            sizeof(m_server_phone_number));
+    m_sms_chars_remaining      = 0;
 
     // Save pointer to message array
     m_p_comm_msgs              = queues_info.comm_msgs;
@@ -541,17 +713,10 @@ uint32_t CommTask::compute_bson_document_size()
 }
 
 /**
- * @brief Prepare a data header for transfer
- *
- * @return the total size of the binary data
+ * @brief Collect section data from gsm
  */
-uint32_t CommTask::prepare_data_header()
+void CommTask::prepare_gsm_status_info()
 {
-    SYSTEM_ASSERT_NOT_EQUAL(m_request_id, INVALID_COMM_MSG_ID);
-    CommRequestMsg *p_comm_request = &m_p_comm_msgs[m_request_id];
-
-    tm              tm_struct;
-
     // Setup gprs status
     m_gsm_info.gprs_status  = w_hal_gsm_get_gprs_status();
 
@@ -579,6 +744,34 @@ uint32_t CommTask::prepare_data_header()
     w_hal_gsm_get_pdp_address(*p_section_pointer,
                               m_section_sizes[static_cast<uint32_t>(
                                   data_section_t::GSM_PDP_ADDRESS)]);
+}
+
+/**
+ * @brief Prepare source data to be transferred over SMS
+ */
+void CommTask::prepare_sms_source_data()
+{
+    prepare_gsm_status_info();
+
+    // Setup transfer time
+    w_hal_rtc_time_st transfer_time;
+    w_hal_rtc_get_time(transfer_time);
+    m_comm_request_transfer_time_ms =
+        static_cast<uint64_t>(transfer_time.time_seconds) * 1000 +
+        transfer_time.time_milliseconds;
+}
+
+/**
+ * @brief Prepare a data header for transfer
+ *
+ * @return the total size of the binary data
+ */
+uint32_t CommTask::prepare_data_header()
+{
+    SYSTEM_ASSERT_NOT_EQUAL(m_request_id, INVALID_COMM_MSG_ID);
+    CommRequestMsg *p_comm_request = &m_p_comm_msgs[m_request_id];
+
+    prepare_gsm_status_info();
 
     // Setup record time
     w_hal_rtc_time_st record_time;
@@ -594,6 +787,7 @@ uint32_t CommTask::prepare_data_header()
         static_cast<uint64_t>(transfer_time.time_seconds) * 1000 +
         transfer_time.time_milliseconds;
 
+    tm tm_struct;
     gmtime_r(&transfer_time.time_seconds, &tm_struct);
 
     // Set up file name
@@ -649,6 +843,199 @@ void CommTask::populate_end_of_document_field()
 
     m_bson_buffer_bytes_populated =
         bson_encode::get_end_of_document_field_size();
+}
+
+/**
+ * @brief Populate the sms field in buffer for transfer
+ *
+ * @param p_buffer buffer to populate
+ * @param buffer_size bytes available in buffer
+ * @param p_section_name field name
+ * @param p_section_pointer field pointer data
+ * @param data_type data type of field
+ * @param filled[out] : number of bytes filled in buffer
+ * @return true if successful
+ * @return false otherwise
+ */
+bool CommTask::fill_sms_field_in_buffer(char *              p_buffer,
+                                        uint32_t            buffer_size,
+                                        const char *        p_section_name,
+                                        const char *        p_section_pointer,
+                                        bson_encode::type_t data_type,
+                                        uint32_t &          filled)
+{
+    filled      = 0;
+
+    int ret_val = 0;
+
+#pragma GCC diagnostic push
+#pragma GCC diagnostic ignored "-Wcast-align"
+    switch (data_type)
+    {
+        case bson_encode::type_t::INT32:
+        {
+            ret_val =
+                snprintf(p_buffer,
+                         buffer_size,
+                         "\"%s\":%d,",
+                         p_section_name,
+                         *reinterpret_cast<const int32_t *>(p_section_pointer));
+            break;
+        }
+        case bson_encode::type_t::INT64:
+        {
+            ret_val =
+                snprintf(p_buffer,
+                         buffer_size,
+                         "\"%s\":%" PRId64 ",",
+                         p_section_name,
+                         *reinterpret_cast<const int64_t *>(p_section_pointer));
+            break;
+        }
+        case bson_encode::type_t::DOUBLE:
+        {
+            ret_val =
+                snprintf(p_buffer,
+                         buffer_size,
+                         "\"%s\":%lf,",
+                         p_section_name,
+                         *reinterpret_cast<const double *>(p_section_pointer));
+            break;
+        }
+        case bson_encode::type_t::STRING:
+        {
+            ret_val =
+                snprintf(p_buffer,
+                         buffer_size,
+                         "\"%s\":\"%s\",",
+                         p_section_name,
+                         reinterpret_cast<const char *>(p_section_pointer));
+            break;
+        }
+        case bson_encode::type_t::BOOLEAN:
+        {
+            if (*reinterpret_cast<const bool *>(p_section_pointer))
+            {
+                ret_val = snprintf(p_buffer,
+                                   buffer_size,
+                                   "\"%s\":true,",
+                                   p_section_name);
+            }
+            else
+            {
+                ret_val = snprintf(p_buffer,
+                                   buffer_size,
+                                   "\"%s\":false,",
+                                   p_section_name);
+            }
+            break;
+        }
+        case bson_encode::type_t::UTC_DATETIME:
+        {
+            ret_val = snprintf(
+                p_buffer,
+                buffer_size,
+                "\"%s\":%" PRId64 ",",
+                p_section_name,
+                *reinterpret_cast<const uint64_t *>(p_section_pointer));
+            break;
+        }
+        default:
+        {
+            SYSTEM_ASSERT_TRUE(false);
+        }
+    }
+#pragma GCC diagnostic pop
+
+    if (ret_val > 0)
+    {
+        filled = static_cast<uint32_t>(ret_val);
+    }
+
+    return (filled > 0) && (filled <= buffer_size);
+}
+
+/**
+ * @brief Prepare the sms buffer for transfer
+ */
+void CommTask::prepare_sms_buffer()
+{
+    uint32_t offset = 0;
+
+    static_assert(sizeof(m_bson_buffer) >= MAX_SMS_LENGTH,
+                  "SMS buffer not big enough");
+    char *const p_sms_buffer = reinterpret_cast<char *>(m_bson_buffer);
+
+    uint32_t    field_index;
+
+    // Every SMS must contain a few fields to use as an identifier
+    p_sms_buffer[offset++] = '{';
+    for (field_index = 0; field_index < NUM_DATA_SECTIONS; field_index++)
+    {
+        if (!SECTION_FLAGS[field_index].bits.include_in_every_sms)
+        {
+            continue;
+        }
+
+        uint32_t bytes_filled = 0;
+        bool     success      = fill_sms_field_in_buffer(
+            p_sms_buffer + offset,
+            m_sms_chars_remaining,
+            SECTION_NAMES[field_index],
+            reinterpret_cast<const char *>(m_section_pointers[field_index]),
+            m_section_types[field_index],
+            bytes_filled);
+        SYSTEM_ASSERT_EQUAL(success, true);
+
+        SYSTEM_ASSERT_LTEQ(static_cast<uint32_t>(bytes_filled),
+                           m_sms_chars_remaining);
+        offset += bytes_filled;
+        m_sms_chars_remaining -= bytes_filled;
+    }
+
+    // Fill as many fields as possible into the SMS buffer
+    for (field_index = m_section_index; field_index < NUM_DATA_SECTIONS;
+         field_index++)
+    {
+        // If this field is required and it has not already been added
+        // to the buffer, add it.
+        if (!SECTION_FLAGS[field_index].bits.send_over_sms ||
+            SECTION_FLAGS[field_index].bits.include_in_every_sms)
+        {
+            continue;
+        }
+
+        uint32_t bytes_filled = 0;
+        bool     success      = fill_sms_field_in_buffer(
+            p_sms_buffer + offset,
+            m_sms_chars_remaining,
+            SECTION_NAMES[field_index],
+            reinterpret_cast<const char *>(m_section_pointers[field_index]),
+            m_section_types[field_index],
+            bytes_filled);
+
+        if (!success)
+        {
+            break;
+        }
+
+        SYSTEM_ASSERT_LTEQ(static_cast<uint32_t>(bytes_filled),
+                           m_sms_chars_remaining);
+        offset += bytes_filled;
+        m_sms_chars_remaining -= bytes_filled;
+    }
+
+    // If one entry cannot fit into a single SMS message,
+    // then this is a problem
+    SYSTEM_ASSERT_GT(offset, 1);
+
+    // Every field ends with a comma.
+    // Populate last character with closed brace instead of comma.
+    p_sms_buffer[offset - 1]      = '}';
+
+    m_section_index               = field_index;
+
+    m_bson_buffer_bytes_populated = offset;
 }
 
 /**
@@ -966,14 +1353,34 @@ TaskErrorCode CommTask::run()
     {
         case State::WAIT_FOR_COMM_REQUEST:
         {
-            if (!m_abort_requests && (m_handle == INVALID_GSM_HANDLE))
+            if (m_handle == INVALID_GSM_HANDLE)
             {
-                if (w_hal_gsm_check_can_open_post_request() ==
-                    wHalErrorCode::GSM_TRANSFER_NO_HANDLE_AVAILABLE)
+                // Can't send SMS if there is no phone number
+                // to send it to
+                if (m_server_phone_number[0] != '\0')
                 {
-                    // If there is no handle available, then CommTask is not
-                    // ready to take requests
-                    break;
+                    w_hal_rtc_time_st current_time;
+                    w_hal_rtc_get_time(current_time);
+
+                    w_hal_rtc_time_delta_st delta;
+                    current_time.subtract(m_last_send_status_time, delta);
+
+                    if (delta.seconds >= SMS_SEND_STATUS_TIMEOUT_SECONDS)
+                    {
+                        m_state = State::PREPARE_SMS_SOURCE_DATA;
+                        break;
+                    }
+                }
+
+                if (!m_abort_requests)
+                {
+                    if (w_hal_gsm_check_can_open_post_request() ==
+                        wHalErrorCode::GSM_TRANSFER_NO_HANDLE_AVAILABLE)
+                    {
+                        // If there is no handle available, then CommTask is not
+                        // ready to take requests
+                        break;
+                    }
                 }
             }
 
@@ -1001,8 +1408,8 @@ TaskErrorCode CommTask::run()
             // Check if post request is open
             if (m_handle != INVALID_GSM_HANDLE)
             {
-                // If more data is available, then continue with preparing data
-                // buffer with next data
+                // If more data is available, then continue with preparing
+                // data buffer with next data
                 if (m_section_index < NUM_DATA_SECTIONS)
                 {
                     m_state = State::PREPARE_DATA_BUFFER;
@@ -1030,6 +1437,11 @@ TaskErrorCode CommTask::run()
                                                 m_handle,
                                                 static_cast<int>(total_size));
 
+            if (error == wHalErrorCode::BUSY)
+            {
+                break;
+            }
+
             SYSTEM_ASSERT_EQUAL(error, wHalErrorCode::NO_ERROR);
             SYSTEM_ASSERT_NOT_EQUAL(m_handle, INVALID_GSM_HANDLE);
 
@@ -1049,10 +1461,9 @@ TaskErrorCode CommTask::run()
         {
             // Write data binary header out
             SYSTEM_ASSERT_NOT_EQUAL(m_handle, INVALID_GSM_HANDLE);
-            error =
-                w_hal_gsm_upload(reinterpret_cast<uint8_t *>(&m_bson_buffer),
-                                 m_bson_buffer_bytes_populated,
-                                 m_handle);
+            error = w_hal_gsm_upload(m_bson_buffer,
+                                     m_bson_buffer_bytes_populated,
+                                     m_handle);
 
             if (error == wHalErrorCode::BUSY)
             {
@@ -1177,9 +1588,101 @@ TaskErrorCode CommTask::run()
             SYSTEM_ASSERT_EQUAL(error, wHalErrorCode::NO_ERROR);
 
             // No longer need to worry about handle
+            w_hal_rtc_get_time(m_last_send_status_time);
             m_handle = INVALID_GSM_HANDLE;
             m_state  = State::WAIT_FOR_COMM_REQUEST;
 
+            break;
+        }
+        case State::PREPARE_SMS_SOURCE_DATA:
+        {
+            prepare_sms_source_data();
+
+            m_state = State::OPEN_SMS_REQUEST;
+        }
+        // FALL-THROUGH
+        case State::OPEN_SMS_REQUEST:
+        {
+            error =
+                w_hal_gsm_open_sms_request(m_server_phone_number,
+                                           strlen(m_server_phone_number) + 1,
+                                           m_sms_chars_remaining);
+            SYSTEM_ASSERT_EQUAL(error, wHalErrorCode::NO_ERROR);
+
+            m_state = State::PREPARE_SMS_BUFFER;
+        }
+        // FALL-THROUGH
+        case State::PREPARE_SMS_BUFFER:
+        {
+            // Prepare data buffer
+            prepare_sms_buffer();
+
+            m_state = State::TRANSFER_SMS_BUFFER;
+        }
+        // FALL-THROUGH
+        case State::TRANSFER_SMS_BUFFER:
+        {
+            // Write data binary header out
+            error = w_hal_gsm_add_sms_content(
+                reinterpret_cast<char *>(&m_bson_buffer),
+                m_bson_buffer_bytes_populated,
+                m_sms_chars_remaining);
+
+            if (error == wHalErrorCode::BUSY)
+            {
+                break;
+            }
+            else
+            {
+                SYSTEM_ASSERT_EQUAL(error, wHalErrorCode::NO_ERROR);
+            }
+
+            m_state = State::WAIT_FOR_SMS_TRANSFER_RESPONSE;
+        }
+        // FALL-THROUGH
+        case State::WAIT_FOR_SMS_TRANSFER_RESPONSE:
+        {
+            if (w_hal_gsm_check_sms_content_uploading())
+            {
+                break;
+            }
+
+            m_state = State::CLOSE_SMS_REQUEST;
+        }
+        // FALL-THROUGH
+        case State::CLOSE_SMS_REQUEST:
+        {
+            error = w_hal_gsm_close_sms_request();
+
+            if (error == wHalErrorCode::BUSY)
+            {
+                break;
+            }
+            else
+            {
+                SYSTEM_ASSERT_EQUAL(error, wHalErrorCode::NO_ERROR);
+            }
+
+            m_state = State::WAIT_FOR_SMS_CLOSE_RESPONSE;
+        }
+        // FALL-THROUGH
+        case State::WAIT_FOR_SMS_CLOSE_RESPONSE:
+        {
+            if (!w_hal_gsm_check_sms_request_closed())
+            {
+                break;
+            }
+
+            // More data to send means we need to send another SMS
+            if (m_section_index < NUM_DATA_SECTIONS)
+            {
+                m_state = State::OPEN_SMS_REQUEST;
+            }
+            else
+            {
+                w_hal_rtc_get_time(m_last_send_status_time);
+                m_state = State::WAIT_FOR_COMM_REQUEST;
+            }
             break;
         }
         default:

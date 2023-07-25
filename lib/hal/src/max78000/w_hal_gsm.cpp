@@ -65,24 +65,25 @@ static const int REATTACH_WAIT_TIME_SECONDS       = 3;  // Time to wait
 // PDP context id type
 using pdp_context_id_t                            = uint8_t;
 
-static const pdp_context_id_t INVALID_PDP_CONTEXT_ID  = 255; // Invalid PDP
-                                                             // context ID
-static const pdp_context_id_t DEFAULT_PDP_CONTEXT_ID  = 1;   // Default PDP
-                                                             // context ID
-static const uint32_t         MAX_PHONE_NUMBER_LENGTH = 16;  // Max phone
-                                                             // number length
-static const uint32_t         MAX_FILENAME_LENGTH =
-    64;                                // Self-imposed
-                                       // restriction for
-                                       // space saving. Ublox allows 248.
-static const uint32_t BUFF_SIZE = 256; // Max internal TX and RX buffer size
-static const uint32_t IDENTIFIER_LENGTH      = 30; // max length for all
-                                                   // types of identifiers
+static const pdp_context_id_t INVALID_PDP_CONTEXT_ID = 255; // Invalid PDP
+                                                            // context ID
+static const pdp_context_id_t DEFAULT_PDP_CONTEXT_ID = 1;   // Default PDP
+                                                            // context ID
 
-static const uint32_t MIN_IMEI_LENGTH        = 15; // IMEI number length is
-                                                   // either 15 or 16 characters
-static const uint32_t MAX_IMEI_LENGTH        = 16; // IMEI number length is
-                                                   // either 15 or 16 characters
+static const uint32_t MAX_FILENAME_LENGTH    = 64;  // Self-imposed restriction
+                                                    // for space saving. Ublox
+                                                    // allows 248.
+static const uint32_t BUFF_SIZE              = 256; // Max internal TX
+                                                    // and RX buffer size
+static const uint32_t IDENTIFIER_LENGTH      = 30;  // max length for all
+                                                    // types of identifiers
+
+static const uint32_t MIN_IMEI_LENGTH        = 15; // IMEI number length
+                                                   // is either 15 or 16
+                                                   // characters
+static const uint32_t MAX_IMEI_LENGTH        = 16; // IMEI number length
+                                                   // is either 15 or 16
+                                                   // characters
 
 static const uint32_t MIN_IMSI_LENGTH        = 14; // IMSI number length is 14
 static const uint32_t MAX_IMSI_LENGTH        = 15; // IMSI number length is 15
@@ -636,8 +637,9 @@ struct ublox_info_st
                                                            // include one
                                                            // entry for null
                                                            // char
-    char phone_number[MAX_PHONE_NUMBER_LENGTH + 1];        // buffer to hold
-                                                           // phone number
+    char phone_number[MAX_PHONE_NUMBER_LENGTH];            // buffer to hold
+                                                           // device phone
+                                                           // number.
     operator_mode_t        operator_mode;                  // operator mode
     operator_format_t      operator_format;                // operator format
     gprs_attachment_t      gprs_attachment;    // GPRS attachment state
@@ -696,10 +698,39 @@ struct handle_tracker_st
 };
 
 /**
+ * @brief Tracker for SMS
+ */
+struct sms_tracker_st
+{
+    char        phone_number[MAX_PHONE_NUMBER_LENGTH]; // Server phone number
+    bool        is_open;                               // Indicates if
+                                                       // SMS is open.
+    uint8_t     request_chars_remaining;               // Indicates
+                                                       // the available
+                                                       // number of characters
+                                                       // for SMS.
+    uint8_t     transfer_chars_remaining;              // Indicates
+                                                       // the available
+                                                       // number of characters
+                                                       // for SMS transfer.
+    bool        terminator_sent;                       // Indicates if
+                                                       // terminating
+                                                       // character has
+                                                       // been sent
+    bool        is_terminated;                         // Indicates if
+                                                       // SMS is terminated
+    bool        is_closing;                            // Indicates if
+                                                       // SMS is closing
+    const char *p_sms_buffer;                          // SMS buffer
+    uint32_t    sms_buffer_size;                       // SMS buffer size
+};
+
+/**
  * @brief Tracking for requests to HAL
  */
 struct request_tracker_st
 {
+    sms_tracker_st sms_tracker; // SMS tracker
     handle_tracker_st
              handle_trackers[MAX_HANDLE_TRACKERS]; // Current
                                                    // outstanding handles
@@ -850,6 +881,18 @@ static wHalErrorCode set_http_server_port(char *   p_command_buffer,
 static wHalErrorCode set_http_timeout(char *   p_command_buffer,
                                       uint32_t buffer_size,
                                       const ublox_command_info_st *p_info);
+
+static wHalErrorCode start_sms(char *                       p_command_buffer,
+                               uint32_t                     buffer_size,
+                               const ublox_command_info_st *p_info);
+
+static wHalErrorCode send_sms_data(char *   p_command_buffer,
+                                   uint32_t buffer_size,
+                                   const ublox_command_info_st *p_info);
+
+static wHalErrorCode send_sms_terminator(char *   p_command_buffer,
+                                         uint32_t buffer_size,
+                                         const ublox_command_info_st *p_info);
 
 static wHalErrorCode write_to_ublox_file(char *   p_command_buffer,
                                          uint32_t buffer_size,
@@ -1021,6 +1064,11 @@ static wHalErrorCode handle_download_completion(char *   p_command_buffer,
                                                 uint32_t command_length,
                                                 char *   p_response_buffer,
                                                 uint32_t response_length);
+
+static wHalErrorCode handle_sms_response(char *   p_command_buffer,
+                                         uint32_t command_length,
+                                         char *   p_response_buffer,
+                                         uint32_t response_length);
 
 static wHalErrorCode handle_delete_file_response(char *   p_command_buffer,
                                                  uint32_t command_length,
@@ -1210,6 +1258,14 @@ static const ublox_command_info_st init_sequence[] = {
      "",
      &generic_send_command,
      &handle_cgdcont_read_response},
+    // Set up text mode as preferred message format
+    {"+CMGF",
+     sizeof("+CMGF") - 1,
+     at_command_type_t::SET,
+     {S3_CHARACTER, S4_CHARACTER},
+     "1",
+     &generic_send_command,
+     &handle_generic_response},
 };
 
 /**
@@ -1639,6 +1695,78 @@ static const ublox_command_info_st sms_cleanup_sequence[] = {
      "0,4",
      &generic_send_command,
      &handle_generic_response},
+};
+
+/**
+ * @brief Sequence for starting an sms to the ublox module
+ */
+static const ublox_command_info_st sms_send_first_content_sequence[] = {
+    {"+CMGS",
+     sizeof("+CMGS") - 1,
+     at_command_type_t::SET,
+     {DOWNLOAD_RESPONSE_CHARACTER, ' '},
+     "\"%s\"",
+     &start_sms,
+     &handle_download_prompt},
+    // Send characters in sms message content
+    {"",
+     sizeof("") - 1,
+     at_command_type_t::ACTION,
+     {S3_CHARACTER, S4_CHARACTER},
+     "",
+     &send_sms_data,
+     nullptr},
+};
+
+/**
+ * @brief Sequence for sending sms content to the ublox module after opening.
+ */
+static const ublox_command_info_st sms_send_content_sequence[] = {
+    // Send characters in sms message content
+    {"",
+     sizeof("") - 1,
+     at_command_type_t::ACTION,
+     {S3_CHARACTER, S4_CHARACTER},
+     "",
+     &send_sms_data,
+     nullptr},
+};
+
+/**
+ * @brief Sequence for sending the last sms content to the ublox module for the
+ * given message.
+ */
+static const ublox_command_info_st sms_send_last_content_sequence[] = {
+    // Send characters in sms message content
+    {"",
+     sizeof("") - 1,
+     at_command_type_t::ACTION,
+     {S3_CHARACTER, S4_CHARACTER},
+     "",
+     &send_sms_data,
+     nullptr},
+    // Send Ctrl-Z
+    {"\x1A",
+     sizeof("\x1A") - 1,
+     at_command_type_t::ACTION,
+     {S3_CHARACTER, S4_CHARACTER},
+     "",
+     &send_sms_terminator,
+     &handle_sms_response},
+};
+
+/**
+ * @brief Sequence for sending the termination for sms message
+ */
+static const ublox_command_info_st sms_send_termination_sequence[] = {
+    // Send Ctrl-Z
+    {"\x1A",
+     sizeof("\x1A") - 1,
+     at_command_type_t::ACTION,
+     {S3_CHARACTER, S4_CHARACTER},
+     "",
+     &send_sms_terminator,
+     &handle_sms_response},
 };
 
 /**
@@ -4927,7 +5055,41 @@ static wHalErrorCode handle_download_prompt(char *   p_command_buffer,
  */
 static void write_transfer_completion(void)
 {
-    if (request_tracker.upload_buffer_size > 0)
+    // Check if write transfer is for SMS
+    if (request_tracker.sms_tracker.is_open)
+    {
+        SYSTEM_ASSERT_FALSE(request_tracker.sms_tracker.is_terminated);
+        if (!request_tracker.sms_tracker.is_closing)
+        {
+            SYSTEM_ASSERT_GT(request_tracker.sms_tracker.sms_buffer_size, 0);
+        }
+        SYSTEM_ASSERT_GTEQ(request_tracker.sms_tracker.transfer_chars_remaining,
+                           request_tracker.sms_tracker.sms_buffer_size);
+        request_tracker.sms_tracker.transfer_chars_remaining -=
+            request_tracker.sms_tracker.sms_buffer_size;
+
+        request_tracker.sms_tracker.p_sms_buffer    = nullptr;
+        request_tracker.sms_tracker.sms_buffer_size = 0;
+
+        if (request_tracker.sms_tracker.transfer_chars_remaining == 0)
+        {
+            SYSTEM_ASSERT_TRUE(request_tracker.sms_tracker.terminator_sent);
+            SYSTEM_ASSERT_EQUAL(
+                request_tracker.sms_tracker.request_chars_remaining,
+                0);
+            request_tracker.sms_tracker.is_terminated = true;
+
+            if (request_tracker.sms_tracker.is_closing)
+            {
+                // Reset tracker
+                request_tracker.sms_tracker.terminator_sent = false;
+                request_tracker.sms_tracker.is_terminated   = false;
+                request_tracker.sms_tracker.is_closing      = false;
+                request_tracker.sms_tracker.is_open         = false;
+            }
+        }
+    }
+    else if (request_tracker.upload_buffer_size > 0)
     {
         handle_tracker_st *p_handle_tracker =
             &request_tracker.handle_trackers[request_tracker.upload_index];
@@ -4971,6 +5133,35 @@ static wHalErrorCode handle_download_completion(char *   p_command_buffer,
                                                 uint32_t command_length,
                                                 char *   p_response_buffer,
                                                 uint32_t response_length)
+{
+    wHalErrorCode error = handle_generic_response(p_command_buffer,
+                                                  command_length,
+                                                  p_response_buffer,
+                                                  response_length);
+
+    if (error == wHalErrorCode::NO_ERROR)
+    {
+        write_transfer_completion();
+    }
+
+    return error;
+}
+
+/**
+ * @brief Handler for completion of sending data for +CMGS command
+ *
+ * @param p_command_buffer the command sent to the ublox module
+ * @param command_length the length of the command string
+ * @param p_response_buffer the response from the ublox module
+ * @param response_length the length of the response string
+ * @return wHalErrorCode BUSY if command not complete yet, NO_ERROR if
+ * successful response received, GSM_ERROR if error response received,
+ * GSM_UNEXPECTED_RESPONSE if unknown response received
+ */
+static wHalErrorCode handle_sms_response(char *   p_command_buffer,
+                                         uint32_t command_length,
+                                         char *   p_response_buffer,
+                                         uint32_t response_length)
 {
     wHalErrorCode error = handle_generic_response(p_command_buffer,
                                                   command_length,
@@ -5998,6 +6189,79 @@ static wHalErrorCode set_http_timeout(char *   p_command_buffer,
 }
 
 /**
+ * @brief Send +CMGS command to the ublox module over UART to send SMS message
+ *
+ * @param p_command_buffer command write buffer
+ * @param buffer_size size of command buffer in bytes
+ * @param p_info command information to prepare into write buffer
+ * @return wHalErrorCode UART_WRITE_FAILED if failed to write, BUSY if
+ * another write is occurring, UART_WRITE_COMPLETE if write completed,
+ * NO_ERROR otherwise
+ */
+static wHalErrorCode start_sms(char *                       p_command_buffer,
+                               uint32_t                     buffer_size,
+                               const ublox_command_info_st *p_info)
+{
+    char *p_phone_number = request_tracker.sms_tracker.phone_number;
+    SYSTEM_ASSERT_NOT_EQUAL(p_phone_number[0], NULL_TERMINATOR);
+
+    return send_command(p_command_buffer,
+                        buffer_size,
+                        p_info->p_command,
+                        p_info->command_length,
+                        p_info->type,
+                        p_info->p_set_value,
+                        p_phone_number);
+}
+
+/**
+ * @brief Send SMS data to the ublox module over UART to send SMS message
+ *
+ * @param p_command_buffer command write buffer
+ * @param buffer_size size of command buffer in bytes
+ * @param p_info command information to prepare into write buffer
+ * @return wHalErrorCode UART_WRITE_FAILED if failed to write, BUSY if
+ * another write is occurring, UART_WRITE_COMPLETE if write completed,
+ * NO_ERROR otherwise
+ */
+static wHalErrorCode send_sms_data(char *   p_command_buffer,
+                                   uint32_t buffer_size,
+                                   const ublox_command_info_st *p_info)
+{
+    SYSTEM_ASSERT_NOT_EQUAL(request_tracker.sms_tracker.p_sms_buffer,
+                            static_cast<const char *>(nullptr));
+    SYSTEM_ASSERT_GT(request_tracker.sms_tracker.sms_buffer_size, 0);
+
+    return w_hal_uart_write_data(GSM_UART_CHANNEL,
+                                 reinterpret_cast<const uint8_t *>(
+                                     request_tracker.sms_tracker.p_sms_buffer),
+                                 request_tracker.sms_tracker.sms_buffer_size);
+}
+
+/**
+ * @brief Send SMS terminator to the ublox module over UART to send SMS message
+ *
+ * @param p_command_buffer command write buffer
+ * @param buffer_size size of command buffer in bytes
+ * @param p_info command information to prepare into write buffer
+ * @return wHalErrorCode UART_WRITE_FAILED if failed to write, BUSY if
+ * another write is occurring, UART_WRITE_COMPLETE if write completed,
+ * NO_ERROR otherwise
+ */
+static wHalErrorCode send_sms_terminator(char *   p_command_buffer,
+                                         uint32_t buffer_size,
+                                         const ublox_command_info_st *p_info)
+{
+    SYSTEM_ASSERT_LT(p_info->command_length, buffer_size);
+    strncpy(p_command_buffer, p_info->p_command, p_info->command_length);
+
+    return w_hal_uart_write_data(
+        GSM_UART_CHANNEL,
+        reinterpret_cast<const uint8_t *>(p_command_buffer),
+        p_info->command_length);
+}
+
+/**
  * @brief Send command to the ublox module over UART to write data to the
  * ublox filesystem
  *
@@ -6763,6 +7027,18 @@ wHalErrorCode w_hal_gsm_init(DeviceConfig::config_page_st &device_config)
         background_poll_tracker.last_time[index].clear();
     }
 
+    memset(request_tracker.sms_tracker.phone_number,
+           NULL_TERMINATOR,
+           MAX_PHONE_NUMBER_LENGTH);
+    request_tracker.sms_tracker.is_open                  = false;
+    request_tracker.sms_tracker.request_chars_remaining  = 0;
+    request_tracker.sms_tracker.transfer_chars_remaining = 0;
+    request_tracker.sms_tracker.terminator_sent          = false;
+    request_tracker.sms_tracker.is_terminated            = false;
+    request_tracker.sms_tracker.is_closing               = false;
+    request_tracker.sms_tracker.p_sms_buffer             = nullptr;
+    request_tracker.sms_tracker.sms_buffer_size          = 0;
+
     for (uint32_t index = 0; index < MAX_HANDLE_TRACKERS; index++)
     {
         request_tracker.handle_trackers[index].handle = INVALID_GSM_HANDLE;
@@ -7083,6 +7359,82 @@ static uint32_t get_next_transfer_size(handle_tracker_st *p_handle_tracker)
                         p_handle_tracker->uploaded_bytes);
 
     return size;
+}
+
+/**
+ * @brief Check if SMS needs to be done and handle it.
+ */
+static void w_hal_gsm_check_send_sms()
+{
+    if ((foreground_command_sequence_tracker.p_sequence != nullptr) ||
+        (internal_command_sequence_tracker.p_sequence != nullptr))
+    {
+        // Current sequence is active
+        return;
+    }
+
+    if (!request_tracker.sms_tracker.is_open)
+    {
+        // No open sms request
+        return;
+    }
+
+    if (request_tracker.cmd_bytes_transferred != request_tracker.cmd_size)
+    {
+        // Can't issue sms in between udwnfile commands
+        return;
+    }
+
+    if ((request_tracker.sms_tracker.sms_buffer_size == 0) &&
+        (request_tracker.sms_tracker.terminator_sent ||
+         !request_tracker.sms_tracker.is_closing))
+    {
+        // No sms buffer to send and don't need to send termination
+        return;
+    }
+
+    if (request_tracker.sms_tracker.transfer_chars_remaining == MAX_SMS_LENGTH)
+    {
+        // Send command and first portion of data.
+        // No response is expected.
+        w_hal_gsm_setup_foreground_sequence(
+            sms_send_first_content_sequence,
+            sizeof(sms_send_first_content_sequence) /
+                sizeof(ublox_command_info_st));
+    }
+    else if (!request_tracker.sms_tracker.terminator_sent)
+    {
+        if (request_tracker.sms_tracker.transfer_chars_remaining == 0)
+        {
+            SYSTEM_ASSERT_EQUAL(request_tracker.sms_tracker.sms_buffer_size, 0);
+            w_hal_gsm_setup_foreground_sequence(
+                sms_send_termination_sequence,
+                sizeof(sms_send_termination_sequence) /
+                    sizeof(ublox_command_info_st));
+            request_tracker.sms_tracker.terminator_sent = true;
+        }
+        else if (request_tracker.sms_tracker.transfer_chars_remaining ==
+                 request_tracker.sms_tracker.sms_buffer_size)
+        {
+            w_hal_gsm_setup_foreground_sequence(
+                sms_send_last_content_sequence,
+                sizeof(sms_send_last_content_sequence) /
+                    sizeof(ublox_command_info_st));
+            request_tracker.sms_tracker.terminator_sent = true;
+        }
+        else
+        {
+            w_hal_gsm_setup_foreground_sequence(
+                sms_send_content_sequence,
+                sizeof(sms_send_content_sequence) /
+                    sizeof(ublox_command_info_st));
+        }
+    }
+
+    if (foreground_command_sequence_tracker.p_sequence != nullptr)
+    {
+        w_hal_gsm_send_foreground_sequence(false);
+    }
 }
 
 /**
@@ -7467,6 +7819,219 @@ static uint32_t get_available_handle_tracker()
 }
 
 /**
+ * @brief Open a handle to a SMS request
+ *
+ * @param p_phone_number phone number for which to send SMS
+ * @param size number of characters in p_phone_number
+ * @param sms_size remaining characters in SMS request
+ * @return wHalErrorCode GSM_SMS_REQUEST_ALREADY_OPEN if SMS request is already
+ * open, NO_ERROR otherwise
+ */
+wHalErrorCode w_hal_gsm_open_sms_request(const char *p_phone_number,
+                                         uint32_t    size,
+                                         uint32_t &  sms_size)
+{
+    // Empty phone number not valid
+    SYSTEM_ASSERT_NOT_EQUAL(p_phone_number, static_cast<const char *>(nullptr));
+    SYSTEM_ASSERT_NOT_EQUAL(p_phone_number[0], NULL_TERMINATOR);
+
+    if (request_tracker.sms_tracker.is_open)
+    {
+        return wHalErrorCode::GSM_SMS_REQUEST_ALREADY_OPEN;
+    }
+
+    SYSTEM_ASSERT_FALSE(request_tracker.sms_tracker.terminator_sent);
+    SYSTEM_ASSERT_FALSE(request_tracker.sms_tracker.is_terminated);
+    SYSTEM_ASSERT_FALSE(request_tracker.sms_tracker.is_closing);
+    SYSTEM_ASSERT_EQUAL(request_tracker.sms_tracker.request_chars_remaining, 0);
+    SYSTEM_ASSERT_EQUAL(request_tracker.sms_tracker.transfer_chars_remaining,
+                        0);
+    SYSTEM_ASSERT_EQUAL(request_tracker.sms_tracker.sms_buffer_size, 0);
+    SYSTEM_ASSERT_EQUAL(request_tracker.sms_tracker.p_sms_buffer,
+                        static_cast<const char *>(nullptr));
+
+    request_tracker.sms_tracker.is_open                  = true;
+    request_tracker.sms_tracker.request_chars_remaining  = MAX_SMS_LENGTH;
+    request_tracker.sms_tracker.transfer_chars_remaining = MAX_SMS_LENGTH;
+
+    // Phone number length does not include NULL character so add 1.
+    uint32_t phone_number_length = strlen(p_phone_number) + 1;
+    SYSTEM_ASSERT_LT(phone_number_length, MAX_PHONE_NUMBER_LENGTH);
+    strcpy(request_tracker.sms_tracker.phone_number, p_phone_number);
+
+    sms_size = request_tracker.sms_tracker.transfer_chars_remaining;
+    return wHalErrorCode::NO_ERROR;
+}
+
+/**
+ * @brief Add text to SMS content
+ *
+ * @param p_text the text to add to SMS content
+ * @param size number of characters in p_text
+ * @param sms_size remaining characters in SMS request
+ * @return wHalErrorCode BUSY if hal is busy, GSM_SMS_REQUEST_NOT_OPEN if SMS
+ * request is not open, GSM_SMS_REQUEST_ALREADY_CLOSING if SMS request is
+ * already closing, GSM_SMS_REQUEST_TOO_LONG if SMS request is too long,
+ * NO_ERROR otherwise.
+ */
+wHalErrorCode
+w_hal_gsm_add_sms_content(const char *p_text, uint32_t size, uint32_t &sms_size)
+{
+    w_hal_gsm_handler();
+
+    // If sequence is ongoing, reject request
+    if (foreground_command_sequence_tracker.p_sequence != nullptr)
+    {
+        return wHalErrorCode::BUSY;
+    }
+
+    // Can't add content before uploading
+    if (!request_tracker.sms_tracker.is_open)
+    {
+        return wHalErrorCode::GSM_SMS_REQUEST_NOT_OPEN;
+    }
+
+    if (request_tracker.sms_tracker.is_closing)
+    {
+        return wHalErrorCode::GSM_SMS_REQUEST_ALREADY_CLOSING;
+    }
+
+    if (size >= request_tracker.sms_tracker.request_chars_remaining)
+    {
+        return wHalErrorCode::GSM_SMS_REQUEST_TOO_LONG;
+    }
+
+    if (request_tracker.sms_tracker.sms_buffer_size > 0)
+    {
+        return wHalErrorCode::BUSY;
+    }
+
+    // If SMS is terminated, then it is already sent. Can't add content.
+    SYSTEM_ASSERT_FALSE(request_tracker.sms_tracker.terminator_sent);
+    SYSTEM_ASSERT_FALSE(request_tracker.sms_tracker.is_terminated);
+    SYSTEM_ASSERT_GT(request_tracker.sms_tracker.transfer_chars_remaining, 0);
+
+    // Transfer bytes remaining should always be behind request bytes remaining
+    SYSTEM_ASSERT_LTEQ(request_tracker.sms_tracker.request_chars_remaining,
+                       request_tracker.sms_tracker.transfer_chars_remaining);
+
+    request_tracker.sms_tracker.request_chars_remaining -= size;
+
+    SYSTEM_ASSERT_EQUAL(request_tracker.sms_tracker.p_sms_buffer,
+                        static_cast<const char *>(nullptr));
+    request_tracker.sms_tracker.p_sms_buffer    = p_text;
+    request_tracker.sms_tracker.sms_buffer_size = size;
+
+    w_hal_gsm_handler();
+
+    return wHalErrorCode::NO_ERROR;
+}
+
+/**
+ * @brief Check if sms content for active handle is still uploading
+ *
+ * @return true if sms content for active handle is still uploading
+ * @return false otherwise
+ */
+bool w_hal_gsm_check_sms_content_uploading()
+{
+    // If sms not open, then no sms content uploading
+    if (!request_tracker.sms_tracker.is_open)
+    {
+        return false;
+    }
+
+    // If sms is open, but no buffer provided, then no sms content uploading
+    return (request_tracker.sms_tracker.sms_buffer_size > 0);
+}
+
+/**
+ * @brief Close SMS request
+ *
+ * @return wHalErrorCode BUSY if hal is busy, GSM_SMS_REQUEST_NOT_OPEN if SMS
+ * request is not open, GSM_SMS_REQUEST_ALREADY_CLOSING if SMS request is
+ * already closing, NO_ERROR otherwise.
+ */
+wHalErrorCode w_hal_gsm_close_sms_request()
+{
+    w_hal_gsm_handler();
+
+    // Can't add content before uploading
+    if (!request_tracker.sms_tracker.is_open)
+    {
+        return wHalErrorCode::GSM_SMS_REQUEST_NOT_OPEN;
+    }
+
+    if (request_tracker.sms_tracker.is_closing)
+    {
+        return wHalErrorCode::GSM_SMS_REQUEST_ALREADY_CLOSING;
+    }
+
+    if (request_tracker.sms_tracker.sms_buffer_size > 0)
+    {
+        return wHalErrorCode::BUSY;
+    }
+
+    SYSTEM_ASSERT_EQUAL(request_tracker.sms_tracker.p_sms_buffer,
+                        static_cast<const char *>(nullptr));
+    SYSTEM_ASSERT_EQUAL(request_tracker.sms_tracker.sms_buffer_size, 0);
+
+    if (request_tracker.sms_tracker.is_terminated)
+    {
+        SYSTEM_ASSERT_EQUAL(
+            request_tracker.sms_tracker.transfer_chars_remaining,
+            0);
+        SYSTEM_ASSERT_EQUAL(request_tracker.sms_tracker.request_chars_remaining,
+                            0);
+
+        // SMS is already terminated and sent. Done with SMS request.
+        request_tracker.sms_tracker.is_open = false;
+    }
+    else
+    {
+        // If sequence is ongoing, reject request
+        if (foreground_command_sequence_tracker.p_sequence != nullptr)
+        {
+            return wHalErrorCode::BUSY;
+        }
+
+        // Mark SMS for closing.
+        if (request_tracker.sms_tracker.terminator_sent)
+        {
+            // Terminator has been sent but have not gotten response yet
+            request_tracker.sms_tracker.transfer_chars_remaining =
+                request_tracker.sms_tracker.request_chars_remaining =
+                    request_tracker.sms_tracker.sms_buffer_size;
+        }
+        else
+        {
+            SYSTEM_ASSERT_EQUAL(
+                request_tracker.sms_tracker.request_chars_remaining,
+                request_tracker.sms_tracker.transfer_chars_remaining);
+            request_tracker.sms_tracker.request_chars_remaining  = 0;
+            request_tracker.sms_tracker.transfer_chars_remaining = 0;
+        }
+        request_tracker.sms_tracker.is_closing = true;
+
+        w_hal_gsm_handler();
+    }
+
+    return wHalErrorCode::NO_ERROR;
+}
+
+/**
+ * @brief Check if post request for handle is not open
+ *
+ * @param handle handle for open post request
+ * @return true if post request is still active
+ * @return false if post request does not exist or has closed
+ */
+bool w_hal_gsm_check_sms_request_closed()
+{
+    return !request_tracker.sms_tracker.is_open;
+}
+
+/**
  * @brief Check if a post request can be opened
  *
  * @return wHalErrorCode GSM_TRANSFER_NO_HANDLE_AVAILABLE if no handle,
@@ -7491,7 +8056,7 @@ wHalErrorCode w_hal_gsm_check_can_open_post_request()
  * @param handle [out] : handle for open post request
  * @param total_size : total size of all the transfers (optional)
  * @return wHalErrorCode GSM_TRANSFER_NO_HANDLE_AVAILABLE if no handle
- * available. NO_ERROR otherwise.
+ * available. BUSY if HAL is busy, NO_ERROR otherwise.
  */
 wHalErrorCode w_hal_gsm_open_post_request(const char *        p_file_name,
                                           wGsmTransferHandle &handle,
@@ -7505,6 +8070,12 @@ wHalErrorCode w_hal_gsm_open_post_request(const char *        p_file_name,
     if (index == MAX_HANDLE_TRACKERS)
     {
         return wHalErrorCode::GSM_TRANSFER_NO_HANDLE_AVAILABLE;
+    }
+
+    // Don't allow opening of POST requests if SMS is open
+    if (request_tracker.sms_tracker.is_open)
+    {
+        return wHalErrorCode::BUSY;
     }
 
     handle = w_hal_rtc_get_time();
@@ -7912,6 +8483,7 @@ wHalErrorCode w_hal_gsm_handler()
         {
             check_for_response(handle_generic_response);
 
+            w_hal_gsm_check_send_sms();
             w_hal_gsm_check_handle_close();
             w_hal_gsm_check_file_upload();
         }

@@ -73,26 +73,62 @@ class CommTask :
         NUM_DATA_SECTIONS
     };
 
+    /**
+     * @brief Flags for each data section
+     */
+    union section_flags_st
+    {
+        struct
+        {
+            uint8_t send_over_data       : 1; // When time to send status over
+                                              // SMS, send this section.
+            uint8_t send_over_sms        : 1; // When time to send status over
+                                              // SMS, send this section.
+            uint8_t include_in_every_sms : 1; // Section is required to be sent
+                                              // in every SMS.
+            uint8_t reserved             : 5; // Reserved
+        } bits;
+        uint8_t flags;
+    };
+
     static const uint32_t NUM_DATA_SECTIONS =
         static_cast<uint32_t>(data_section_t::NUM_DATA_SECTIONS);
 
     static const uint32_t SECTION_NAMES_SIZE = 64; // Size of all
                                                    // section name strings
 
-    static const uint32_t BSON_BUFFER_SIZE   = 128;
+    static const uint32_t BSON_BUFFER_SIZE   = 1536;
+    static const uint32_t SMS_BUFFER_SIZE    = BSON_BUFFER_SIZE; // Using same
+                                                                 // buffer
+                                                                 // for SMS
+                                                                 // and BSON
 
     static const uint32_t DUMMY_ALIGN_SIZE   = 4; // Size of dummy alignment
-    static const uint32_t DUMMY_ALIGN_MASK =
-        DUMMY_ALIGN_SIZE - 1; // Mask to align
-                              // to 4 byte boundary
+    static const uint32_t DUMMY_ALIGN_MASK   = DUMMY_ALIGN_SIZE - 1; // Mask to
+                                                                     // align to
+                                                                     // 4-byte
+                                                                     // boundary
 
-    static const char  FILE_FORMAT_STRING[]; // File name format string
+    static const char     FILE_FORMAT_STRING[]; // File name format string
 
     static const char *SECTION_NAMES[NUM_DATA_SECTIONS]; // Name of each section
+    static const section_flags_st SECTION_FLAGS[NUM_DATA_SECTIONS]; // Flag to
+                                                                    // include
+                                                                    // section
+                                                                    // in SMS
 
-    static const uint8_t DEVICE_ID_SIZE        = 16; // Size of the device id
-    static const uint8_t DEVICE_UNIQUE_ID_SIZE = 30; // size of the
-                                                     // device unique id
+    static const uint8_t          DEVICE_ID_SIZE          = 16; // Size of
+                                                                // the device
+                                                                // id
+    static const uint8_t          DEVICE_UNIQUE_ID_SIZE   = 30; // Size of the
+                                                                // device
+                                                                // unique id
+
+    static const uint32_t SMS_SEND_STATUS_TIMEOUT_SECONDS = 60; // Timeout
+                                                                // for
+                                                                // sending
+                                                                // status
+                                                                // over SMS
 
     /**
      * @brief State of execution in Comm Task
@@ -117,11 +153,37 @@ class CommTask :
         CLOSE_POST_REQUEST,                     // Close post request if
                                                 // last buffer in
                                                 // request series
+        PREPARE_SMS_SOURCE_DATA,                // Prepare SMS source data
+        OPEN_SMS_REQUEST,                       // Call HAL to open SMS
+                                                // request
+        PREPARE_SMS_BUFFER,                     // Populate SMS buffer
+        TRANSFER_SMS_BUFFER,                    // Call HAL to transfer SMS
+                                                // buffer
+        WAIT_FOR_SMS_TRANSFER_RESPONSE,         // Wait for SMS transfer
+                                                // response
+        CLOSE_SMS_REQUEST,                      // Call HAL to close SMS
+                                                // request
+        WAIT_FOR_SMS_CLOSE_RESPONSE,            // Wait for SMS close
+                                                // response
+    };
+
+    /**
+     * @brief State of execution in Comm Task
+     */
+    enum class sms_state_t : uint8_t
+    {
+        FIRST,
+        CHECK_TIMEOUT = FIRST,
+        OPEN_SMS_REQUEST,
+        PREPARE_SMS_BUFFER,
+        TRANSFER_SMS_BUFFER,
+        WAIT_FOR_SMS_TRANSFER_RESPONSE,
+        CLOSE_SMS_REQUEST,
+        WAIT_FOR_SMS_CLOSE_RESPONSE,
     };
 
     /**
      * @brief Structure for all GSM information
-     *
      */
     struct gsm_info_st
     {
@@ -150,6 +212,23 @@ class CommTask :
     // Populate the data footer for transfer
     void               populate_end_of_document_field();
 
+    // Collect section data from gsm
+    void               prepare_gsm_status_info();
+
+    // Prepare source data to be transferred over SMS
+    void               prepare_sms_source_data();
+
+    // Populate the sms field in buffer for transfer
+    bool               fill_sms_field_in_buffer(char *              p_buffer,
+                                                uint32_t            buffer_size,
+                                                const char *        p_section_name,
+                                                const char *        p_section_pointer,
+                                                bson_encode::type_t data_type,
+                                                uint32_t &          filled);
+
+    // Prepare SMS buffer for transfer
+    void               prepare_sms_buffer();
+
     // Prepare data header for transfer
     uint32_t           prepare_data_header();
 
@@ -161,7 +240,8 @@ class CommTask :
     wGsmTransferHandle m_handle;     // Transfer handle
     comm_request_id_t  m_request_id; // Request tracker
 
-    uint64_t           m_comm_request_time_ms;          // Time of comm request
+    w_hal_rtc_time_st  m_last_send_status_time; // Last time status was sent
+    uint64_t           m_comm_request_time_ms;  // Time of comm request
     uint64_t           m_comm_request_transfer_time_ms; // Time of comm request
                                                         // transfer
     wav_header_t       m_wav_header;                    // Header for WAV file
@@ -196,15 +276,21 @@ class CommTask :
     bool                m_abort_requests; // Flag to abort
                                           // requests
 
-    char                m_device_id[DEVICE_ID_SIZE];   // Device ID
-    char    m_device_unique_id[DEVICE_UNIQUE_ID_SIZE]; // Device unique
-                                                       // serial number
+    char                m_device_id[DEVICE_ID_SIZE];    // Device ID
+    char     m_device_unique_id[DEVICE_UNIQUE_ID_SIZE]; // Device unique
+                                                        // serial number
 
-    char    m_device_name[DEVICE_NAME_STRING_MAX_LENGTH]; // Device name string
-    char    m_file_name[FILE_NAME_MAX_LENGTH];            // File name string
+    char     m_server_phone_number[MAX_PHONE_NUMBER_LENGTH]; // Server phone
+                                                             // number string
+    uint32_t m_sms_chars_remaining; // Number of characters
+                                    // remaining in SMS
+                                    // request
 
-    uint8_t m_dummy_align[DUMMY_ALIGN_SIZE]; // Dummy alignment
-                                             // to 4 byte boundary
+    char     m_device_name[DEVICE_NAME_STRING_MAX_LENGTH]; // Device name string
+    char     m_file_name[FILE_NAME_MAX_LENGTH];            // File name string
+
+    uint8_t  m_dummy_align[DUMMY_ALIGN_SIZE]; // Dummy alignment
+                                              // to 4 byte boundary
 
     CommRequestMsg *  m_p_comm_msgs;    // Array of comm
                                         // request messages

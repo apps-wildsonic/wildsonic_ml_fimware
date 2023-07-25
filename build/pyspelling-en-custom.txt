@@ -34,6 +34,7 @@ clkdiv
 cmd
 cme
 cmee
+cmgs
 cmti
 cmux
 codec
@@ -45,6 +46,7 @@ crc
 creg
 cscon
 csq
+ctrl
 cts
 ctzv
 cusatend

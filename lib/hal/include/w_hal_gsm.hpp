@@ -37,6 +37,60 @@ wHalErrorCode w_hal_gsm_init(DeviceConfig::config_page_st &device_config);
 time_t        w_hal_gsm_get_init_time();
 
 /**
+ * @brief Open a handle to a SMS request
+ *
+ * @param p_phone_number phone number for which to send SMS
+ * @param size number of characters in p_phone_number
+ * @param sms_size remaining characters in SMS request
+ * @return wHalErrorCode GSM_SMS_REQUEST_ALREADY_OPEN if SMS request is already
+ * open, NO_ERROR otherwise
+ */
+wHalErrorCode w_hal_gsm_open_sms_request(const char *p_phone_number,
+                                         uint32_t    size,
+                                         uint32_t &  sms_size);
+
+/**
+ * @brief Add text to SMS content
+ *
+ * @param p_text the text to add to SMS content
+ * @param size number of characters in p_text
+ * @param sms_size remaining characters in SMS request
+ * @return wHalErrorCode BUSY if hal is busy, GSM_SMS_REQUEST_NOT_OPEN if SMS
+ * request is not open, GSM_SMS_REQUEST_ALREADY_CLOSING if SMS request is
+ * already closing, GSM_SMS_REQUEST_TOO_LONG if SMS request is too long,
+ * NO_ERROR otherwise.
+ */
+wHalErrorCode w_hal_gsm_add_sms_content(const char *p_text,
+                                        uint32_t    size,
+                                        uint32_t &  sms_size);
+
+/**
+ * @brief Check if sms content for active handle is still uploading
+ *
+ * @return true if sms content for active handle is still uploading
+ * @return false otherwise
+ */
+bool          w_hal_gsm_check_sms_content_uploading();
+
+/**
+ * @brief Close SMS request
+ *
+ * @return wHalErrorCode BUSY if hal is busy, GSM_SMS_REQUEST_NOT_OPEN if SMS
+ * request is not open, GSM_SMS_REQUEST_ALREADY_CLOSING if SMS request is
+ * already closing, NO_ERROR otherwise.
+ */
+wHalErrorCode w_hal_gsm_close_sms_request();
+
+/**
+ * @brief Check if post request for handle is not open
+ *
+ * @param handle handle for open post request
+ * @return true if post request is still active
+ * @return false if post request does not exist or has closed
+ */
+bool          w_hal_gsm_check_sms_request_closed();
+
+/**
  * @brief Check if there are any available file handles
  *
  * @return uint32_t number of available file handles
@@ -58,7 +112,7 @@ wHalErrorCode w_hal_gsm_check_can_open_post_request();
  * @param handle [out] : handle for open post request
  * @param total_size : total size of all the transfers (optional)
  * @return wHalErrorCode GSM_TRANSFER_NO_HANDLE_AVAILABLE if no handle
- * available. NO_ERROR otherwise.
+ * available. BUSY if HAL is busy, NO_ERROR otherwise.
  */
 wHalErrorCode
               w_hal_gsm_open_post_request(const char *        p_file_name,

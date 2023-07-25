@@ -12,8 +12,12 @@
 #include <string.h>
 #include <time.h>
 
-const uint32_t            MAX_OPEN_HANDLES = 2;
-static uint32_t           bytes_received   = 0;
+static const uint32_t     MAX_OPEN_HANDLES = 2;
+
+static bool               sms_request_open;
+static uint32_t           remaining_bytes_in_sms;
+
+static uint32_t           bytes_received;
 
 // Handle counter which is incremented with every open post request
 static wGsmTransferHandle handle_counter;
@@ -49,8 +53,12 @@ w_hal_gsm_validate_config(DeviceConfig::config_page_st &device_config, bool fix)
  */
 wHalErrorCode w_hal_gsm_init(DeviceConfig::config_page_st &device_config)
 {
-    handle_counter = 0;
-    data_counter   = 0;
+    sms_request_open       = false;
+    remaining_bytes_in_sms = 0;
+
+    bytes_received         = 0;
+    handle_counter         = 0;
+    data_counter           = 0;
 
     for (uint32_t index = 0; index < MAX_OPEN_HANDLES; index++)
     {
@@ -68,6 +76,101 @@ wHalErrorCode w_hal_gsm_init(DeviceConfig::config_page_st &device_config)
 time_t w_hal_gsm_get_init_time()
 {
     return time(nullptr);
+}
+
+/**
+ * @brief Open a handle to a SMS request
+ *
+ * @param p_phone_number phone number for which to send SMS
+ * @param size number of characters in p_phone_number
+ * @param sms_size remaining characters in SMS request
+ * @return wHalErrorCode GSM_SMS_REQUEST_ALREADY_OPEN if SMS request is already
+ * open, NO_ERROR otherwise
+ */
+wHalErrorCode w_hal_gsm_open_sms_request(const char *p_phone_number,
+                                         uint32_t    size,
+                                         uint32_t &  sms_size)
+{
+    if (sms_request_open || (remaining_bytes_in_sms > 0))
+    {
+        return wHalErrorCode::GSM_SMS_REQUEST_ALREADY_OPEN;
+    }
+
+    sms_size = remaining_bytes_in_sms = MAX_SMS_LENGTH;
+    sms_request_open                  = true;
+
+    return wHalErrorCode::NO_ERROR;
+}
+
+/**
+ * @brief Add text to SMS content
+ *
+ * @param p_text the text to add to SMS content
+ * @param size number of characters in p_text
+ * @param sms_size remaining characters in SMS request
+ * @return wHalErrorCode BUSY if hal is busy, GSM_SMS_REQUEST_NOT_OPEN if SMS
+ * request is not open, GSM_SMS_REQUEST_ALREADY_CLOSING if SMS request is
+ * already closing, GSM_SMS_REQUEST_TOO_LONG if SMS request is too long,
+ * NO_ERROR otherwise.
+ */
+wHalErrorCode
+w_hal_gsm_add_sms_content(const char *p_text, uint32_t size, uint32_t &sms_size)
+{
+    if (!sms_request_open)
+    {
+        return wHalErrorCode::GSM_SMS_REQUEST_NOT_OPEN;
+    }
+
+    if (size > remaining_bytes_in_sms)
+    {
+        return wHalErrorCode::GSM_SMS_REQUEST_TOO_LONG;
+    }
+
+    remaining_bytes_in_sms -= size;
+    sms_size = remaining_bytes_in_sms;
+
+    return wHalErrorCode::NO_ERROR;
+}
+
+/**
+ * @brief Check if sms content for active handle is still uploading
+ *
+ * @return true if sms content for active handle is still uploading
+ * @return false otherwise
+ */
+bool w_hal_gsm_check_sms_content_uploading()
+{
+    return false;
+}
+
+/**
+ * @brief Close SMS request
+ *
+ * @return wHalErrorCode BUSY if hal is busy, GSM_SMS_REQUEST_NOT_OPEN if SMS
+ * request is not open, GSM_SMS_REQUEST_ALREADY_CLOSING if SMS request is
+ * already closing, NO_ERROR otherwise.
+ */
+wHalErrorCode w_hal_gsm_close_sms_request()
+{
+    if (remaining_bytes_in_sms != 0)
+    {
+        remaining_bytes_in_sms = 0;
+    }
+    sms_request_open = false;
+
+    return wHalErrorCode::NO_ERROR;
+}
+
+/**
+ * @brief Check if post request for handle is not open
+ *
+ * @param handle handle for open post request
+ * @return true if post request is still active
+ * @return false if post request does not exist or has closed
+ */
+bool w_hal_gsm_check_sms_request_closed()
+{
+    return (remaining_bytes_in_sms == 0);
 }
 
 /**
@@ -134,7 +237,7 @@ wHalErrorCode w_hal_gsm_check_can_open_post_request()
  * @param handle [out] : handle for open post request
  * @param total_size : total size of all the transfers (optional)
  * @return wHalErrorCode GSM_TRANSFER_NO_HANDLE_AVAILABLE if no handle
- * available. NO_ERROR otherwise.
+ * available. BUSY if HAL is busy, NO_ERROR otherwise.
  */
 wHalErrorCode w_hal_gsm_open_post_request(const char *        p_file_name,
                                           wGsmTransferHandle &handle,
@@ -604,6 +707,20 @@ void w_hal_gsm_get_cell_id(const char *&p_cell_id, uint32_t &cell_id_size)
     static const char *p_id = "ABCDEF01";
     p_cell_id               = p_id;
     cell_id_size            = strlen(p_id) + 1;
+}
+
+/**
+ * @brief To get the phone number from the SIM
+ *
+ * @param p_phone_number[out]: phone number
+ * @param phone_number_size[out]: size of the phone number string
+ */
+void w_hal_gsm_get_phone_number(const char *&p_phone_number,
+                                uint32_t &   phone_number_size)
+{
+    static const char *p_phone = "1234567890";
+    p_phone_number             = p_phone;
+    phone_number_size          = strlen(p_phone) + 1;
 }
 
 /**
