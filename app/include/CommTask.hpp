@@ -6,6 +6,7 @@
 #include "Task.hpp"
 #include "WAVFile.hpp"
 #include "bson_encode.hpp"
+#include "trace.hpp"
 #include "w_hal_gsm.hpp"
 
 class CommTask :
@@ -297,14 +298,16 @@ class CommTask :
     CommHpRequestMsg *m_p_comm_hp_msgs; // Array of comm hp
                                         // request messages
 
-    CommFifoQueue *   m_p_comm_request_queue;     // request queue from
-                                                  // audio task
-    CommFifoQueue *   m_p_comm_response_queue;    // response queue to
-                                                  // audio task
-    CommHpFifoQueue * m_p_comm_hp_request_queue;  // request queue from
-                                                  // audio task
-    CommHpFifoQueue * m_p_comm_hp_response_queue; // response queue to
-                                                  // audio task
+    CommFifoQueue *   m_p_comm_request_queue;      // request queue from
+                                                   // audio task
+    CommFifoQueue *   m_p_comm_response_queue;     // response queue to
+                                                   // audio task
+    CommHpFifoQueue * m_p_comm_hp_request_queue;   // request queue from
+                                                   // audio task
+    CommHpFifoQueue * m_p_comm_hp_response_queue;  // response queue to
+                                                   // audio task
+    time_t            m_last_gsm_info_logged_time; // Last time modem was
+                                                   // queried for gsm info
 };
 
 #endif // _COMM_TASK_HPP

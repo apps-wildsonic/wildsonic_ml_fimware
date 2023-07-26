@@ -263,15 +263,17 @@ static void set_num_audio_channels(const char *p_args, const size_t args_length)
  */
 static void set_audio_gain(const char *p_args, const size_t args_length)
 {
-    int      match_length = 0;
-    int      match_index;
-    uint32_t audio_gain_times_ten = 0;
+    int  match_length = 0;
+    int  match_index;
+    int  audio_gain_times_ten = 0;
+    bool updated              = false;
 
-    match_index = re_match("\\d+\\.?\\d?", p_args, args_length, &match_length);
+    match_index =
+        re_match("-?\\d+\\.?\\d?", p_args, args_length, &match_length);
 
     if (match_index != RE_NO_MATCH_INDEX)
     {
-        audio_gain_times_ten = 10 * static_cast<uint32_t>(atoi(p_args));
+        audio_gain_times_ten = 10 * atoi(p_args);
 
         // See if there are any digits after the decimal point
         match_length         = 0;
@@ -283,7 +285,7 @@ static void set_audio_gain(const char *p_args, const size_t args_length)
             audio_gain_times_ten += p_args[match_index + 1] - '0';
         }
 
-        uint32_t old_value = DeviceConfig::p_page->mic_gain_times_ten;
+        int old_value = DeviceConfig::p_page->mic_gain_times_ten;
         DeviceConfig::p_page->mic_gain_times_ten = audio_gain_times_ten;
 
         if (!DeviceConfig::hal_validate(true))
@@ -295,13 +297,14 @@ static void set_audio_gain(const char *p_args, const size_t args_length)
         else
         {
             DeviceConfig::write_config_page_to_flash();
+            updated = true;
         }
     }
 
     printf("\nAudio gain set to 0.1*%d\n",
            DeviceConfig::p_page->mic_gain_times_ten);
 
-    if (audio_gain_times_ten != 0)
+    if (updated)
     {
         printf("\nReboot to apply changes\n");
     }

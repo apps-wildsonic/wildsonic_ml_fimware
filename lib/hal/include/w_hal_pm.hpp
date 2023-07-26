@@ -38,4 +38,10 @@ void          w_hal_pm_get_fuel_gauge_info(int32_t &voltage,
                                            int32_t &average_power,
                                            int32_t &temperature);
 
+/**
+ * @brief This will print the power management parameters on boot up
+ *
+ */
+void          w_hal_pm_print_info();
+
 #endif // LIB_HAL_INCLUDE_W_HAL_PM_HPP

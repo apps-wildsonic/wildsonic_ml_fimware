@@ -1689,6 +1689,25 @@ TaskErrorCode CommTask::run()
             break;
     }
 
+    // To log gsm parameters for every 2 minutes
+    time_t updated_time = w_hal_rtc_get_time();
+    if ((updated_time - m_last_gsm_info_logged_time) > 120)
+    {
+        LOG_MSG_WITH_ARGS_NO_PRINT(TraceFile::COMM_TASK_CPP,
+                                   "GPRS_status: %d, SIM_status: %d, RSSI: %d, "
+                                   "RXQUAL: %d, RSCP: %d, ECNO: "
+                                   "%d, RSRP: %d, RSRQ: %d\n",
+                                   m_gsm_info.gprs_status,
+                                   m_gsm_info.sim_status,
+                                   m_gsm_info.rssi,
+                                   m_gsm_info.rxqual,
+                                   m_gsm_info.rscp,
+                                   m_gsm_info.ecno,
+                                   m_gsm_info.rsrp,
+                                   m_gsm_info.rsrq);
+        m_last_gsm_info_logged_time = updated_time;
+    }
+
     return TaskErrorCode::NoError;
 }
 

@@ -136,6 +136,7 @@ wHalErrorCode w_hal_system_init(DeviceConfig::config_page_st &device_config,
 
 #if __CORE__ == PM_CORE
     w_hal_pm_init();
+    w_hal_pm_print_info();
 #endif // __CORE__ == PM_CORE
 
     // Initialize stack guard region to a known value

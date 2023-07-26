@@ -2,6 +2,7 @@
 #include "AudioTask.hpp"
 
 #include "shared.hpp"
+#include "trace.hpp"
 #include "w_hal_pm.hpp"
 
 /**
@@ -28,6 +29,22 @@ TaskErrorCode AdminTask::run()
     if (current_time - m_last_power_info_logged_time > 10)
     {
         w_hal_pm_get_fuel_gauge_info(
+            shared_glbl.power_mgmt_info.voltage,
+            shared_glbl.power_mgmt_info.current,
+            shared_glbl.power_mgmt_info.remaining_capacity,
+            shared_glbl.power_mgmt_info.full_charge_capacity,
+            shared_glbl.power_mgmt_info.average_current,
+            shared_glbl.power_mgmt_info.time_to_empty,
+            shared_glbl.power_mgmt_info.average_power,
+            shared_glbl.power_mgmt_info.temperature);
+
+        // To log the power management info for every 10 seconds
+        LOG_MSG_WITH_ARGS_NO_PRINT(
+            TraceFile::ADMIN_TASK_CPP,
+            "Battery_voltage: %d, Battery_current: "
+            "%d, Battery_remaining_capacity: %d, Battery_full_charge_capacity: "
+            "%d, Battery_average_current: %d, Battery_time_to_empty: "
+            "%d, Battery_average_power: %d, Battery_temperature: %d\n",
             shared_glbl.power_mgmt_info.voltage,
             shared_glbl.power_mgmt_info.current,
             shared_glbl.power_mgmt_info.remaining_capacity,

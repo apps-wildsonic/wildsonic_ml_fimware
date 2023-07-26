@@ -31,12 +31,25 @@ enum class TraceFile
     W_HAL_I2S_MXC_CPP,
     W_HAL_I2S_SPH_CPP,
     W_HAL_FLASH_CPP,
+    W_HAL_PM_CPP,
 };
 
 #define LOG_MSG_WITH_ARGS(trace_file, ...)                                     \
-    Trace::trace_log_with_args(__FILE__, trace_file, __LINE__, __VA_ARGS__)
+    Trace::trace_log_with_args(true,                                           \
+                               __FILE__,                                       \
+                               trace_file,                                     \
+                               __LINE__,                                       \
+                               __VA_ARGS__)
+#define LOG_MSG_WITH_ARGS_NO_PRINT(trace_file, ...)                            \
+    Trace::trace_log_with_args(false,                                          \
+                               __FILE__,                                       \
+                               trace_file,                                     \
+                               __LINE__,                                       \
+                               __VA_ARGS__)
 #define LOG_MSG(trace_file, msg)                                               \
-    Trace::trace_log(__FILE__, trace_file, __LINE__, msg);
+    Trace::trace_log(true, __FILE__, trace_file, __LINE__, msg)
+#define LOG_MSG_NO_PRINT(trace_file, msg)                                      \
+    Trace::trace_log(false, __FILE__, trace_file, __LINE__, msg);
 
 class Trace
 {
@@ -78,14 +91,16 @@ class Trace
     static void        initialize();
 
     // Add to trace log and print to console
-    static inline void trace_log(const char *file_name,
+    static inline void trace_log(bool        print,
+                                 const char *file_name,
                                  TraceFile   trace_file,
                                  uint16_t    line_number,
                                  const char *msg);
 
     // Add to trace log and print to console
     template <typename... Args>
-    static inline void trace_log_with_args(const char *file_name,
+    static inline void trace_log_with_args(bool        print,
+                                           const char *file_name,
                                            TraceFile   trace_file,
                                            uint16_t    line_number,
                                            const char *format,
@@ -189,20 +204,23 @@ inline void Trace::console_print(const char *file_name,
 /**
  * @brief Add to trace log and print to console
  *
+ * @param print flag to check whether to print on console or not
  * @param file_name caller file name
  * @param trace_file caller file
  * @param line_number line number
  * @param msg console message
  */
-inline void Trace::trace_log(const char *file_name,
+inline void Trace::trace_log(bool        print,
+                             const char *file_name,
                              TraceFile   trace_file,
                              uint16_t    line_number,
                              const char *msg)
 {
     lock();
-
-    console_print(file_name, trace_file, line_number, msg);
-
+    if (print)
+    {
+        console_print(file_name, trace_file, line_number, msg);
+    }
     trace_add_entry_to_log(trace_file, line_number);
 
     unlock();
@@ -212,6 +230,7 @@ inline void Trace::trace_log(const char *file_name,
  * @brief Add to trace log and print to console
  *
  * @tparam Args variable arguments type
+ * @param print flag to check whether to print on console or not
  * @param file_name caller file name
  * @param trace_file caller file
  * @param line_number line number
@@ -219,19 +238,24 @@ inline void Trace::trace_log(const char *file_name,
  * @param args variable number of arguments
  */
 template <typename... Args>
-inline void Trace::trace_log_with_args(const char *file_name,
+inline void Trace::trace_log_with_args(bool        print,
+                                       const char *file_name,
                                        TraceFile   trace_file,
                                        uint16_t    line_number,
                                        const char *format,
                                        Args... args)
 {
     lock();
-
-    console_print(file_name, trace_file, line_number, "");
-
+    if (print)
+    {
+        console_print(file_name, trace_file, line_number, "");
+    }
 #pragma GCC diagnostic push
 #pragma GCC diagnostic ignored "-Wformat-nonliteral"
-    printf(format, args...);
+    if (print)
+    {
+        printf(format, args...);
+    }
 #pragma GCC diagnostic pop
 
     trace_add_entry_to_log(trace_file, line_number, args...);
@@ -423,9 +447,9 @@ inline void Trace::trace_add_entry_to_log(TraceFile trace_file,
 
     if (bytes_written > space)
     {
-        // If the required contiguous space exceeds the end boundary of the log
-        // buffer but there is free space from the beginning of the buffer,
-        // then use that
+        // If the required contiguous space exceeds the end boundary of the
+        // log buffer but there is free space from the beginning of the
+        // buffer, then use that
         if ((bytes_written > spaceToWrapAround) &&
             (bytes_written <= (spaceToLogFull - spaceToWrapAround)))
         {

@@ -6,6 +6,7 @@
 #include "w_hal_system.hpp"
 
 #include "assert.hpp"
+#include "trace.hpp"
 
 #include <stdio.h>
 #include <string.h>
@@ -760,5 +761,27 @@ void w_hal_pm_get_fuel_gauge_info(int32_t &voltage,
     {
         temperature = INT_MIN;
     }
+}
+
+/**
+ * @brief This will print the power management parameters on boot up
+ *
+ */
+void w_hal_pm_print_info()
+{
+    LOG_MSG_WITH_ARGS(
+        TraceFile::W_HAL_PM_CPP,
+        "Battery_voltage: %d, Battery_current: %d, Battery_remaining_capacity: "
+        "%d, Battery_full_charge_capacity: %d, Battery_average_current: %d, "
+        "Battery_time_to_empty: %d, Battery_average_power: %d, "
+        "Battery_temperature: %d\n",
+        pm_state.fuel_gauge.voltage,
+        pm_state.fuel_gauge.current,
+        pm_state.fuel_gauge.remaining_capacity,
+        pm_state.fuel_gauge.full_charge_capacity,
+        pm_state.fuel_gauge.average_current,
+        pm_state.fuel_gauge.time_to_empty,
+        pm_state.fuel_gauge.average_power * 10,
+        ((pm_state.fuel_gauge.temperature - 2732) / 10));
 }
 #endif // __CORE__ == PM_CORE
