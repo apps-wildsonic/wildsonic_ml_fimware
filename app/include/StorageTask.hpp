@@ -78,6 +78,8 @@ class StorageTask :
      */
     enum class State : uint8_t
     {
+        FIRST,
+        CHECK_FOR_SPACE = FIRST,
         WAIT_FOR_REQUEST,      // Initial State - waiting for request
         SETUP_TIMESTAMP,       // Setup new timestamp for next file
         CHECK_FOLDER_CREATION, // Check if folders need to be created, if so,
@@ -104,6 +106,8 @@ class StorageTask :
      */
     enum class TraceState : uint8_t
     {
+        FIRST,
+        CHECK_FOR_SPACE = FIRST,
         CHECK_NEW_TRACE_DATA, // Initial State - waiting for new data to write
         WRITE_FILE,           // Write data to file
         WAIT_FOR_WRITE_FILE,  // Wait for data to finish writing
@@ -208,13 +212,20 @@ class StorageTask :
     // Handle saving of trace log
     bool        handle_save_trace_log();
 
-    uint32_t    m_recording_length;    // Recording length
-                                       // in seconds
-    uint32_t    m_total_wav_file_size; // Total size of wav file
-                                       // to be written to file system
-
-    file_tracker_st    m_file_tracker;    // File tracker
-    request_tracker_st m_request_tracker; // Request tracker
+    bool        m_abort_requests;            // Flag to abort requests
+    uint32_t    m_recording_length;          // Recording length
+                                             // in seconds
+    uint32_t    m_total_wav_file_size;       // Total size of wav file
+                                             // to be written to file system
+    uint32_t    m_sd_card_slack_space;       // The slack space to
+                                             // check before the SD
+                                             // card gets to full
+    uint32_t    m_slack_space_for_trace_log; // The slack space to
+                                             // check before the SD
+                                             // card gets to full to
+                                             // load trace log data
+    file_tracker_st    m_file_tracker;       // File tracker
+    request_tracker_st m_request_tracker;    // Request tracker
 
     TraceState         m_trace_state;        // Trace save flow state
     file_tracker_st    m_trace_file_tracker; // File tracker for trace file

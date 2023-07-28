@@ -639,12 +639,15 @@ void StorageTask::initialize(queues_info_t &queues_info)
     const uint32_t wav_file_data_size =
         DeviceConfig::get_wav_file_sample_data_size();
 
-    m_recording_length         = DeviceConfig::p_page->recording_length;
+    m_recording_length          = DeviceConfig::p_page->recording_length;
 
     // WAV file size in bytes to be written
-    m_total_wav_file_size      = sizeof(wav_header_t) + wav_file_data_size;
-
-    m_file_tracker.file_handle = nullptr;
+    m_total_wav_file_size       = sizeof(wav_header_t) + wav_file_data_size;
+    // Slack space of 10 WAV file size
+    m_sd_card_slack_space       = 10 * m_total_wav_file_size;
+    // Slack space for trace log data before the sd card gets full
+    m_slack_space_for_trace_log = 1024 * 1024; // 1MB
+    m_file_tracker.file_handle  = nullptr;
     m_file_tracker.bytes_written_in_write_chunk       = 0;
     m_file_tracker.bytes_written_in_file              = 0;
 
@@ -656,7 +659,8 @@ void StorageTask::initialize(queues_info_t &queues_info)
     m_request_tracker.current_request_id              = INVALID_STORAGE_MSG_ID;
     m_request_tracker.next_request_id                 = INVALID_STORAGE_MSG_ID;
     m_request_tracker.current_offset_in_buffer        = 0;
-    m_request_tracker.state                           = State::WAIT_FOR_REQUEST;
+    m_request_tracker.state                           = State::FIRST;
+    m_trace_state                                     = TraceState::FIRST;
 
     // Save pointer to message array
     m_p_storage_msgs           = queues_info.storage_msgs;
@@ -697,6 +701,7 @@ void StorageTask::initialize(queues_info_t &queues_info)
     shared_glbl.storage_info.total_bytes_written =
         (total_size - w_hal_sd_card_get_free_space());
     w_hal_rtc_get_time(m_last_capacity_check_time);
+    m_abort_requests = false;
 }
 
 /**
@@ -948,6 +953,20 @@ bool StorageTask::handle_save_trace_log()
 
     switch (m_trace_state)
     {
+        case TraceState::CHECK_FOR_SPACE:
+        {
+            SYSTEM_ASSERT_EQUAL(m_p_current_trace_buffer,
+                                static_cast<uint8_t *>(nullptr));
+            if ((shared_glbl.storage_info.total_sd_card_capacity -
+                 shared_glbl.storage_info.total_bytes_written) <
+                m_slack_space_for_trace_log)
+            {
+                busy = true;
+                break;
+            }
+            m_trace_state = TraceState::CHECK_NEW_TRACE_DATA;
+        }
+        // FALL-THROUGH
         case TraceState::CHECK_NEW_TRACE_DATA:
         {
             SYSTEM_ASSERT_EQUAL(m_p_current_trace_buffer,
@@ -1036,7 +1055,7 @@ bool StorageTask::handle_save_trace_log()
             error = w_hal_sd_card_handler();
             if (error != wHalErrorCode::BUSY)
             {
-                m_trace_state = TraceState::CHECK_NEW_TRACE_DATA;
+                m_trace_state = TraceState::FIRST;
                 busy          = false;
             }
             break;
@@ -1076,6 +1095,79 @@ TaskErrorCode StorageTask::run()
 
     switch (m_request_tracker.state)
     {
+        case State::CHECK_FOR_SPACE:
+        {
+            // If a file is open, no need to check for space
+            // and can move on to next switch-case
+            if (m_file_tracker.file_handle == static_cast<wFileHandle>(nullptr))
+            {
+                // Get free space. If it is less than slack space,
+                // we need to start aborting requests.
+                if ((shared_glbl.storage_info.total_sd_card_capacity -
+                     shared_glbl.storage_info.total_bytes_written) <
+                    m_sd_card_slack_space)
+                {
+                    if (!m_abort_requests)
+                    {
+                        LOG_MSG(TraceFile::STORAGE_TASK_CPP,
+                                "The SD card is Full\n");
+                    }
+                    m_abort_requests = true;
+                }
+
+                if (m_abort_requests)
+                {
+                    // Abort storage request id and next storage request id
+                    if (m_request_tracker.current_request_id !=
+                        INVALID_STORAGE_MSG_ID)
+                    {
+                        StorageRequestMsg *p_storage_request =
+                            &m_p_storage_msgs[m_request_tracker
+                                                  .next_request_id];
+
+                        p_storage_request->set_status(MsgStatus::ABORT);
+                        m_p_storage_response_queue->push(
+                            m_request_tracker.current_request_id);
+                        m_request_tracker.current_request_id =
+                            INVALID_STORAGE_MSG_ID;
+                    }
+
+                    if (m_request_tracker.next_request_id !=
+                        INVALID_STORAGE_MSG_ID)
+                    {
+                        StorageRequestMsg *p_storage_request =
+                            &m_p_storage_msgs[m_request_tracker
+                                                  .next_request_id];
+
+                        p_storage_request->set_status(MsgStatus::ABORT);
+                        m_p_storage_response_queue->push(
+                            m_request_tracker.next_request_id);
+                        m_request_tracker.next_request_id =
+                            INVALID_STORAGE_MSG_ID;
+                    }
+
+                    // Do the same with the buffers in the queue
+                    while (true)
+                    {
+                        storage_request_id_t request_id;
+                        if (m_p_storage_request_queue->pop(request_id) == false)
+                        {
+                            break;
+                        }
+
+                        StorageRequestMsg *p_storage_request =
+                            &m_p_storage_msgs[request_id];
+                        // Abort the request and send it back
+                        p_storage_request->set_status(MsgStatus::ABORT);
+                        m_p_storage_response_queue->push(request_id);
+                    }
+                    break;
+                }
+            }
+            m_request_tracker.state = State::WAIT_FOR_REQUEST;
+            break;
+        }
+        // FALL-THROUGH
         case State::WAIT_FOR_REQUEST:
         {
             SYSTEM_ASSERT_EQUAL(m_request_tracker.current_request_id,
@@ -1373,7 +1465,7 @@ TaskErrorCode StorageTask::run()
                 if (m_request_tracker.current_request_id ==
                     INVALID_STORAGE_MSG_ID)
                 {
-                    m_request_tracker.state = State::WAIT_FOR_REQUEST;
+                    m_request_tracker.state = State::FIRST;
                 }
                 else
                 {
@@ -1427,7 +1519,7 @@ TaskErrorCode StorageTask::run()
 
             if (m_request_tracker.current_request_id == INVALID_STORAGE_MSG_ID)
             {
-                m_request_tracker.state = State::WAIT_FOR_REQUEST;
+                m_request_tracker.state = State::FIRST;
             }
             else
             {
