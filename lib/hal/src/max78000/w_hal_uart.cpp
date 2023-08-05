@@ -175,10 +175,16 @@ wHalErrorCode w_hal_uart_init(uint8_t channel, uint32_t baud_rate)
     NVIC_EnableIRQ(MXC_UART_GET_IRQ(channel));
 #endif
 
+    mxc_uart_clock_t uart_clock = MXC_UART_APB_CLK;
+    if ((IBRO_FREQ % baud_rate) == 0)
+    {
+        uart_clock = MXC_UART_IBRO_CLK;
+    }
+
     // Initialize the UART
     if ((error = MXC_UART_Init(MXC_UART_GET_UART(channel),
                                baud_rate,
-                               MXC_UART_APB_CLK)) != E_NO_ERROR)
+                               uart_clock)) != E_NO_ERROR)
     {
         LOG_MSG_WITH_ARGS(TraceFile::W_HAL_UART_CPP,
                           "Error initializing UART. Got MXC Error %d\n",
@@ -493,9 +499,15 @@ wHalErrorCode w_hal_uart_flush(uint8_t channel)
  */
 wHalErrorCode w_hal_uart_set_baud_rate(uint8_t channel, uint32_t baud_rate)
 {
+    mxc_uart_clock_t uart_clock = MXC_UART_APB_CLK;
+    if ((IBRO_FREQ % baud_rate) == 0)
+    {
+        uart_clock = MXC_UART_IBRO_CLK;
+    }
+
     int err = MXC_UART_SetFrequency(MXC_UART_GET_UART(channel),
                                     baud_rate,
-                                    MXC_UART_APB_CLK);
+                                    uart_clock);
     if (err < 0)
     {
         LOG_MSG_WITH_ARGS(TraceFile::W_HAL_UART_CPP,

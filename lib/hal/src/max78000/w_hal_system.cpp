@@ -85,10 +85,8 @@ wHalErrorCode w_hal_system_init(DeviceConfig::config_page_st &device_config,
     {
     }
 
-    // Set system clock to 100 MHz
-    MXC_SYS_ClockSourceEnable(MXC_SYS_CLOCK_IPO);
-    MXC_SYS_Clock_Select(MXC_SYS_CLOCK_IPO);
-    SystemCoreClockUpdate();
+    // Don't enable IPO clock so that IBRO Clock at 60MHz can
+    // divide down to 3Mhz for GSM
 #endif // __CORE__ == CORE_0
 
 #if __CORE__ == CORE_1

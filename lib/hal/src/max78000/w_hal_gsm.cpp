@@ -5432,30 +5432,24 @@ static wHalErrorCode check_for_response(ublox_response_func_t response_handler)
             // ignored.
             if (next_char == 0xFF)
             {
-                // Known invalid character sequences at the beginning of a
+                // Known invalid character sequences in a
                 // response can be easily skipped.
-                if ((scan_index == command_tracker.response_processed_index) &&
-                    (scan_index == command_tracker.response_scan_index))
-                {
-                    LOG_MSG(TraceFile::W_HAL_GSM_CPP,
-                            "Unexpected 0x00-0xFF at beginning of response\n");
-                    command_tracker.response_scan_index += 2;
-                    command_tracker.response_processed_index += 2;
+                LOG_MSG_WITH_ARGS(TraceFile::W_HAL_GSM_CPP,
+                                  "Likely Frame error: Unexpected 0x00-0xFF at "
+                                  "byte positions %d in "
+                                  "response buffer and %d in "
+                                  "most recent line.\n",
+                                  scan_index,
+                                  scan_index -
+                                      command_tracker.response_processed_index);
+                command_tracker.response_scan_index += 2;
+                command_tracker.response_processed_index += 2;
 
-                    // scan_index will be incremented once more by loop
-                    scan_index = scan_index + 1;
+                // scan_index will be incremented once more by loop
+                scan_index = scan_index + 1;
 
-                    // Move on to next characters
-                    continue;
-                }
-                else
-                {
-                    // Invalid character sequences in the middle of a response
-                    // are unhandled, because it is not clear how to recover
-                    // from this situation, where there may be partly valid
-                    // characters in the response buffer.
-                    SYSTEM_ASSERT_TRUE(false);
-                }
+                // Move on to next characters
+                continue;
             }
             else
             {
@@ -5474,17 +5468,19 @@ static wHalErrorCode check_for_response(ublox_response_func_t response_handler)
 
             // Known invalid character sequences at the beginning of a
             // response can be easily skipped.
-            if ((scan_index == command_tracker.response_processed_index) &&
-                (scan_index == command_tracker.response_scan_index))
-            {
-                LOG_MSG(TraceFile::W_HAL_GSM_CPP,
-                        "Unexpected 0xFF at beginning of response\n");
-                command_tracker.response_scan_index += 1;
-                command_tracker.response_processed_index += 1;
+            LOG_MSG_WITH_ARGS(TraceFile::W_HAL_GSM_CPP,
+                              "Likely Frame error: Unexpected 0xFF at byte "
+                              "position %d in "
+                              "response buffer and %d in "
+                              "most recent line.\n",
+                              scan_index,
+                              scan_index -
+                                  command_tracker.response_processed_index);
+            command_tracker.response_scan_index += 1;
+            command_tracker.response_processed_index += 1;
 
-                // scan_index will be incremented by loop
-                continue;
-            }
+            // scan_index will be incremented by loop
+            continue;
         }
 
         // Check if character is in range of ASCII characters

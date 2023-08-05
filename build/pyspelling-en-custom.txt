@@ -88,6 +88,7 @@ http
 httpc
 https
 hw
+ibro
 iccid
 icf
 iir
@@ -109,6 +110,7 @@ mclk
 mcu
 memcpy
 mgmt
+mhz
 miso
 mosi
 mnc
