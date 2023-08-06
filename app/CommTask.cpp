@@ -17,6 +17,7 @@ const char CommTask::FILE_FORMAT_STRING[] =
 
 const char *CommTask::SECTION_NAMES[CommTask::NUM_DATA_SECTIONS] = {
     "device_name",
+    "serial_number",
     "record_time",
     "created_at",
     "device_id",
@@ -67,6 +68,10 @@ const CommTask::section_flags_st
                   .send_over_sms        = 0,
                   .include_in_every_sms = 0,
                   .reserved             = 0}}, // device_name
+        {.bits = {.send_over_data       = 1,
+                  .send_over_sms        = 0,
+                  .include_in_every_sms = 0,
+                  .reserved             = 0}}, // serial_number
         {.bits = {.send_over_data       = 1,
                   .send_over_sms        = 0,
                   .include_in_every_sms = 0,
@@ -269,6 +274,18 @@ void                   CommTask::initialize(queues_info_t &queues_info)
     m_section_sizes[static_cast<uint32_t>(data_section_t::DEVICE_NAME)] =
         strlen(m_device_name) + 1;
     m_section_types[static_cast<uint32_t>(data_section_t::DEVICE_NAME)] =
+        bson_encode::type_t::STRING;
+
+    // Set up serial number
+    strncpy(m_serial_number,
+            DeviceConfig::p_page->serial_number,
+            MAX_SERIAL_NUMBER_LENGTH);
+
+    m_section_pointers[static_cast<uint32_t>(data_section_t::SERIAL_NUMBER)] =
+        reinterpret_cast<uint8_t *>(m_serial_number);
+    m_section_sizes[static_cast<uint32_t>(data_section_t::SERIAL_NUMBER)] =
+        strlen(m_serial_number) + 1;
+    m_section_types[static_cast<uint32_t>(data_section_t::SERIAL_NUMBER)] =
         bson_encode::type_t::STRING;
 
     const char **p_section_pointer; // section pointer to get gsm string

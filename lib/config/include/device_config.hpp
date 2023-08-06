@@ -13,10 +13,9 @@
 class DeviceConfig
 {
   public:
-    static const uint32_t SERIAL_NUMBER_LENGTH = 16;
-    static const uint32_t DEVICE_NAME_LENGTH   = 12;
-    static const uint32_t PHONE_NUMBER_LENGTH  = 16;
-    static const uint32_t SERVER_URL_LENGTH    = 64;
+    static const uint32_t DEVICE_NAME_LENGTH  = 12;
+    static const uint32_t PHONE_NUMBER_LENGTH = 16;
+    static const uint32_t SERVER_URL_LENGTH   = 64;
 
     /**
      * @brief Transmission mode
@@ -77,7 +76,7 @@ class DeviceConfig
                                              // every config
                                              // change
 
-        char                serial_number[SERIAL_NUMBER_LENGTH];
+        char                serial_number[MAX_SERIAL_NUMBER_LENGTH];
         char                device_name[DEVICE_NAME_LENGTH];
         char                server_phone_number[PHONE_NUMBER_LENGTH];
         char                server_url[SERVER_URL_LENGTH];

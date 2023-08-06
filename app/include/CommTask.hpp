@@ -34,6 +34,7 @@ class CommTask :
     enum class data_section_t : uint8_t
     {
         DEVICE_NAME,
+        SERIAL_NUMBER,
         RECORD_TIME,
         TRANSFER_TIME,
         DEVICE_ID,
@@ -287,6 +288,7 @@ class CommTask :
                                     // remaining in SMS
                                     // request
 
+    char     m_serial_number[MAX_SERIAL_NUMBER_LENGTH]; // Serial number string
     char     m_device_name[DEVICE_NAME_STRING_MAX_LENGTH]; // Device name string
     char     m_file_name[FILE_NAME_MAX_LENGTH];            // File name string
 

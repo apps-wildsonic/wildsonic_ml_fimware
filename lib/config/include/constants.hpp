@@ -53,7 +53,8 @@ static constexpr int      DEFAULT_MIC_GAIN_TIMES_TEN     = 0;
 static constexpr uint32_t DEFAULT_BITS_PER_AUDIO_SAMPLE =
     BITS_PER_AUDIO_SAMPLE_16;
 
-static const uint32_t MAX_PHONE_NUMBER_LENGTH = 16;  // Max phone number length
-static const uint32_t MAX_SMS_LENGTH          = 160; // Max SMS length
+static const uint32_t MAX_SERIAL_NUMBER_LENGTH = 16; // Max serial number length
+static const uint32_t MAX_PHONE_NUMBER_LENGTH  = 16; // Max phone number length
+static const uint32_t MAX_SMS_LENGTH           = 160; // Max SMS length
 
 #endif // LIB_CONFIG_CONSTANTS_HPP
