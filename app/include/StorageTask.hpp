@@ -26,6 +26,10 @@ class StorageTask :
     TaskErrorCode run() override;
 
   private:
+    static const uint8_t  FILE_FLUSH_WAIT_PERIOD = 1; // Periodic time for
+                                                      // flushing a WAV file
+                                                      // to file system
+
     static const uint32_t WRITE_CHUNK_SIZE = SECTOR_SIZE_4K; // Assumed to be
                                                              // multiple of
                                                              // sector size used
@@ -97,6 +101,8 @@ class StorageTask :
         WRITE_FILE,            // Write data to file
         WAIT_FOR_WRITE_FILE,   // Wait for data to finish writing
         SEND_RESPONSE,         // Send response for request
+        SYNC_FILE,             // Sync file system
+        WAIT_FOR_SYNC_FILE,    // Wait for sync file
         CLOSE_FILE,            // Close file
         WAIT_FOR_CLOSE_FILE,   // Wait for file to be closed
     };
@@ -267,7 +273,8 @@ class StorageTask :
                                                      // was queried for
                                                      // amount of
                                                      // used/free space
-
+    time_t               m_last_flush_time;          // Last time WAV file
+                                                     // flushed to file system
     // Array of storage request messages
     StorageRequestMsg *  m_p_storage_msgs;
     // request queue from audio task

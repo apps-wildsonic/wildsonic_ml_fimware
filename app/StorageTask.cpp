@@ -701,7 +701,8 @@ void StorageTask::initialize(queues_info_t &queues_info)
     shared_glbl.storage_info.total_bytes_written =
         (total_size - w_hal_sd_card_get_free_space());
     w_hal_rtc_get_time(m_last_capacity_check_time);
-    m_abort_requests = false;
+    m_abort_requests  = false;
+    m_last_flush_time = 0;
 }
 
 /**
@@ -1456,9 +1457,21 @@ TaskErrorCode StorageTask::run()
                                BUFFER_SIZE);
             check_send_request_response();
 
+            time_t current_flush_time = w_hal_rtc_get_time();
+
             if (m_file_tracker.bytes_written_in_file == m_total_wav_file_size)
             {
                 m_request_tracker.state = State::CLOSE_FILE;
+                m_last_flush_time       = current_flush_time;
+                break;
+            }
+            else if (((m_file_tracker.bytes_written_in_file %
+                       WRITE_CHUNK_SIZE) == 0) &&
+                     ((current_flush_time - m_last_flush_time) >=
+                      FILE_FLUSH_WAIT_PERIOD))
+            {
+                m_request_tracker.state = State::SYNC_FILE;
+                m_last_flush_time       = current_flush_time;
             }
             else
             {
@@ -1476,6 +1489,42 @@ TaskErrorCode StorageTask::run()
             }
         }
         // FALL-THROUGH
+        case State::SYNC_FILE:
+        {
+            SYSTEM_ASSERT_NOT_EQUAL(m_file_tracker.file_handle,
+                                    static_cast<wFileHandle>(nullptr));
+
+            // Sync file to filesystem
+            error = w_hal_sd_card_sync_file(m_file_tracker.file_handle);
+
+            if (error == wHalErrorCode::BUSY)
+            {
+                break;
+            }
+
+            SYSTEM_ASSERT_EQUAL(error, wHalErrorCode::NO_ERROR);
+
+            m_request_tracker.state = State::WAIT_FOR_SYNC_FILE;
+        }
+        // FALL-THROUGH
+        case State::WAIT_FOR_SYNC_FILE:
+        {
+            // Check if busy
+            error = w_hal_sd_card_handler();
+            if (error != wHalErrorCode::BUSY)
+            {
+                if (m_request_tracker.current_request_id ==
+                    INVALID_STORAGE_MSG_ID)
+                {
+                    m_request_tracker.state = State::FIRST;
+                }
+                else
+                {
+                    m_request_tracker.state = State::WRITE_FILE;
+                }
+            }
+            break;
+        }
         case State::CLOSE_FILE:
         {
             error = w_hal_sd_card_close_file(m_file_tracker.file_handle);
