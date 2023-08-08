@@ -986,7 +986,6 @@ void CommTask::prepare_sms_buffer()
     uint32_t    field_index;
 
     // Every SMS must contain a few fields to use as an identifier
-    p_sms_buffer[offset++] = '{';
     for (field_index = 0; field_index < NUM_DATA_SECTIONS; field_index++)
     {
         if (!SECTION_FLAGS[field_index].bits.include_in_every_sms)
@@ -1042,13 +1041,12 @@ void CommTask::prepare_sms_buffer()
         m_sms_chars_remaining -= bytes_filled;
     }
 
-    // If one entry cannot fit into a single SMS message,
-    // then this is a problem
-    SYSTEM_ASSERT_GT(offset, 1);
-
-    // Every field ends with a comma.
-    // Populate last character with closed brace instead of comma.
-    p_sms_buffer[offset - 1]      = '}';
+    if (p_sms_buffer[offset - 1] == ',')
+    {
+        // Remove the last comma
+        offset--;
+        m_sms_chars_remaining++;
+    }
 
     m_section_index               = field_index;
 
