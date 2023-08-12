@@ -678,6 +678,8 @@ struct init_tracker_st
                                              // disabled then enabled
     bool              sms_cleanup_needed;    // Indicates if SMS needs to be
                                              // cleaned up
+    bool              cusd_done;             // Indicates if CUSD response
+                                             // received
     bool              done;                  // Indicates initialization is done
 };
 
@@ -823,6 +825,12 @@ struct interface_params_st
     uint32_t udwnfile_max_transfer_bytes; // Maximum number of bytes to
                                           // transfer in one +UDWNFILE command
 };
+
+static bool          is_sara_module();
+
+static bool          is_lara_R6_module();
+
+static bool          is_lara_R2_module();
 
 static wHalErrorCode generic_send_command(char *   p_command_buffer,
                                           uint32_t buffer_size,
@@ -1007,6 +1015,11 @@ static wHalErrorCode handle_cgact_response(char *   p_command_buffer,
                                            uint32_t command_length,
                                            char *   p_response_buffer,
                                            uint32_t response_length);
+
+static wHalErrorCode handle_cusd_response(char *   p_command_buffer,
+                                          uint32_t command_length,
+                                          char *   p_response_buffer,
+                                          uint32_t response_length);
 
 static wHalErrorCode handle_uband_mask_read_response(char *   p_command_buffer,
                                                      uint32_t command_length,
@@ -1963,7 +1976,7 @@ static const ublox_command_info_st get_phone_number_sequence[] = {
      {S3_CHARACTER, S4_CHARACTER},
      "%s",
      &send_phone_number_enquiry_command,
-     &handle_generic_response},
+     &handle_cusd_response},
 };
 
 /**
@@ -2686,6 +2699,8 @@ static bool is_cusd_urc_response(char *   p_response_buffer,
 
     if (match_index != RE_NO_MATCH_INDEX)
     {
+        init_tracker.cusd_done = true;
+
         // Skip over prefix
         adjust_string_buffer_position(p_response_buffer,
                                       response_length,
@@ -2700,12 +2715,7 @@ static bool is_cusd_urc_response(char *   p_response_buffer,
                     &p_response_buffer[match_index],
                     match_length);
         }
-        else
-        {
-            // Set dummy single digit phone number
-            ublox_info.phone_number[0] = '0';
-            ublox_info.phone_number[1] = '\0';
-        }
+
         return true;
     }
 
@@ -3042,6 +3052,27 @@ static bool is_lara_R6_module()
     SYSTEM_ASSERT_NOT_EQUAL(ublox_info.model_name[0], NULL_TERMINATOR);
 
     match_index = re_match("LARA-R6",
+                           ublox_info.model_name,
+                           sizeof(ublox_info.model_name),
+                           &match_length);
+
+    return (match_index != RE_NO_MATCH_INDEX);
+}
+
+/**
+ * @brief Check if model name is LARA-R2
+ *
+ * @return true if model name is LARA-R2
+ * @return false otherwise
+ */
+static bool is_lara_R2_module()
+{
+    int match_index;
+    int match_length;
+
+    SYSTEM_ASSERT_NOT_EQUAL(ublox_info.model_name[0], NULL_TERMINATOR);
+
+    match_index = re_match("LARA-R2",
                            ublox_info.model_name,
                            sizeof(ublox_info.model_name),
                            &match_length);
@@ -4240,6 +4271,38 @@ static wHalErrorCode handle_uband_mask_read_response(char *   p_command_buffer,
                 }
             }
         }
+    }
+
+    return error;
+}
+
+/**
+ * @brief Handler for +CUSD command response processing
+ *
+ * @param p_command_buffer the command sent to the ublox module
+ * @param command_length the length of the command string
+ * @param p_response_buffer the response from the ublox module
+ * @param response_length the length of the response string
+ * @return wHalErrorCode BUSY if command not complete yet, NO_ERROR if
+ * successful response received, GSM_ERROR if error response received,
+ * GSM_UNEXPECTED_RESPONSE if unknown response received
+ */
+static wHalErrorCode handle_cusd_response(char *   p_command_buffer,
+                                          uint32_t command_length,
+                                          char *   p_response_buffer,
+                                          uint32_t response_length)
+{
+    wHalErrorCode error;
+
+    error = handle_generic_response(p_command_buffer,
+                                    command_length,
+                                    p_response_buffer,
+                                    response_length);
+
+    if ((error != wHalErrorCode::BUSY) && (error != wHalErrorCode::NO_ERROR))
+    {
+        // If there was an error, then the response is not valid
+        init_tracker.cusd_done = true;
     }
 
     return error;
@@ -6617,24 +6680,24 @@ send_phone_number_enquiry_command(char *                       p_command_buffer,
                                   uint32_t                     buffer_size,
                                   const ublox_command_info_st *p_info)
 {
-    if (init_tracker.operator_type == operator_t::INDIA_AIRTEL)
+    if (!is_lara_R2_module())
     {
-        return send_command(p_command_buffer,
-                            buffer_size,
-                            p_info->p_command,
-                            p_info->command_length,
-                            p_info->type,
-                            p_info->p_set_value,
-                            "1,\"*282#\",15");
+        // TODO: Support other carriers.
+        if (init_tracker.operator_type == operator_t::INDIA_AIRTEL)
+        {
+            return send_command(p_command_buffer,
+                                buffer_size,
+                                p_info->p_command,
+                                p_info->command_length,
+                                p_info->type,
+                                p_info->p_set_value,
+                                "1,\"*282#\",15");
+        }
     }
-    else
-    {
-        // No file to delete. Skip sending AT command.
-        ublox_info.phone_number[0] = '0';
-        ublox_info.phone_number[1] = '\0';
 
-        return wHalErrorCode::GSM_SKIP_COMMAND;
-    }
+    // Skip sending AT command.
+    init_tracker.cusd_done = true;
+    return wHalErrorCode::GSM_SKIP_COMMAND;
 }
 
 /**
@@ -7077,6 +7140,7 @@ wHalErrorCode w_hal_gsm_init(DeviceConfig::config_page_st &device_config)
     init_tracker.reattach_needed       = false;
     init_tracker.reattach_needed_time.invalidate();
     init_tracker.sms_cleanup_needed  = false;
+    init_tracker.cusd_done           = false;
     init_tracker.has_files_to_delete = false;
     init_tracker.operator_type       = operator_t::NUM_OPERATORS;
 
@@ -7285,7 +7349,7 @@ wHalErrorCode w_hal_gsm_init(DeviceConfig::config_page_st &device_config)
 
     w_hal_gsm_send_internal_sequence(true);
 
-    while (ublox_info.phone_number[0] == '\0')
+    while (!init_tracker.cusd_done)
     {
         check_for_response(handle_generic_response);
     }
