@@ -9,14 +9,22 @@
 
 /***** Definitions *****/
 
-// Converts a time in milliseconds to the equivalent RSSA register value.
-#define MSEC_TO_RSSA(x) (0 - ((x * 4096) / MILLISECONDS_PER_SECOND))
+static const uint32_t SSEC_ALARM_TICKS_PER_SEC = 4096;
+static const uint32_t ALARMS_PER_SECOND        = 128;
+static_assert(
+    (SSEC_ALARM_TICKS_PER_SEC % ALARMS_PER_SECOND) == 0,
+    "SSEC_ALARM_TICKS_PER_SEC must be divisible by ALARMS_PER_SECOND");
 
-static const uint32_t     MILLISECONDS_PER_SECOND = 1000;
-static const uint32_t     SUBSECOND_MSEC_0        = 10;
+static const uint32_t MILLISECONDS_PER_SECOND = 1000;
+static const uint32_t SUBSECOND_MSEC_0 =
+    MILLISECONDS_PER_SECOND / ALARMS_PER_SECOND;
+static const uint32_t SUBSECOND_MSEC_REM_0 =
+    MILLISECONDS_PER_SECOND % ALARMS_PER_SECOND;
 
 // pointer to time variable to update
-static w_hal_rtc_time_st *p_current_time          = nullptr;
+static w_hal_rtc_time_st *p_current_time = nullptr;
+
+static uint32_t           alarm_index_in_sec;
 
 #if __CORE__ == RTC_CORE
 /**
@@ -33,11 +41,44 @@ extern "C" void __attribute__((interrupt("machine"))) RTC_IRQHandler(void)
     {
         MXC_RTC_ClearFlags(MXC_F_RTC_CTRL_SSEC_ALARM);
 
-        p_current_time->time_milliseconds += SUBSECOND_MSEC_0;
+        uint32_t increment = SUBSECOND_MSEC_0;
+        if ((ALARMS_PER_SECOND % SUBSECOND_MSEC_REM_0) == 0)
+        {
+            // Spread the remainder evenly over all the alarms
+            if ((alarm_index_in_sec %
+                 (ALARMS_PER_SECOND / SUBSECOND_MSEC_REM_0)) == 0)
+            {
+                increment++;
+            }
+        }
+        else if (SUBSECOND_MSEC_REM_0 > (ALARMS_PER_SECOND / 2))
+        {
+            // Spread the remainder evenly over the first set of the alarms
+            if (alarm_index_in_sec < SUBSECOND_MSEC_REM_0)
+            {
+                increment++;
+            }
+        }
+        else
+        {
+            // Spread the remainder evenly towards the last set of alarms
+            if (alarm_index_in_sec >=
+                (ALARMS_PER_SECOND - SUBSECOND_MSEC_REM_0))
+            {
+                increment++;
+            }
+        }
+
+        p_current_time->time_milliseconds += increment;
         if (p_current_time->time_milliseconds >= 1000)
         {
             p_current_time->time_seconds++;
             p_current_time->time_milliseconds -= 1000;
+        }
+
+        if (++alarm_index_in_sec >= ALARMS_PER_SECOND)
+        {
+            alarm_index_in_sec = 0;
         }
     }
 
@@ -58,7 +99,9 @@ extern "C" void __attribute__((interrupt("machine"))) RTC_IRQHandler(void)
 wHalErrorCode w_hal_rtc_init(w_hal_rtc_time_st *p_time)
 {
     // Save pointer
-    p_current_time = p_time;
+    p_current_time     = p_time;
+
+    alarm_index_in_sec = 0;
 
 #if __CORE__ == RTC_CORE
     // stop all interrupts while setting up RTC
@@ -77,7 +120,10 @@ wHalErrorCode w_hal_rtc_init(w_hal_rtc_time_st *p_time)
         return wHalErrorCode::BUSY;
     }
 
-    if (MXC_RTC_SetSubsecondAlarm(MSEC_TO_RSSA(SUBSECOND_MSEC_0)) != E_NO_ERROR)
+    // Converts a time in milliseconds to the equivalent register value.
+    const uint32_t start_value = static_cast<uint32_t>(
+        0x100000000ULL - (SSEC_ALARM_TICKS_PER_SEC / ALARMS_PER_SECOND));
+    if (MXC_RTC_SetSubsecondAlarm(start_value) != E_NO_ERROR)
     {
         LOG_MSG(TraceFile::W_HAL_RTC_CPP, "Failed RTC_SetSubsecondAlarm\n");
 
