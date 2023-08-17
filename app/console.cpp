@@ -19,19 +19,32 @@
 #include <stdlib.h>
 #include <string.h>
 
-static const uint32_t MAX_UART_CMD_LEN = 20;
+static const uint32_t MAX_UART_CMD_LEN = 80;
 
 enum class console_config_cmd_t : uint32_t
 {
-    HELP,    // Help function to understand console configuration
-    SAMF,    // Sampling frequency
-    RECT,    // Recording time
-    TIME,    // System Time
-    DATE,    // System Date
-    BTPS,    // Bits per second
-    NUMCH,   // Number of channels
-    GAIN,    // Audio gain
-    NUM_CMDS // Number of Commands
+    HELP, // Help function to understand console configuration
+    SERIAL_NUMBER,
+    DEVICE_NAME,
+    SERVER_PHONE_NUMBER,
+    SERVER_URL,
+    SERVER_PORT,
+    SERVER_POST_ROUTE,
+    SERVER_POST_CONTENT_TYPE,
+    SERVER_TEST_SETTING,
+    SERVER_WILDSONIC_SETTING,
+    GSMMODE,      // GSM Transmission mode
+    SAMF,         // Sampling frequency
+    RECT,         // Recording time
+    SLEEP,        // Sleep time
+    TIME,         // System Time
+    DATE,         // System Date
+    BTPS,         // Bits per second
+    NUMCH,        // Number of channels
+    GAIN,         // Audio gain
+    LOWER_CUTOFF, // Lower cutoff frequency
+    UPPER_CUTOFF, // Upper cutoff frequency
+    NUM_CMDS      // Number of Commands
 };
 
 console_config_cmd_t console_cmd_lookup_func(char cmd[], uint32_t &arg_offset);
@@ -40,8 +53,11 @@ console_config_cmd_t console_cmd_lookup_func(char cmd[], uint32_t &arg_offset);
  *  Console commands lookup / translation table
  *
  */
-const char *         console_cmd_lookup_table[] =
-    {"HELP", "SAMF", "RECT", "TIME", "DATE", "BTPS", "NUMCH", "GAIN"};
+const char *         console_cmd_lookup_table[] = {
+    "HELP",     "SN",    "DNAME", "SPHONE", "SURL", "SPORT",   "POSTROUTE",
+    "POSTCTNT", "STEST", "SWS",   "GSM",    "SAMF", "RECT",    "SLEEP",
+    "TIME",     "DATE",  "BTPS",  "NUMCH",  "GAIN", "LCUTOFF", "UCUTOFF",
+};
 
 // Ensure the length of the string table matches the enum
 static_assert((sizeof(console_cmd_lookup_table) /
@@ -67,6 +83,11 @@ static char          uart_console_cmd[MAX_UART_CMD_LEN] = "";
  *
  */
 static uint16_t      uart_char_cnt                      = 0;
+
+/**
+ * @brief Variable to track command length
+ */
+static uint16_t      uart_cmd_len                       = 0;
 
 /**
  * @brief Func to lookup command table
@@ -110,23 +131,24 @@ console_config_cmd_t console_cmd_lookup_func(char cmd[], uint32_t &arg_offset)
 }
 
 /**
- * @brief Initialization for console commands
- *
- */
-void console_init()
-{
-    memset(uart_console_cmd, 0, (sizeof(char) * MAX_UART_CMD_LEN));
-    w_hal_uart_console_init(new_character_handler);
-}
-
-/**
  * @brief Reset procedure for console commands: clear counter and command buffer
  *
  */
 static void reset_console_cmd()
 {
     uart_char_cnt = 0;
+    uart_cmd_len  = 0;
     memset(uart_console_cmd, 0, (sizeof(char) * MAX_UART_CMD_LEN));
+}
+
+/**
+ * @brief Initialization for console commands
+ *
+ */
+void console_init()
+{
+    reset_console_cmd();
+    w_hal_uart_console_init(new_character_handler);
 }
 
 /**
@@ -146,7 +168,377 @@ static void display_console_help()
     printf("\n");
 }
 
+/**
+ * @brief Set the value object
+ *
+ * @tparam T int, float, double, etc
+ * @param p_args arguments to the command
+ * @param args_length number of characters in the arguments
+ * @param value value to set
+ */
+template <typename T>
+static void set_value(const char *p_args, const size_t args_length, T &value)
+{
+    int  match_length = 0;
+    int  match_index;
+    bool updated = false;
+
+    match_index  = re_match("\\d+", p_args, args_length, &match_length);
+
+    if (match_index != RE_NO_MATCH_INDEX)
+    {
+        // Parse the value from the string
+        T new_value = static_cast<T>(atoi(p_args));
+
+        // Keep the old value in case the new value is invalid
+        T old_value = value;
+        value       = new_value;
+
+        if (!DeviceConfig::hal_validate(true))
+        {
+            printf("\nInvalid value %d\n", new_value);
+            value = old_value;
+        }
+        else
+        {
+            DeviceConfig::write_config_page_to_flash();
+
+            updated = true;
+        }
+    }
+
+    printf("\nValue is set to %d\n", value);
+
+    if (updated)
+    {
+        printf("\nReboot to apply changes\n");
+    }
+}
+
+/**
+ * @brief Set the string value object
+ *
+ * @param p_args arguments to the command
+ * @param args_length number of characters in the arguments
+ * @param p_string value to set
+ * @param string_length length of the string container
+ */
+static void set_value(const char * p_args,
+                      const size_t args_length,
+                      char *       p_string,
+                      const size_t string_length,
+                      const char * p_match_regex)
+{
+    int  match_length = 0;
+    int  match_index;
+    bool updated = false;
+
+    match_index  = re_match(p_match_regex, p_args, args_length, &match_length);
+
+    if ((match_index == 0) &&
+        (static_cast<size_t>(match_length) == args_length))
+    {
+        if (static_cast<size_t>(match_length) + 1 > string_length)
+        {
+            printf("\nInvalid value %s\n", p_args);
+            return;
+        }
+
+        // Parse the value from the string
+        strncpy(p_string,
+                &p_args[match_index],
+                std::min(string_length - 1, static_cast<size_t>(match_length)));
+        p_string[match_length] = '\0';
+
+        if (!DeviceConfig::hal_validate(true))
+        {
+            printf("\nInvalid value %s\n", p_string);
+            p_string[0] = '\0';
+        }
+        else
+        {
+            DeviceConfig::write_config_page_to_flash();
+
+            updated = true;
+        }
+    }
+
+    printf("\nValue is set to %s\n", p_string);
+
+    if (updated)
+    {
+        printf("\nReboot to apply changes\n");
+    }
+}
+
+/**
+ * @brief Serial number console command
+ *
+ * @param p_args arguments to the command
+ * @param args_length number of characters in the arguments
+ */
+static void set_serial_number(const char *p_args, const size_t args_length)
+{
+    set_value(p_args,
+              args_length,
+              DeviceConfig::p_page->serial_number,
+              sizeof(DeviceConfig::p_page->serial_number),
+              "\\d+");
+}
+
+/**
+ * @brief Device name console command
+ *
+ * @param p_args arguments to the command
+ * @param args_length number of characters in the arguments
+ */
+static void set_device_name(const char *p_args, const size_t args_length)
+{
+    set_value(p_args,
+              args_length,
+              DeviceConfig::p_page->device_name,
+              sizeof(DeviceConfig::p_page->device_name),
+              "[a-z0-9]+");
+}
+
+#if COMM_CORE != INVALID_CORE_NUM
+
+/**
+ * @brief Server phone number console command
+ *
+ * @param p_args arguments to the command
+ * @param args_length number of characters in the arguments
+ */
+static void set_server_phone_number(const char * p_args,
+                                    const size_t args_length)
+{
+    set_value(p_args,
+              args_length,
+              DeviceConfig::p_page->server_phone_number,
+              sizeof(DeviceConfig::p_page->server_phone_number),
+              "\\+\\d+");
+}
+
+/**
+ * @brief Server URL console command
+ *
+ * @param p_args arguments to the command
+ * @param args_length number of characters in the arguments
+ */
+static void set_server_url(const char *p_args, const size_t args_length)
+{
+    set_value(p_args,
+              args_length,
+              DeviceConfig::p_page->server_url,
+              sizeof(DeviceConfig::p_page->server_url),
+              "[a-zA-Z0-9_\\.\\-]+");
+}
+
+/**
+ * @brief Server port console command
+ *
+ * @param p_args arguments to the command
+ * @param args_length number of characters in the arguments
+ */
+static void set_server_port(const char *p_args, const size_t args_length)
+{
+    set_value(p_args, args_length, DeviceConfig::p_page->server_port);
+}
+
+/**
+ * @brief Server post route console command
+ *
+ * @param p_args arguments to the command
+ * @param args_length number of characters in the arguments
+ */
+static void set_server_post_route(const char *p_args, const size_t args_length)
+{
+    set_value(p_args,
+              args_length,
+              DeviceConfig::p_page->server_post_route,
+              sizeof(DeviceConfig::p_page->server_post_route),
+              "[a-zA-Z0-9_\\.\\-\\/]+");
+}
+
+/**
+ * @brief Server post route content type console command
+ *
+ * @param p_args arguments to the command
+ * @param args_length number of characters in the arguments
+ */
+static void set_post_route_content_type(const char * p_args,
+                                        const size_t args_length)
+
+{
+    const char *p_octet_stream = "application/octet-stream";
+    const char *p_form_data    = "multipart/form-data";
+    bool        update         = false;
+
+    // Check if the value if octet-stream or form-data and set the appropriate
+    // enum in device config
+    if ((args_length == strlen(p_octet_stream)) &&
+        strncmp(p_args, p_octet_stream, args_length) == 0)
+    {
+        DeviceConfig::p_page->http_content_type =
+            http_content_type_t::OCTET_STREAM;
+        update = true;
+    }
+    else if ((args_length == strlen(p_form_data)) &&
+             strncmp(p_args, p_form_data, args_length) == 0)
+    {
+        DeviceConfig::p_page->http_content_type =
+            http_content_type_t::MULTIPART_FORM_DATA;
+        update = true;
+    }
+
+    if (update)
+    {
+        DeviceConfig::write_config_page_to_flash();
+
+        printf("\nValue is updated to %s\n", p_args);
+        printf("\nReboot to apply changes\n");
+    }
+    else
+    {
+        if (args_length > 0)
+        {
+            printf("\nInvalid value %s\n", p_args);
+        }
+        else
+        {
+            switch (DeviceConfig::p_page->http_content_type)
+            {
+                case http_content_type_t::OCTET_STREAM:
+                {
+                    printf("\nValue is set to %s\n", p_octet_stream);
+                    break;
+                }
+                case http_content_type_t::MULTIPART_FORM_DATA:
+                {
+                    printf("\nValue is set to %s\n", p_form_data);
+                    break;
+                }
+                default:
+                {
+                    printf("\nValue is set to unknown\n");
+                    break;
+                }
+            }
+        }
+    }
+}
+
+/**
+ * @brief Use the test server for uploading files
+ */
+static void set_server_test_settings()
+{
+    DeviceConfig::initialize_test_server_setting();
+
+    // Update to flash
+    DeviceConfig::write_config_page_to_flash();
+
+    printf("\nTest server is set up. Reboot to apply changes.\n");
+}
+
+/**
+ * @brief Use the wildsonic server for uploading files
+ *
+ */
+static void set_server_wildsonic_settings()
+{
+    DeviceConfig::initialize_wildsonic_server_setting();
+
+    // Update to flash
+    DeviceConfig::write_config_page_to_flash();
+
+    printf("\nWildsonic server is set up. Reboot to apply changes.\n");
+}
+
+/**
+ * @brief Set the transmission mode object
+ *
+ * @param p_args arguments to the command
+ * @param args_length number of characters in the arguments
+ */
+static void set_gsm_transmission_mode(const char * p_args,
+                                      const size_t args_length)
+{
+    const char *p_two_g   = "2G";
+    const char *p_three_g = "3G";
+    const char *p_four_g  = "4G";
+    bool        update    = false;
+
+    // Check if the value if octet-stream or form-data and set the appropriate
+    // enum in device config
+    if ((args_length == strlen(p_two_g)) &&
+        strncmp(p_args, p_two_g, args_length) == 0)
+    {
+        DeviceConfig::p_page->transmission_mode =
+            DeviceConfig::transmission_mode_t::MODE_2G;
+        update = true;
+    }
+    else if ((args_length == strlen(p_three_g)) &&
+             strncmp(p_args, p_three_g, args_length) == 0)
+    {
+        DeviceConfig::p_page->transmission_mode =
+            DeviceConfig::transmission_mode_t::MODE_3G;
+        update = true;
+    }
+    else if ((args_length == strlen(p_four_g)) &&
+             strncmp(p_args, p_four_g, args_length) == 0)
+    {
+        DeviceConfig::p_page->transmission_mode =
+            DeviceConfig::transmission_mode_t::MODE_4G;
+        update = true;
+    }
+
+    if (update)
+    {
+        DeviceConfig::write_config_page_to_flash();
+
+        printf("\nValue is updated to %s\n", p_args);
+        printf("\nReboot to apply changes\n");
+    }
+    else
+    {
+        if (args_length > 0)
+        {
+            printf("\nInvalid value %s\n", p_args);
+        }
+        else
+        {
+            switch (DeviceConfig::p_page->transmission_mode)
+            {
+                case DeviceConfig::transmission_mode_t::MODE_2G:
+                {
+                    printf("\nValue is set to %s\n", p_two_g);
+                    break;
+                }
+                case DeviceConfig::transmission_mode_t::MODE_3G:
+                {
+                    printf("\nValue is set to %s\n", p_three_g);
+                    break;
+                }
+                case DeviceConfig::transmission_mode_t::MODE_4G:
+                {
+                    printf("\nValue is set to %s\n", p_four_g);
+                    break;
+                }
+                default:
+                {
+                    printf("\nValue is set to unknown\n");
+                    break;
+                }
+            }
+        }
+    }
+}
+
+#endif // COMM_CORE != INVALID_CORE_NUM
+
 #if AUDIO_CORE != INVALID_CORE_NUM
+
 /**
  * @brief Sampling frequency console command
  *
@@ -155,32 +547,7 @@ static void display_console_help()
  */
 static void set_sampling_frequency(const char *p_args, const size_t args_length)
 {
-    uint32_t sr = static_cast<uint32_t>(atoi(p_args));
-
-    if (sr != 0)
-    {
-        uint32_t old_value = DeviceConfig::p_page->sampling_rate;
-        DeviceConfig::p_page->sampling_rate = sr;
-
-        if (!DeviceConfig::hal_validate(true))
-        {
-            printf("\nInvalid sampling frequency %d Hz\n", sr);
-            sr                                  = 0;
-            DeviceConfig::p_page->sampling_rate = old_value;
-        }
-        else
-        {
-            DeviceConfig::write_config_page_to_flash();
-        }
-    }
-
-    printf("\nSampling frequency is set to %d Hz\n",
-           DeviceConfig::p_page->sampling_rate);
-
-    if (sr != 0)
-    {
-        printf("\nReboot to apply changes\n");
-    }
+    set_value(p_args, args_length, DeviceConfig::p_page->sampling_rate);
 }
 
 /**
@@ -191,32 +558,7 @@ static void set_sampling_frequency(const char *p_args, const size_t args_length)
  */
 static void set_sample_width(const char *p_args, const size_t args_length)
 {
-    uint32_t sw = static_cast<uint32_t>(atoi(p_args));
-
-    if (sw != 0)
-    {
-        uint32_t old_value = DeviceConfig::p_page->audio_sampling_width;
-        DeviceConfig::p_page->audio_sampling_width = sw;
-
-        if (!DeviceConfig::hal_validate(true))
-        {
-            printf("\nInvalid sample width %d bits\n", sw);
-            sw                                         = 0;
-            DeviceConfig::p_page->audio_sampling_width = old_value;
-        }
-        else
-        {
-            DeviceConfig::write_config_page_to_flash();
-        }
-    }
-
-    printf("\nSample width is set to %d bits\n",
-           DeviceConfig::p_page->audio_sampling_width);
-
-    if (sw != 0)
-    {
-        printf("\nReboot to apply changes\n");
-    }
+    set_value(p_args, args_length, DeviceConfig::p_page->audio_sampling_width);
 }
 
 /**
@@ -227,32 +569,7 @@ static void set_sample_width(const char *p_args, const size_t args_length)
  */
 static void set_num_audio_channels(const char *p_args, const size_t args_length)
 {
-    uint32_t num_channels = static_cast<uint32_t>(atoi(p_args));
-
-    if (num_channels != 0)
-    {
-        uint32_t old_value = DeviceConfig::p_page->num_audio_channels;
-        DeviceConfig::p_page->num_audio_channels = num_channels;
-
-        if (!DeviceConfig::hal_validate(true))
-        {
-            printf("\nInvalid number of channels %d\n", num_channels);
-            num_channels                             = 0;
-            DeviceConfig::p_page->num_audio_channels = old_value;
-        }
-        else
-        {
-            DeviceConfig::write_config_page_to_flash();
-        }
-    }
-
-    printf("\nNumber of channels set to %d\n",
-           DeviceConfig::p_page->num_audio_channels);
-
-    if (num_channels != 0)
-    {
-        printf("\nReboot to apply changes\n");
-    }
+    set_value(p_args, args_length, DeviceConfig::p_page->num_audio_channels);
 }
 
 /**
@@ -310,6 +627,34 @@ static void set_audio_gain(const char *p_args, const size_t args_length)
     }
 }
 
+/**
+ * @brief Set the lower cutoff frequency
+ *
+ * @param p_args arguments to the command
+ * @param args_length number of characters in the arguments
+ */
+static void set_lower_cutoff_frequency(const char * p_args,
+                                       const size_t args_length)
+{
+    set_value(p_args,
+              args_length,
+              DeviceConfig::p_page->lower_cutoff_frequency);
+}
+
+/**
+ * @brief Set the upper cutoff frequency
+ *
+ * @param p_args arguments to the command
+ * @param args_length number of characters in the arguments
+ */
+static void set_upper_cutoff_frequency(const char * p_args,
+                                       const size_t args_length)
+{
+    set_value(p_args,
+              args_length,
+              DeviceConfig::p_page->upper_cutoff_frequency);
+}
+
 #endif // AUDIO_CORE != INVALID_CORE_NUM
 
 #if STORAGE_CORE != INVALID_CORE_NUM
@@ -321,32 +666,19 @@ static void set_audio_gain(const char *p_args, const size_t args_length)
  */
 static void set_recording_length(const char *p_args, const size_t args_length)
 {
-    uint32_t recording_length = static_cast<uint32_t>(atoi(p_args));
+    set_value(p_args, args_length, DeviceConfig::p_page->recording_length);
+}
 
-    if (recording_length != 0)
-    {
-        uint32_t old_value = DeviceConfig::p_page->recording_length;
-        DeviceConfig::p_page->recording_length = recording_length;
-
-        if (!DeviceConfig::hal_validate(true))
-        {
-            printf("\nInvalid recording length %d seconds\n", recording_length);
-            recording_length                       = 0;
-            DeviceConfig::p_page->recording_length = old_value;
-        }
-        else
-        {
-            DeviceConfig::write_config_page_to_flash();
-        }
-    }
-
-    printf("\nRecording time per file is %d seconds\n",
-           DeviceConfig::p_page->recording_length);
-
-    if (recording_length != 0)
-    {
-        printf("\nReboot to apply changes\n");
-    }
+/**
+ * @brief Recording sleep time console command
+ *
+ * @param p_args arguments to the command
+ * @param args_length number of characters in the arguments
+ */
+static void set_recording_sleep_time(const char * p_args,
+                                     const size_t args_length)
+{
+    set_value(p_args, args_length, DeviceConfig::p_page->sleep_pause_interval);
 }
 #endif // STORAGE_CORE != INVALID_CORE_NUM
 
@@ -366,6 +698,14 @@ static void new_character_handler(char c)
         {
             printf("\b \b");
             uart_char_cnt--;
+
+            // Backspace into the command name means we are back to making
+            // characters upper case. Set the command length back to zero
+            // since the command name is being modified.
+            if (uart_char_cnt <= uart_cmd_len)
+            {
+                uart_cmd_len = 0;
+            }
         }
     }
     // Clear console buffer & counter if 'Escape' key is pressed
@@ -395,6 +735,51 @@ static void new_character_handler(char c)
                 display_console_help();
                 break;
 
+            // Command to Read serial number
+            case console_config_cmd_t::SERIAL_NUMBER:
+                set_serial_number(p_args, args_length);
+                break;
+
+            // Command to Read device name
+            case console_config_cmd_t::DEVICE_NAME:
+                set_device_name(p_args, args_length);
+                break;
+
+#if COMM_CORE != INVALID_CORE_NUM
+            case console_config_cmd_t::SERVER_PHONE_NUMBER:
+                set_server_phone_number(p_args, args_length);
+                break;
+
+            case console_config_cmd_t::SERVER_URL:
+
+                set_server_url(p_args, args_length);
+                break;
+
+            case console_config_cmd_t::SERVER_PORT:
+                set_server_port(p_args, args_length);
+                break;
+
+            case console_config_cmd_t::SERVER_POST_ROUTE:
+                set_server_post_route(p_args, args_length);
+                break;
+
+            case console_config_cmd_t::SERVER_POST_CONTENT_TYPE:
+                set_post_route_content_type(p_args, args_length);
+                break;
+
+            case console_config_cmd_t::SERVER_TEST_SETTING:
+                set_server_test_settings();
+                break;
+
+            case console_config_cmd_t::SERVER_WILDSONIC_SETTING:
+                set_server_wildsonic_settings();
+                break;
+
+            case console_config_cmd_t::GSMMODE:
+                set_gsm_transmission_mode(p_args, args_length);
+                break;
+#endif
+
 #if AUDIO_CORE != INVALID_CORE_NUM
             // Command to Read recording sampling frequency
             case console_config_cmd_t::SAMF:
@@ -411,12 +796,23 @@ static void new_character_handler(char c)
             case console_config_cmd_t::GAIN:
                 set_audio_gain(p_args, args_length);
                 break;
+            case console_config_cmd_t::LOWER_CUTOFF:
+                set_lower_cutoff_frequency(p_args, args_length);
+                break;
+            case console_config_cmd_t::UPPER_CUTOFF:
+                set_upper_cutoff_frequency(p_args, args_length);
+                break;
 #endif
 
 #if STORAGE_CORE != INVALID_CORE_NUM
             // Command to Read recording time length
             case console_config_cmd_t::RECT:
                 set_recording_length(p_args, args_length);
+                break;
+
+            // Command to Read recording sleep time
+            case console_config_cmd_t::SLEEP:
+                set_recording_sleep_time(p_args, args_length);
                 break;
 #endif
 
@@ -460,8 +856,21 @@ static void new_character_handler(char c)
     // Accumulate characters input to form the command
     else if ((uart_char_cnt < MAX_UART_CMD_LEN))
     {
-        // convert input chars to upper case for uniform command format
-        c = toupper(c);
+        // Command length is initialized to zero. When a space is observed,
+        // it means that the command name has been entered. So, we set the
+        // command length to the current character count.
+        if (isspace(c) && (uart_cmd_len == 0))
+        {
+            uart_cmd_len = uart_char_cnt;
+        }
+
+        // Only command should be forced to upper case. Command length of
+        // zero means we are still entering the command name, in which case
+        // convert the input character to upper case.
+        if (uart_cmd_len == 0)
+        {
+            c = toupper(c);
+        }
         printf("%c", c);
         uart_console_cmd[uart_char_cnt++] = c;
     }

@@ -6,7 +6,6 @@
 #include "Task.hpp"
 #include "WAVFile.hpp"
 #include "bson_encode.hpp"
-#include "trace.hpp"
 #include "w_hal_gsm.hpp"
 
 class CommTask :
@@ -23,9 +22,6 @@ class CommTask :
     TaskErrorCode run() override;
 
   private:
-    // Max length of data section names
-    static const uint32_t DEVICE_NAME_STRING_MAX_LENGTH =
-        DeviceConfig::DEVICE_NAME_LENGTH;
     static const uint32_t FILE_NAME_MAX_LENGTH = 40;
 
     /**
@@ -205,6 +201,12 @@ class CommTask :
         time_t   carrier_time_ms;
     };
 
+    // Handle aborting of comm requests if applicable
+    bool               abort_current_comm_request();
+
+    // Handle aborting of comm requests if applicable
+    bool               handle_abort_comm_requests();
+
     // Handle high priority queue requests
     bool               handle_hp_comm_requests();
 
@@ -282,34 +284,41 @@ class CommTask :
     char     m_device_unique_id[DEVICE_UNIQUE_ID_SIZE]; // Device unique
                                                         // serial number
 
-    char     m_server_phone_number[MAX_PHONE_NUMBER_LENGTH]; // Server phone
-                                                             // number string
-    uint32_t m_sms_chars_remaining; // Number of characters
-                                    // remaining in SMS
-                                    // request
+    bool     m_server_phone_number_exists; // Server phone
+                                           // number exists
+    bool     m_server_api_route_exists;    // Server API route
+                                           // exists
+    uint32_t m_sms_chars_remaining;        // Number of characters
+                                           // remaining in SMS
+                                           // request
 
     char     m_serial_number[MAX_SERIAL_NUMBER_LENGTH]; // Serial number string
-    char     m_device_name[DEVICE_NAME_STRING_MAX_LENGTH]; // Device name string
-    char     m_file_name[FILE_NAME_MAX_LENGTH];            // File name string
+    char     m_device_name[MAX_DEVICE_NAME_LENGTH];     // Device name string
+    char     m_file_name[FILE_NAME_MAX_LENGTH];         // File name string
 
-    uint8_t  m_dummy_align[DUMMY_ALIGN_SIZE]; // Dummy alignment
-                                              // to 4 byte boundary
+    char     m_server_api_route[MAX_SERVER_POST_ROUTE_LENGTH]; // Server post
+                                                               // route string
+    http_content_type_t m_http_content_type;                   // HTTP content
+                                                               // type
 
-    CommRequestMsg *  m_p_comm_msgs;    // Array of comm
-                                        // request messages
-    CommHpRequestMsg *m_p_comm_hp_msgs; // Array of comm hp
-                                        // request messages
+    uint8_t             m_dummy_align[DUMMY_ALIGN_SIZE]; // Dummy alignment
+                                                         // to 4 byte boundary
 
-    CommFifoQueue *   m_p_comm_request_queue;      // request queue from
-                                                   // audio task
-    CommFifoQueue *   m_p_comm_response_queue;     // response queue to
-                                                   // audio task
-    CommHpFifoQueue * m_p_comm_hp_request_queue;   // request queue from
-                                                   // audio task
-    CommHpFifoQueue * m_p_comm_hp_response_queue;  // response queue to
-                                                   // audio task
-    time_t            m_last_gsm_info_logged_time; // Last time modem was
-                                                   // queried for gsm info
+    CommRequestMsg *    m_p_comm_msgs;    // Array of comm
+                                          // request messages
+    CommHpRequestMsg *  m_p_comm_hp_msgs; // Array of comm hp
+                                          // request messages
+
+    CommFifoQueue *     m_p_comm_request_queue;      // request queue from
+                                                     // audio task
+    CommFifoQueue *     m_p_comm_response_queue;     // response queue to
+                                                     // audio task
+    CommHpFifoQueue *   m_p_comm_hp_request_queue;   // request queue from
+                                                     // audio task
+    CommHpFifoQueue *   m_p_comm_hp_response_queue;  // response queue to
+                                                     // audio task
+    time_t              m_last_gsm_info_logged_time; // Last time modem was
+                                                     // queried for gsm info
 };
 
 #endif // _COMM_TASK_HPP

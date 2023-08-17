@@ -61,6 +61,44 @@ bool DeviceConfig::validate()
 }
 
 /**
+ * @brief Initialize test server setting as device configuration.
+ */
+void DeviceConfig::initialize_test_server_setting()
+{
+    const char                server_url[]        = "34.221.132.131";
+    const char                server_post_route[] = "/api/upload";
+    const uint16_t            server_port         = 80;
+    const http_content_type_t server_content_type =
+        http_content_type_t::MULTIPART_FORM_DATA;
+
+    strncpy(p_page->server_url, server_url, sizeof(p_page->server_url));
+    p_page->server_port = server_port;
+    strncpy(p_page->server_post_route,
+            server_post_route,
+            sizeof(p_page->server_post_route));
+    p_page->http_content_type = server_content_type;
+}
+
+/**
+ * @brief Initialize wildsonic server setting as device configuration.
+ */
+void DeviceConfig::initialize_wildsonic_server_setting()
+{
+    const char server_url[] = "ec2-65-0-7-16.ap-south-1.compute.amazonaws.com";
+    const char server_post_route[]        = "/api/upload-device-params";
+    const uint16_t            server_port = 5000;
+    const http_content_type_t server_content_type =
+        http_content_type_t::OCTET_STREAM;
+
+    strncpy(p_page->server_url, server_url, sizeof(p_page->server_url));
+    p_page->server_port = server_port;
+    strncpy(p_page->server_post_route,
+            server_post_route,
+            sizeof(p_page->server_post_route));
+    p_page->http_content_type = server_content_type;
+}
+
+/**
  * @brief Initialize configuration defaults.
  */
 void DeviceConfig::initialize_config_defaults()
@@ -74,9 +112,11 @@ void DeviceConfig::initialize_config_defaults()
     strncpy(p_page->serial_number,
             "000000000000000",
             sizeof(p_page->serial_number));
+
     p_page->server_phone_number[0] = '\0';
-    p_page->server_url[0]          = '\0';
-    p_page->server_port            = 0;
+
+    // Test server is the default server for now.
+    initialize_test_server_setting();
 
     p_page->mic_gain_times_ten     = DEFAULT_MIC_GAIN_TIMES_TEN;
     p_page->audio_sampling_width   = DEFAULT_BITS_PER_AUDIO_SAMPLE;
@@ -100,7 +140,7 @@ void DeviceConfig::initialize_config_defaults()
     p_page->day_of_week_mask       = 0x7F; // All days of the week
 
     p_page->detector               = detector_select_t::NONE;
-    p_page->sensitivity_AI         = 50; // Balanced sensitivity
+    p_page->ai_sensitivity         = 50; // Balanced sensitivity
     p_page->transmission_mode      = transmission_mode_t::MODE_4G;
 
     p_page->lower_cutoff_frequency = 0;

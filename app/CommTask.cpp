@@ -5,6 +5,7 @@
 #include "bson_encode.hpp"
 #include "constants.hpp"
 #include "shared.hpp"
+#include "trace.hpp"
 
 #include "w_hal_gsm.hpp"
 #include "w_hal_rtc.hpp"
@@ -233,18 +234,50 @@ void                   CommTask::initialize(queues_info_t &queues_info)
 {
     Task::initialize();
 
-    m_state      = State::WAIT_FOR_COMM_REQUEST;
-    m_handle     = INVALID_GSM_HANDLE;
-    m_request_id = INVALID_COMM_MSG_ID;
+    m_state                         = State::WAIT_FOR_COMM_REQUEST;
+    m_handle                        = INVALID_GSM_HANDLE;
+    m_request_id                    = INVALID_COMM_MSG_ID;
 
-    m_last_send_status_time.clear();
     m_comm_request_time_ms          = 0;
     m_comm_request_transfer_time_ms = 0;
 
-    strncpy(m_server_phone_number,
-            DeviceConfig::p_page->server_phone_number,
-            sizeof(m_server_phone_number));
-    m_sms_chars_remaining      = 0;
+    m_server_phone_number_exists =
+        (DeviceConfig::p_page->server_phone_number[0] != '\0');
+    m_sms_chars_remaining = 0;
+
+    if ((DeviceConfig::p_page->transmission_mode ==
+         DeviceConfig::transmission_mode_t::MODE_2G) ||
+        (DeviceConfig::p_page->server_url[0] == '\0') ||
+        (DeviceConfig::p_page->server_post_route[0] == '\0'))
+    {
+        m_server_api_route_exists = false;
+
+        // Send status over SMS immediately
+        m_last_send_status_time.clear();
+    }
+    else
+    {
+        m_server_api_route_exists = true;
+
+        strncpy(m_server_api_route,
+                DeviceConfig::p_page->server_post_route,
+                sizeof(m_server_api_route));
+        m_http_content_type = DeviceConfig::p_page->http_content_type;
+
+        // Try sending status over data first, then if that times out,
+        // send over SMS
+        w_hal_rtc_get_time(m_last_send_status_time);
+        const uint32_t sms_boot_timeout_seconds = 10;
+        static_assert(SMS_SEND_STATUS_TIMEOUT_SECONDS >
+                          sms_boot_timeout_seconds,
+                      "SMS_SEND_STATUS_TIMEOUT_SECONDS must be greater than "
+                      "sms_boot_timeout_seconds");
+        SYSTEM_ASSERT_GTEQ(m_last_send_status_time.time_seconds,
+                           SMS_SEND_STATUS_TIMEOUT_SECONDS -
+                               sms_boot_timeout_seconds);
+        m_last_send_status_time.time_seconds -=
+            SMS_SEND_STATUS_TIMEOUT_SECONDS - sms_boot_timeout_seconds;
+    }
 
     // Save pointer to message array
     m_p_comm_msgs              = queues_info.comm_msgs;
@@ -267,7 +300,7 @@ void                   CommTask::initialize(queues_info_t &queues_info)
     // Set up device name and create file
     strncpy(m_device_name,
             DeviceConfig::p_page->device_name,
-            DEVICE_NAME_STRING_MAX_LENGTH);
+            MAX_DEVICE_NAME_LENGTH);
 
     m_section_pointers[static_cast<uint32_t>(data_section_t::DEVICE_NAME)] =
         reinterpret_cast<uint8_t *>(m_device_name);
@@ -1252,6 +1285,59 @@ void CommTask::prepare_data_buffer()
 
 /**
  * @brief
+ * Handle aborting of comm requests if applicable
+ *
+ * @return bool true if request was aborted, false otherwise
+ */
+bool CommTask::abort_current_comm_request()
+{
+    if (m_request_id != INVALID_COMM_MSG_ID)
+    {
+        CommRequestMsg *p_comm_request = &m_p_comm_msgs[m_request_id];
+
+        p_comm_request->set_status(MsgStatus::ABORT);
+        m_p_comm_response_queue->push(m_request_id);
+        m_request_id = INVALID_COMM_MSG_ID;
+
+        return true;
+    }
+
+    return false;
+}
+
+/**
+ * @brief
+ * Handle aborting of comm requests if applicable
+ *
+ * @return bool true if request was observed, false otherwise
+ */
+bool CommTask::handle_abort_comm_requests()
+{
+    if (m_handle == INVALID_GSM_HANDLE)
+    {
+        if (!m_server_api_route_exists || m_abort_requests)
+        {
+            comm_request_id_t request_id = INVALID_COMM_MSG_ID;
+
+            if (m_p_comm_request_queue->pop(request_id))
+            {
+                SYSTEM_ASSERT_NOT_EQUAL(request_id, INVALID_COMM_MSG_ID);
+                CommRequestMsg *p_comm_request = &m_p_comm_msgs[request_id];
+
+                // Abort the request and send it back
+                p_comm_request->set_status(MsgStatus::ABORT);
+                m_p_comm_response_queue->push(request_id);
+
+                return true;
+            }
+        }
+    }
+
+    return false;
+}
+
+/**
+ * @brief
  * Handle high priority queue requests
  *
  * @return bool true if request was observed, false otherwise
@@ -1287,40 +1373,19 @@ bool CommTask::handle_hp_comm_requests()
                     // Don't repeat aborting requests if already in abort mode
                     if (!m_abort_requests)
                     {
-                        // Return the buffer back to Audio Task
-                        if (m_request_id != INVALID_COMM_MSG_ID)
-                        {
-                            CommRequestMsg *p_comm_request =
-                                &m_p_comm_msgs[m_request_id];
-
-                            p_comm_request->set_status(MsgStatus::ABORT);
-                            m_p_comm_response_queue->push(m_request_id);
-                            m_request_id = INVALID_COMM_MSG_ID;
-                        }
-
                         // Do the same with the buffers in the queue
+                        m_abort_requests = true;
+
+                        // Return the buffer back to Audio Task
+                        abort_current_comm_request();
+
                         while (true)
                         {
-                            comm_request_id_t request_id;
-                            if (m_p_comm_request_queue->pop(request_id) ==
-                                false)
+                            if (!handle_abort_comm_requests())
                             {
-                                // No more requests to process
                                 break;
                             }
-
-                            CommRequestMsg *p_comm_request =
-                                &m_p_comm_msgs[request_id];
-
-                            // Abort the request and send it back
-                            p_comm_request->set_status(MsgStatus::ABORT);
-                            m_p_comm_response_queue->push(request_id);
                         }
-
-                        // Set state back to waiting for request
-                        m_state          = State::WAIT_FOR_COMM_REQUEST;
-
-                        m_abort_requests = true;
                     }
 
                     // After clearing the queue, respond to the request that
@@ -1358,6 +1423,9 @@ TaskErrorCode CommTask::run()
     // Handle high priority requests first
     handle_hp_comm_requests();
 
+    // Handle aborting of requests if applicable
+    handle_abort_comm_requests();
+
     const wHalErrorCode valid_errors[] = {wHalErrorCode::NO_ERROR,
                                           wHalErrorCode::BUSY};
     SYSTEM_ASSERT_IN_SET(error,
@@ -1372,7 +1440,7 @@ TaskErrorCode CommTask::run()
             {
                 // Can't send SMS if there is no phone number
                 // to send it to
-                if (m_server_phone_number[0] != '\0')
+                if (m_server_phone_number_exists)
                 {
                     w_hal_rtc_time_st current_time;
                     w_hal_rtc_get_time(current_time);
@@ -1387,7 +1455,7 @@ TaskErrorCode CommTask::run()
                     }
                 }
 
-                if (!m_abort_requests)
+                if (m_server_api_route_exists && !m_abort_requests)
                 {
                     if (w_hal_gsm_check_can_open_post_request() ==
                         wHalErrorCode::GSM_TRANSFER_NO_HANDLE_AVAILABLE)
@@ -1401,22 +1469,18 @@ TaskErrorCode CommTask::run()
 
             SYSTEM_ASSERT_EQUAL(m_request_id, INVALID_COMM_MSG_ID);
 
-            m_p_comm_request_queue->pop(m_request_id);
-
-            if (m_request_id == INVALID_COMM_MSG_ID)
+            if (!m_p_comm_request_queue->pop(m_request_id))
             {
                 // Nothing new to process
                 break;
             }
 
-            if (m_abort_requests)
-            {
-                CommRequestMsg *p_comm_request = &m_p_comm_msgs[m_request_id];
+            SYSTEM_ASSERT_NOT_EQUAL(m_request_id, INVALID_COMM_MSG_ID);
 
+            if (!m_server_api_route_exists || m_abort_requests)
+            {
                 // Abort the request and send it back
-                p_comm_request->set_status(MsgStatus::ABORT);
-                m_p_comm_response_queue->push(m_request_id);
-                m_request_id = INVALID_COMM_MSG_ID;
+                abort_current_comm_request();
                 break;
             }
 
@@ -1448,7 +1512,9 @@ TaskErrorCode CommTask::run()
 
             uint32_t total_size = prepare_data_header();
 
-            error               = w_hal_gsm_open_post_request(m_file_name,
+            error = w_hal_gsm_open_post_request(m_server_api_route,
+                                                m_http_content_type,
+                                                m_file_name,
                                                 m_handle,
                                                 static_cast<int>(total_size));
 
@@ -1613,15 +1679,13 @@ TaskErrorCode CommTask::run()
         {
             prepare_sms_source_data();
 
-            m_state = State::OPEN_SMS_REQUEST;
+            m_section_index = 0;
+            m_state         = State::OPEN_SMS_REQUEST;
         }
         // FALL-THROUGH
         case State::OPEN_SMS_REQUEST:
         {
-            error =
-                w_hal_gsm_open_sms_request(m_server_phone_number,
-                                           strlen(m_server_phone_number) + 1,
-                                           m_sms_chars_remaining);
+            error = w_hal_gsm_write_sms_request(m_sms_chars_remaining);
             SYSTEM_ASSERT_EQUAL(error, wHalErrorCode::NO_ERROR);
 
             m_state = State::PREPARE_SMS_BUFFER;
@@ -1667,7 +1731,7 @@ TaskErrorCode CommTask::run()
         // FALL-THROUGH
         case State::CLOSE_SMS_REQUEST:
         {
-            error = w_hal_gsm_close_sms_request();
+            error = w_hal_gsm_close_sms_write_request();
 
             if (error == wHalErrorCode::BUSY)
             {

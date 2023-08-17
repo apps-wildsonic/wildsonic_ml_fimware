@@ -79,21 +79,17 @@ time_t w_hal_gsm_get_init_time()
 }
 
 /**
- * @brief Open a handle to a SMS request
+ * @brief Open a handle to a send SMS request
  *
- * @param p_phone_number phone number for which to send SMS
- * @param size number of characters in p_phone_number
  * @param sms_size remaining characters in SMS request
- * @return wHalErrorCode GSM_SMS_REQUEST_ALREADY_OPEN if SMS request is already
+ * @return wHalErrorCode BUSY if SMS request is already
  * open, NO_ERROR otherwise
  */
-wHalErrorCode w_hal_gsm_open_sms_request(const char *p_phone_number,
-                                         uint32_t    size,
-                                         uint32_t &  sms_size)
+wHalErrorCode w_hal_gsm_write_sms_request(uint32_t &sms_size)
 {
     if (sms_request_open || (remaining_bytes_in_sms > 0))
     {
-        return wHalErrorCode::GSM_SMS_REQUEST_ALREADY_OPEN;
+        return wHalErrorCode::BUSY;
     }
 
     sms_size = remaining_bytes_in_sms = MAX_SMS_LENGTH;
@@ -150,7 +146,7 @@ bool w_hal_gsm_check_sms_content_uploading()
  * request is not open, GSM_SMS_REQUEST_ALREADY_CLOSING if SMS request is
  * already closing, NO_ERROR otherwise.
  */
-wHalErrorCode w_hal_gsm_close_sms_request()
+wHalErrorCode w_hal_gsm_close_sms_write_request()
 {
     if (remaining_bytes_in_sms != 0)
     {
@@ -233,13 +229,17 @@ wHalErrorCode w_hal_gsm_check_can_open_post_request()
 /**
  * @brief Open a post request to be performed
  *
+ * @param p_api_route : route for post request
+ * @param content_type : content type for post request
  * @param p_file_name : file name for post request
  * @param handle [out] : handle for open post request
  * @param total_size : total size of all the transfers (optional)
  * @return wHalErrorCode GSM_TRANSFER_NO_HANDLE_AVAILABLE if no handle
  * available. BUSY if HAL is busy, NO_ERROR otherwise.
  */
-wHalErrorCode w_hal_gsm_open_post_request(const char *        p_file_name,
+wHalErrorCode w_hal_gsm_open_post_request(const char *        p_api_route,
+                                          http_content_type_t content_type,
+                                          const char *        p_file_name,
                                           wGsmTransferHandle &handle,
                                           int                 total_size)
 {

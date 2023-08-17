@@ -6,6 +6,8 @@
 #include "constants.hpp"
 #include "trace.hpp"
 
+#include "re.h"
+
 static const uint32_t BAUD_RATE           = 3000000; // Baud rate to the
                                                      // ublox module
 static const uint32_t BAUD_MARGIN_FACTOR  = 9;       // Factor specifying
@@ -30,14 +32,10 @@ static const uint32_t BAUD_MARGIN_DIVISOR = 5;       // Divisor specifying
 
 #include "assert.hpp"
 
-#include "re.h"
-
 #include <algorithm>
 #include <stdlib.h>
 #include <string.h>
 #include <time.h>
-
-#define USE_WILDSONIC_BACKEND_SERVER (0)
 
 static const uint32_t INITIAL_BAUD_RATE  = 115200; // Baud rate to the
                                                    // ublox module
@@ -371,6 +369,21 @@ enum class pdp_type_t : uint8_t
 };
 
 /**
+ * @brief HTTP content type
+ */
+enum class ublox_http_content_type_t : uint8_t
+{
+    APPLICATION,
+    TEXT,
+    OCTET_STREAM,
+    MULTIPART_FORM_DATA,
+    JSON,
+    XML,
+    USER_DEFINED,
+    NUM_HTTP_CONTENT_TYPES,
+};
+
+/**
  * @brief Command types with different operating behavior
  */
 enum class at_command_type_t : uint8_t
@@ -593,17 +606,6 @@ struct command_sequence_tracker_st
 };
 
 /**
- * @brief HTTP server configuration information
- */
-struct ublox_http_server_info_st
-{
-    const char *p_server_name; // server name
-    uint32_t    port;          // port on server
-    const char *p_user_name;   // username
-    const char *p_password;    // password
-};
-
-/**
  * @brief
  * Static information extracted from responses on initialization
  */
@@ -696,7 +698,9 @@ struct handle_tracker_st
                                           // INVALID_GSM_UPLOAD_SIZE.
     uint32_t uploaded_bytes;              // requested data to
                                           // send for this handle
-    char     filename[MAX_FILENAME_LENGTH]; // Filename for handle
+    char     filename[MAX_FILENAME_LENGTH];           // Filename for handle
+    char     api_route[MAX_SERVER_POST_ROUTE_LENGTH]; // API Route for handle
+    ublox_http_content_type_t http_content_type;      // HTTP content type
 };
 
 /**
@@ -704,27 +708,26 @@ struct handle_tracker_st
  */
 struct sms_tracker_st
 {
-    char        phone_number[MAX_PHONE_NUMBER_LENGTH]; // Server phone number
-    bool        is_open;                               // Indicates if
-                                                       // SMS is open.
-    uint8_t     request_chars_remaining;               // Indicates
-                                                       // the available
-                                                       // number of characters
-                                                       // for SMS.
-    uint8_t     transfer_chars_remaining;              // Indicates
-                                                       // the available
-                                                       // number of characters
-                                                       // for SMS transfer.
-    bool        terminator_sent;                       // Indicates if
-                                                       // terminating
-                                                       // character has
-                                                       // been sent
-    bool        is_terminated;                         // Indicates if
-                                                       // SMS is terminated
-    bool        is_closing;                            // Indicates if
-                                                       // SMS is closing
-    const char *p_sms_buffer;                          // SMS buffer
-    uint32_t    sms_buffer_size;                       // SMS buffer size
+    bool        is_open;                  // Indicates if
+                                          // SMS is open.
+    uint8_t     request_chars_remaining;  // Indicates
+                                          // the available
+                                          // number of characters
+                                          // for SMS.
+    uint8_t     transfer_chars_remaining; // Indicates
+                                          // the available
+                                          // number of characters
+                                          // for SMS transfer.
+    bool        terminator_sent;          // Indicates if
+                                          // terminating
+                                          // character has
+                                          // been sent
+    bool        is_terminated;            // Indicates if
+                                          // SMS is terminated
+    bool        is_closing;               // Indicates if
+                                          // SMS is closing
+    const char *p_sms_buffer;             // SMS buffer
+    uint32_t    sms_buffer_size;          // SMS buffer size
 };
 
 /**
@@ -824,6 +827,15 @@ struct interface_params_st
     uint32_t data_bit_rate;               // Data bit rate
     uint32_t udwnfile_max_transfer_bytes; // Maximum number of bytes to
                                           // transfer in one +UDWNFILE command
+
+    bool     sms_enabled;  // Indicates if
+                           // SMS is enabled
+    bool     data_enabled; // Indicates if
+                           // data is enabled
+
+    char server_phone_number[MAX_PHONE_NUMBER_LENGTH]; // Server phone number
+    char server_url[MAX_SERVER_URL_LENGTH];            // Server URL
+    uint32_t server_port;                              // Server port
 };
 
 static bool          is_sara_module();
@@ -1871,11 +1883,7 @@ static const ublox_command_info_st http_init_profile_sequence[] = {
      sizeof("+UHTTP") - 1,
      at_command_type_t::SET,
      {S3_CHARACTER, S4_CHARACTER},
-#if USE_WILDSONIC_BACKEND_SERVER
-     "1,1,\"%s\"",
-#else
-     "1,0,\"%s\"",
-#endif
+     "1,%d,\"%s\"",
      &set_http_server_name,
      &handle_generic_response},
     // Set HTTP server port
@@ -1913,12 +1921,7 @@ static const ublox_command_info_st http_post_sequence[] = {
      sizeof("+UHTTPC") - 1,
      at_command_type_t::SET,
      {S3_CHARACTER, S4_CHARACTER},
-#if USE_WILDSONIC_BACKEND_SERVER
-     "1,4,\"/api/upload-device-params\","
-     "\"post.ffs\",\"post_data_%x_%s\",2",
-#else
-     "1,4,\"/api/upload\",\"post.ffs\",\"post_data_%x_%s\",3,\"%s\"",
-#endif
+     "1,4,\"%s\",\"post.ffs\",\"post_data_%x_%s\",%d",
      &send_post_command,
      &handle_generic_response},
 };
@@ -2025,31 +2028,17 @@ static command_sequence_tracker_st
 
 static ublox_info_st ublox_info; // Static data retrieved from ublox module
 
-#if USE_WILDSONIC_BACKEND_SERVER
-static ublox_http_server_info_st server_info = {
-    "ec2-3-111-187-103.ap-south-1.compute.amazonaws.com",
-    5000,
-    "",
-    ""}; // Configured server information
-#else
-static ublox_http_server_info_st server_info = {
-    "34.221.132.131",
-    80,
-    "wildsonic_dev_01",
-    "password"}; // Configured server information
-#endif
-
-static char command_buffer[BUFF_SIZE];  // Used to populate entire
-                                        // command in buffer
-static char response_buffer[BUFF_SIZE]; // Used to populate
-                                        // response in buffer
-static char scratch_buffer[BUFF_SIZE];  // Used as intermediate
-                                        // between commands
+static char          command_buffer[BUFF_SIZE];  // Used to populate entire
+                                                 // command in buffer
+static char          response_buffer[BUFF_SIZE]; // Used to populate
+                                                 // response in buffer
+static char          scratch_buffer[BUFF_SIZE];  // Used as intermediate
+                                                 // between commands
 
 /**
  * @brief Flag the module for reattach
  */
-static void w_hal_gsm_flag_for_reattach()
+static void          w_hal_gsm_flag_for_reattach()
 {
     init_tracker.reattach_needed      = true;
     init_tracker.reattach_needed_time = w_hal_rtc_get_time();
@@ -5202,7 +5191,8 @@ static wHalErrorCode handle_download_completion(char *   p_command_buffer,
                                                   p_response_buffer,
                                                   response_length);
 
-    if (error == wHalErrorCode::NO_ERROR)
+    if ((error == wHalErrorCode::NO_ERROR) ||
+        (error == wHalErrorCode::GSM_ERROR))
     {
         write_transfer_completion();
     }
@@ -5231,7 +5221,8 @@ static wHalErrorCode handle_sms_response(char *   p_command_buffer,
                                                   p_response_buffer,
                                                   response_length);
 
-    if (error == wHalErrorCode::NO_ERROR)
+    if ((error == wHalErrorCode::NO_ERROR) ||
+        (error == wHalErrorCode::GSM_ERROR))
     {
         write_transfer_completion();
     }
@@ -6191,13 +6182,26 @@ static wHalErrorCode set_http_server_name(char *   p_command_buffer,
                                           uint32_t buffer_size,
                                           const ublox_command_info_st *p_info)
 {
+    int uhttp_opcode = 1; // 0: HTTP server IP address, 1: HTTP server name
+
+    // Check if server url is an IP address
+    int match_length = 0;
+    if (re_match("[0-9\\.]+",
+                 interface_params.server_url,
+                 MAX_SERVER_URL_LENGTH,
+                 &match_length) == 0)
+    {
+        uhttp_opcode = 0;
+    }
+
     return send_command(p_command_buffer,
                         buffer_size,
                         p_info->p_command,
                         p_info->command_length,
                         p_info->type,
                         p_info->p_set_value,
-                        server_info.p_server_name);
+                        uhttp_opcode,
+                        interface_params.server_url);
 }
 
 /**
@@ -6220,7 +6224,7 @@ static wHalErrorCode set_http_server_port(char *   p_command_buffer,
                         p_info->command_length,
                         p_info->type,
                         p_info->p_set_value,
-                        server_info.port);
+                        interface_params.server_port);
 }
 
 /**
@@ -6261,7 +6265,7 @@ static wHalErrorCode start_sms(char *                       p_command_buffer,
                                uint32_t                     buffer_size,
                                const ublox_command_info_st *p_info)
 {
-    char *p_phone_number = request_tracker.sms_tracker.phone_number;
+    const char *p_phone_number = interface_params.server_phone_number;
     SYSTEM_ASSERT_NOT_EQUAL(p_phone_number[0], NULL_TERMINATOR);
 
     return send_command(p_command_buffer,
@@ -6412,17 +6416,39 @@ static wHalErrorCode send_post_command(char *   p_command_buffer,
     request_tracker.handle_trackers[closing_index].last_command_time =
         w_hal_rtc_get_time();
 
-    return send_command(p_command_buffer,
-                        buffer_size,
-                        p_info->p_command,
-                        p_info->command_length,
-                        p_info->type,
-                        p_info->p_set_value,
-                        static_cast<uint32_t>(closing_handle),
-#if USE_WILDSONIC_BACKEND_SERVER == 0
-                        p_closing_filename,
-#endif
-                        p_closing_filename);
+    const char *p_api_route =
+        request_tracker.handle_trackers[closing_index].api_route;
+
+    ublox_http_content_type_t http_content_type =
+        request_tracker.handle_trackers[closing_index].http_content_type;
+
+    if (http_content_type == ublox_http_content_type_t::MULTIPART_FORM_DATA)
+    {
+        return send_command(
+            p_command_buffer,
+            buffer_size,
+            p_info->p_command,
+            p_info->command_length,
+            p_info->type,
+            "1,4,\"%s\",\"post.ffs\",\"post_data_%x_%s\",3,\"%s\"",
+            p_api_route,
+            static_cast<uint32_t>(closing_handle),
+            p_closing_filename,
+            p_closing_filename);
+    }
+    else
+    {
+        return send_command(p_command_buffer,
+                            buffer_size,
+                            p_info->p_command,
+                            p_info->command_length,
+                            p_info->type,
+                            p_info->p_set_value,
+                            p_api_route,
+                            static_cast<uint32_t>(closing_handle),
+                            p_closing_filename,
+                            static_cast<uint32_t>(http_content_type));
+    }
 }
 
 /**
@@ -7050,6 +7076,8 @@ static wHalErrorCode w_hal_gsm_wait_for_modem_ready()
  */
 wHalErrorCode w_hal_gsm_init(DeviceConfig::config_page_st &device_config)
 {
+    w_hal_gsm_validate_config(device_config, true);
+
     interface_params.data_bit_rate =
         DeviceConfig::get_data_bit_rate(device_config);
     const uint32_t audio_data_byte_rate =
@@ -7067,6 +7095,36 @@ wHalErrorCode w_hal_gsm_init(DeviceConfig::config_page_st &device_config)
     SYSTEM_ASSERT_LTEQ((interface_params.data_bit_rate * BAUD_MARGIN_FACTOR) /
                            BAUD_MARGIN_DIVISOR,
                        BAUD_RATE);
+
+    interface_params.sms_enabled = false;
+    if (device_config.server_phone_number[0] != '\0')
+    {
+        // Check if server phone begins with a '+'
+        SYSTEM_ASSERT_EQUAL(device_config.server_phone_number[0], '+');
+
+        interface_params.sms_enabled = true;
+
+        // Phone number length does not include NULL character so add 1.
+        uint32_t phone_number_length =
+            strlen(device_config.server_phone_number) + 1;
+        SYSTEM_ASSERT_LTEQ(phone_number_length, MAX_PHONE_NUMBER_LENGTH);
+        strncpy(interface_params.server_phone_number,
+                device_config.server_phone_number,
+                sizeof(interface_params.server_phone_number));
+    }
+
+    interface_params.data_enabled = false;
+    if ((device_config.server_url[0] != '\0') &&
+        (device_config.transmission_mode !=
+         DeviceConfig::transmission_mode_t::MODE_2G))
+    {
+        interface_params.data_enabled = true;
+
+        strncpy(interface_params.server_url,
+                device_config.server_url,
+                sizeof(interface_params.server_url));
+        interface_params.server_port = device_config.server_port;
+    }
 
     command_tracker.command_state         = command_state_t::NOT_ACTIVE;
     command_tracker.result_code_format    = at_result_code_format_t::DISABLED;
@@ -7086,9 +7144,6 @@ wHalErrorCode w_hal_gsm_init(DeviceConfig::config_page_st &device_config)
         background_poll_tracker.last_time[index].clear();
     }
 
-    memset(request_tracker.sms_tracker.phone_number,
-           NULL_TERMINATOR,
-           MAX_PHONE_NUMBER_LENGTH);
     request_tracker.sms_tracker.is_open                  = false;
     request_tracker.sms_tracker.request_chars_remaining  = 0;
     request_tracker.sms_tracker.transfer_chars_remaining = 0;
@@ -7422,6 +7477,31 @@ static uint32_t get_next_transfer_size(handle_tracker_st *p_handle_tracker)
 }
 
 /**
+ * @brief Check if SMS data is being sent
+ *
+ * @return true if SMS data is being sent
+ * @return false otherwise
+ */
+static bool check_in_middle_of_sms_transfer()
+{
+    return request_tracker.sms_tracker.is_open &&
+           ((request_tracker.sms_tracker.transfer_chars_remaining <
+             MAX_SMS_LENGTH) ||
+            (request_tracker.sms_tracker.sms_buffer_size > 0));
+}
+
+/**
+ * @brief Check if file data is being sent
+ *
+ * @return true if file data is being sent
+ * @return false otherwise
+ */
+static bool check_in_middle_of_file_transfer()
+{
+    return (request_tracker.cmd_bytes_transferred != request_tracker.cmd_size);
+}
+
+/**
  * @brief Check if SMS needs to be done and handle it.
  */
 static void w_hal_gsm_check_send_sms()
@@ -7439,7 +7519,7 @@ static void w_hal_gsm_check_send_sms()
         return;
     }
 
-    if (request_tracker.cmd_bytes_transferred != request_tracker.cmd_size)
+    if (check_in_middle_of_file_transfer())
     {
         // Can't issue sms in between udwnfile commands
         return;
@@ -7519,6 +7599,12 @@ static void w_hal_gsm_check_file_upload()
     // No buffer available to transfer
     if (request_tracker.upload_buffer_transferred ==
         request_tracker.upload_buffer_size)
+    {
+        return;
+    }
+
+    // Can't send file data in middle of sms
+    if (check_in_middle_of_sms_transfer())
     {
         return;
     }
@@ -7620,9 +7706,15 @@ static bool w_hal_gsm_check_file_cleanup()
         return false;
     }
 
-    if (request_tracker.cmd_bytes_transferred != request_tracker.cmd_size)
+    if (check_in_middle_of_file_transfer())
     {
         // Can't issue delete file in between file transfers
+        return false;
+    }
+
+    if (check_in_middle_of_sms_transfer())
+    {
+        // Can't send file data in middle of sms
         return false;
     }
 
@@ -7666,6 +7758,18 @@ static bool w_hal_gsm_check_sms_cleanup()
         return false;
     }
 
+    if (check_in_middle_of_file_transfer())
+    {
+        // Can't issue command in between file transfers
+        return false;
+    }
+
+    if (check_in_middle_of_sms_transfer())
+    {
+        // Can't send file data in middle of sms
+        return false;
+    }
+
     if (init_tracker.sms_cleanup_needed)
     {
         // Setup sequence tracker for sms cleanup
@@ -7698,9 +7802,15 @@ static bool w_hal_gsm_check_http_error_reason()
         return false;
     }
 
-    if (request_tracker.cmd_bytes_transferred != request_tracker.cmd_size)
+    if (check_in_middle_of_file_transfer())
     {
         // Can't issue command in between file transfers
+        return false;
+    }
+
+    if (check_in_middle_of_sms_transfer())
+    {
+        // Can't send file data in middle of sms
         return false;
     }
 
@@ -7736,9 +7846,15 @@ static bool w_hal_gsm_check_reactivation()
         return false;
     }
 
-    if (request_tracker.cmd_bytes_transferred != request_tracker.cmd_size)
+    if (check_in_middle_of_file_transfer())
     {
         // Can't issue command in between file transfers
+        return false;
+    }
+
+    if (check_in_middle_of_sms_transfer())
+    {
+        // Can't send file data in middle of sms
         return false;
     }
 
@@ -7799,9 +7915,15 @@ static void w_hal_gsm_check_handle_close()
         return;
     }
 
-    if (request_tracker.cmd_bytes_transferred != request_tracker.cmd_size)
+    if (check_in_middle_of_file_transfer())
     {
         // Can't issue delete file in between file transfers
+        return;
+    }
+
+    if (check_in_middle_of_sms_transfer())
+    {
+        // Can't send file data in middle of sms
         return;
     }
 
@@ -7847,6 +7969,11 @@ static void w_hal_gsm_check_handle_close()
  */
 uint32_t w_hal_gsm_get_available_post_requests()
 {
+    if (!interface_params.data_enabled)
+    {
+        return 0;
+    }
+
     uint32_t available_handles = 0;
     for (uint32_t index = 0; index < MAX_HANDLE_TRACKERS; index++)
     {
@@ -7866,6 +7993,11 @@ uint32_t w_hal_gsm_get_available_post_requests()
  */
 static uint32_t get_available_handle_tracker()
 {
+    if (!interface_params.data_enabled)
+    {
+        return MAX_HANDLE_TRACKERS;
+    }
+
     uint32_t index;
     for (index = 0; index < MAX_HANDLE_TRACKERS; index++)
     {
@@ -7879,26 +8011,27 @@ static uint32_t get_available_handle_tracker()
 }
 
 /**
- * @brief Open a handle to a SMS request
+ * @brief Open a handle to a send SMS request
  *
- * @param p_phone_number phone number for which to send SMS
- * @param size number of characters in p_phone_number
  * @param sms_size remaining characters in SMS request
- * @return wHalErrorCode GSM_SMS_REQUEST_ALREADY_OPEN if SMS request is already
- * open, NO_ERROR otherwise
+ * @return wHalErrorCode BUSY if SMS request is already
+ * open, GSM_SMS_NOT_ENABLED if not enabled, NO_ERROR otherwise
  */
-wHalErrorCode w_hal_gsm_open_sms_request(const char *p_phone_number,
-                                         uint32_t    size,
-                                         uint32_t &  sms_size)
+wHalErrorCode w_hal_gsm_write_sms_request(uint32_t &sms_size)
 {
-    // Empty phone number not valid
-    SYSTEM_ASSERT_NOT_EQUAL(p_phone_number, static_cast<const char *>(nullptr));
-    SYSTEM_ASSERT_NOT_EQUAL(p_phone_number[0], NULL_TERMINATOR);
+    if (!interface_params.sms_enabled)
+    {
+        return wHalErrorCode::GSM_SMS_NOT_ENABLED;
+    }
 
     if (request_tracker.sms_tracker.is_open)
     {
-        return wHalErrorCode::GSM_SMS_REQUEST_ALREADY_OPEN;
+        return wHalErrorCode::BUSY;
     }
+
+    // Empty phone number not valid
+    SYSTEM_ASSERT_NOT_EQUAL(interface_params.server_phone_number[0],
+                            NULL_TERMINATOR);
 
     SYSTEM_ASSERT_FALSE(request_tracker.sms_tracker.terminator_sent);
     SYSTEM_ASSERT_FALSE(request_tracker.sms_tracker.is_terminated);
@@ -7913,11 +8046,6 @@ wHalErrorCode w_hal_gsm_open_sms_request(const char *p_phone_number,
     request_tracker.sms_tracker.is_open                  = true;
     request_tracker.sms_tracker.request_chars_remaining  = MAX_SMS_LENGTH;
     request_tracker.sms_tracker.transfer_chars_remaining = MAX_SMS_LENGTH;
-
-    // Phone number length does not include NULL character so add 1.
-    uint32_t phone_number_length = strlen(p_phone_number) + 1;
-    SYSTEM_ASSERT_LT(phone_number_length, MAX_PHONE_NUMBER_LENGTH);
-    strcpy(request_tracker.sms_tracker.phone_number, p_phone_number);
 
     sms_size = request_tracker.sms_tracker.transfer_chars_remaining;
     return wHalErrorCode::NO_ERROR;
@@ -8012,7 +8140,7 @@ bool w_hal_gsm_check_sms_content_uploading()
  * request is not open, GSM_SMS_REQUEST_ALREADY_CLOSING if SMS request is
  * already closing, NO_ERROR otherwise.
  */
-wHalErrorCode w_hal_gsm_close_sms_request()
+wHalErrorCode w_hal_gsm_close_sms_write_request()
 {
     w_hal_gsm_handler();
 
@@ -8112,13 +8240,17 @@ wHalErrorCode w_hal_gsm_check_can_open_post_request()
 /**
  * @brief Open a post request to be performed
  *
+ * @param p_api_route : route for post request
+ * @param content_type : content type for post request
  * @param p_file_name : file name for post request
  * @param handle [out] : handle for open post request
  * @param total_size : total size of all the transfers (optional)
  * @return wHalErrorCode GSM_TRANSFER_NO_HANDLE_AVAILABLE if no handle
  * available. BUSY if HAL is busy, NO_ERROR otherwise.
  */
-wHalErrorCode w_hal_gsm_open_post_request(const char *        p_file_name,
+wHalErrorCode w_hal_gsm_open_post_request(const char *        p_api_route,
+                                          http_content_type_t content_type,
+                                          const char *        p_file_name,
                                           wGsmTransferHandle &handle,
                                           int                 total_size)
 {
@@ -8149,6 +8281,26 @@ wHalErrorCode w_hal_gsm_open_post_request(const char *        p_file_name,
     uint32_t file_name_length = strlen(p_file_name) + 1;
     SYSTEM_ASSERT_LT(file_name_length, MAX_FILENAME_LENGTH);
     strcpy(request_tracker.handle_trackers[index].filename, p_file_name);
+
+    // Route length does not include NULL character
+    uint32_t route_length = strlen(p_api_route) + 1;
+    SYSTEM_ASSERT_LT(route_length, MAX_SERVER_POST_ROUTE_LENGTH);
+    strcpy(request_tracker.handle_trackers[index].api_route, p_api_route);
+
+    switch (content_type)
+    {
+        case http_content_type_t::OCTET_STREAM:
+            request_tracker.handle_trackers[index].http_content_type =
+                ublox_http_content_type_t::OCTET_STREAM;
+            break;
+        case http_content_type_t::MULTIPART_FORM_DATA:
+            request_tracker.handle_trackers[index].http_content_type =
+                ublox_http_content_type_t::MULTIPART_FORM_DATA;
+            break;
+        default:
+            SYSTEM_ASSERT_TRUE(false);
+            break;
+    }
 
     return wHalErrorCode::NO_ERROR;
 }
@@ -8331,6 +8483,18 @@ bool w_hal_gsm_background_health_poll()
         return false;
     }
 
+    if (check_in_middle_of_file_transfer())
+    {
+        // Can't issue command in between file transfers
+        return false;
+    }
+
+    if (check_in_middle_of_sms_transfer())
+    {
+        // Can't send file data in middle of sms
+        return false;
+    }
+
     // Get the current time
     uint32_t                       current_time = w_hal_rtc_get_time();
 
@@ -8497,7 +8661,8 @@ wHalErrorCode w_hal_gsm_handler()
               (foreground_command_sequence_tracker.current_index == 0)) &&
              (command_tracker.command_state == command_state_t::NOT_ACTIVE) &&
              (request_tracker.cmd_bytes_transferred == 0) &&
-             (request_tracker.send_size == 0))
+             (request_tracker.send_size == 0) &&
+             !check_in_middle_of_sms_transfer())
     {
         // If an HTTP request failed on a protocol error, we need to
         // get the error reason
@@ -9043,6 +9208,134 @@ w_hal_gsm_validate_config(DeviceConfig::config_page_st &device_config, bool fix)
                               device_config.audio_sampling_width,
                               device_config.num_audio_channels,
                               device_config.sampling_rate);
+
+            return wHalErrorCode::GSM_INVALID_CONFIG;
+        }
+    }
+
+    // Validate the server phone number
+    const uint32_t phone_length = strlen(device_config.server_phone_number);
+    if (phone_length > 0)
+    {
+        int match_index;
+        int match_length = 0;
+
+        match_index      = re_match("\\+\\d+",
+                               device_config.server_phone_number,
+                               sizeof(device_config.server_phone_number),
+                               &match_length);
+
+        if ((match_index == RE_NO_MATCH_INDEX) || (match_index != 0) ||
+            (static_cast<uint32_t>(match_length) != phone_length))
+        {
+            // Something is wrong with the phone number
+            if (fix)
+            {
+                // Clear it out
+                memset(device_config.server_phone_number,
+                       0,
+                       MAX_PHONE_NUMBER_LENGTH);
+            }
+            else
+            {
+                LOG_MSG_WITH_ARGS(
+                    TraceFile::W_HAL_GSM_CPP,
+                    "Server phone number %s is not "
+                    "valid. It must start with a country code (e.g. +91) "
+                    "followed immediately by phone digits with no spaces.\n",
+                    device_config.server_phone_number);
+
+                return wHalErrorCode::GSM_INVALID_CONFIG;
+            }
+        }
+    }
+
+    // Validate the server URL
+    const uint32_t url_length = strlen(device_config.server_url);
+    if (url_length > 0)
+    {
+        int match_index;
+        int match_length = 0;
+
+        match_index      = re_match("[a-zA-Z0-9_\\.\\-]+",
+                               device_config.server_url,
+                               sizeof(device_config.server_url),
+                               &match_length);
+
+        if ((match_index == RE_NO_MATCH_INDEX) || (match_index != 0) ||
+            (static_cast<uint32_t>(match_length) != url_length))
+        {
+            // Something is wrong with the URL
+            if (fix)
+            {
+                // Clear it out
+                memset(device_config.server_url, 0, MAX_SERVER_URL_LENGTH);
+            }
+            else
+            {
+                LOG_MSG_WITH_ARGS(
+                    TraceFile::W_HAL_GSM_CPP,
+                    "Server URL %s is not valid. It must exclude http:// "
+                    "or https:// and must end with a domain name (e.g. .com) "
+                    "with no spaces.\n",
+                    device_config.server_url);
+
+                return wHalErrorCode::GSM_INVALID_CONFIG;
+            }
+        }
+    }
+
+    // Validate post api route
+    const uint32_t post_api_route_length =
+        strlen(device_config.server_post_route);
+    if (post_api_route_length > 0)
+    {
+        int match_index;
+        int match_length = 0;
+
+        match_index      = re_match("[a-zA-Z0-9_\\.\\-\\/]+",
+                               device_config.server_post_route,
+                               sizeof(device_config.server_post_route),
+                               &match_length);
+
+        if ((match_index == RE_NO_MATCH_INDEX) || (match_index != 0) ||
+            (static_cast<uint32_t>(match_length) != post_api_route_length))
+        {
+            // Something is wrong with the URL
+            if (fix)
+            {
+                // Clear it out
+                memset(device_config.server_post_route,
+                       0,
+                       MAX_SERVER_POST_ROUTE_LENGTH);
+            }
+            else
+            {
+                LOG_MSG_WITH_ARGS(TraceFile::W_HAL_GSM_CPP,
+                                  "Post API route %s is not valid.\n",
+                                  device_config.server_post_route);
+
+                return wHalErrorCode::GSM_INVALID_CONFIG;
+            }
+        }
+    }
+
+    // Validate http content type
+    if ((device_config.http_content_type !=
+         http_content_type_t::MULTIPART_FORM_DATA) &&
+        (device_config.http_content_type != http_content_type_t::OCTET_STREAM))
+    {
+        if (fix)
+        {
+            device_config.http_content_type = http_content_type_t::OCTET_STREAM;
+        }
+        else
+        {
+            LOG_MSG_WITH_ARGS(
+                TraceFile::W_HAL_GSM_CPP,
+                "HTTP content type %d is not valid. It must be "
+                "either multipart/form-data or application/octet-stream.\n",
+                device_config.http_content_type);
 
             return wHalErrorCode::GSM_INVALID_CONFIG;
         }

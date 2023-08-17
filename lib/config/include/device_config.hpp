@@ -8,15 +8,20 @@
 #include <time.h>
 
 /**
+ * @brief HTTP content type
+ */
+enum http_content_type_t : uint8_t
+{
+    OCTET_STREAM,
+    MULTIPART_FORM_DATA,
+};
+
+/**
  * @brief Device configuration management class
  */
 class DeviceConfig
 {
   public:
-    static const uint32_t DEVICE_NAME_LENGTH  = 12;
-    static const uint32_t PHONE_NUMBER_LENGTH = 16;
-    static const uint32_t SERVER_URL_LENGTH   = 64;
-
     /**
      * @brief Transmission mode
      */
@@ -77,11 +82,13 @@ class DeviceConfig
                                              // change
 
         char                serial_number[MAX_SERIAL_NUMBER_LENGTH];
-        char                device_name[DEVICE_NAME_LENGTH];
-        char                server_phone_number[PHONE_NUMBER_LENGTH];
-        char                server_url[SERVER_URL_LENGTH];
+        char                device_name[MAX_DEVICE_NAME_LENGTH];
+        char                server_post_route[MAX_SERVER_POST_ROUTE_LENGTH];
+        char                server_phone_number[MAX_PHONE_NUMBER_LENGTH];
+        char                server_url[MAX_SERVER_URL_LENGTH];
         uint16_t            server_port;
-        uint8_t             reserved1[2];
+        http_content_type_t http_content_type;
+        uint8_t             reserved1;
 
         int16_t             mic_gain_times_ten;
         uint8_t             audio_sampling_width; // 8, 16, 24, 32
@@ -104,7 +111,7 @@ class DeviceConfig
                                                // of the week
 
         detector_select_t   detector;
-        uint8_t             sensitivity_AI;    // From 0 to 100
+        uint8_t             ai_sensitivity;    // From 0 to 100
         transmission_mode_t transmission_mode; // 2G, 3G, 4G
 
         uint32_t            lower_cutoff_frequency;
@@ -151,6 +158,12 @@ class DeviceConfig
     // Get file size.
     static uint64_t get_file_size();
 
+    // Initialize test server setting as device configuration.
+    static void     initialize_test_server_setting();
+
+    // Initialize wildsonic server setting as device configuration.
+    static void     initialize_wildsonic_server_setting();
+
     static config_page_st *p_page; // Global device config info
 
   private:
@@ -168,7 +181,7 @@ class DeviceConfig
 
 static_assert(sizeof(DeviceConfig::config_flags_t) == sizeof(uint32_t),
               "config_flags_t size mismatch");
-static_assert(sizeof(DeviceConfig::config_page_st) == 256,
+static_assert(sizeof(DeviceConfig::config_page_st) == 320,
               "config_page_st size mismatch");
 
 /**

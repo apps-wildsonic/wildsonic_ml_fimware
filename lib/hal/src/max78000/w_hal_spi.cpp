@@ -1,3 +1,5 @@
+#if __CORE__ == CORE_0
+
 #include "w_hal_spi.hpp"
 
 #include "assert.hpp"
@@ -424,3 +426,5 @@ wHalErrorCode w_hal_spi_teardown(uint8_t channel)
     }
     return wHalErrorCode::NO_ERROR;
 }
+
+#endif // __CORE__ == CORE_0
