@@ -58,7 +58,7 @@ enum class ocm_tracker_state_t : uint8_t
 
 static const uint32_t SPI_CHANNEL       = 1;
 static const uint32_t MIN_SRAM_SIZE     = 0x100000; // Smallest density in bytes
-static const uint32_t SPI_SRAM_FREQ     = 8000000;
+static const uint32_t SPI_SRAM_FREQ     = 16000000;
 static const uint32_t QUAD_DUMMY_CYCLES = 4;
 static const whal_spi_mode spi_mode     = whal_spi_mode::QUAD_HALF_DUPLEX;
 static const uint32_t      PAGE_LENGTH  = 1024; // Burst length before wrap
