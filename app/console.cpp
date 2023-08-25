@@ -37,9 +37,8 @@ enum class console_config_cmd_t : uint32_t
     SAMF,         // Sampling frequency
     RECT,         // Recording time
     SLEEP,        // Sleep time
-    TIME,         // System Time
-    DATE,         // System Date
-    BTPS,         // Bits per second
+    DATETIME,     // System Time
+    BTPS,         // Bits per sample
     NUMCH,        // Number of channels
     GAIN,         // Audio gain
     LOWER_CUTOFF, // Lower cutoff frequency
@@ -54,9 +53,32 @@ console_config_cmd_t console_cmd_lookup_func(char cmd[], uint32_t &arg_offset);
  *
  */
 const char *         console_cmd_lookup_table[] = {
-    "HELP",     "SN",    "DNAME", "SPHONE", "SURL", "SPORT",   "POSTROUTE",
-    "POSTCTNT", "STEST", "SWS",   "GSM",    "SAMF", "RECT",    "SLEEP",
-    "TIME",     "DATE",  "BTPS",  "NUMCH",  "GAIN", "LCUTOFF", "UCUTOFF",
+    "HELP",     "SN",    "DNAME", "SPHONE", "SURL",    "SPORT",   "POSTROUTE",
+    "POSTCTNT", "STEST", "SWS",   "GSM",    "SAMF",    "RECT",    "SLEEP",
+    "DATETIME", "BTPS",  "NUMCH", "GAIN",   "LCUTOFF", "UCUTOFF",
+};
+
+const char *console_cmd_description_table[] = {
+    "Display list of commands",
+    "Set serial number",
+    "Set device name",
+    "Set server phone number (format +XXXXXXXXXXXX)",
+    "Set server URL (without http:// or https://)",
+    "Set server port",
+    "Set server post request api route",
+    "Set server post request content-type",
+    "Quick command to set up url, port, api route for test server",
+    "Quick command to set up url, port, api route for demo server",
+    "Set GSM transmission mode (e.g. 2G, 3G, 4G)",
+    "Set sampling frequency in Hz",
+    "Set recording time in seconds",
+    "Set sleep time in seconds",
+    "Set system time in format YYYY/MM/DD HH:MM:SS",
+    "Set sample bit width",
+    "Set number of channels",
+    "Set audio gain in dB",
+    "Set lower cutoff frequency in Hz",
+    "Set upper cutoff frequency in Hz",
 };
 
 // Ensure the length of the string table matches the enum
@@ -64,6 +86,12 @@ static_assert((sizeof(console_cmd_lookup_table) /
                sizeof(console_cmd_lookup_table[0])) ==
                   static_cast<int>(console_config_cmd_t::NUM_CMDS),
               "console_cmd_lookup_table size mismatch");
+
+// Ensure the length of the string table matches the enum
+static_assert((sizeof(console_cmd_description_table) /
+               sizeof(console_cmd_description_table[0])) ==
+                  static_cast<int>(console_config_cmd_t::NUM_CMDS),
+              "console_cmd_description_table size mismatch");
 
 /**
  * @brief Func to handle incoming character
@@ -126,8 +154,8 @@ console_config_cmd_t console_cmd_lookup_func(char cmd[], uint32_t &arg_offset)
             return static_cast<console_config_cmd_t>(cmd_id);
         }
     }
-    printf("\n Unknown or BAD command : %s", uart_console_cmd);
-    return console_config_cmd_t::HELP;
+    printf("\nUnknown or BAD command : %s", uart_console_cmd);
+    return console_config_cmd_t::NUM_CMDS;
 }
 
 /**
@@ -155,15 +183,34 @@ void console_init()
  * @brief HELP command console display
  *
  */
-static void display_console_help()
+static void display_console_commands()
 {
-    printf("\n List of commands \t \n");
+    printf("\nList of commands\n");
     for (int cmd_id = 0;
          cmd_id < static_cast<int>(console_config_cmd_t::NUM_CMDS);
          cmd_id++)
     {
         // Print the list of commands available, TBD: print the command usage
         printf(" %s \n", console_cmd_lookup_table[cmd_id]);
+    }
+    printf("\n");
+}
+
+/**
+ * @brief HELP command console display
+ *
+ */
+static void display_console_help()
+{
+    printf("\nList of commands\n");
+    for (int cmd_id = 0;
+         cmd_id < static_cast<int>(console_config_cmd_t::NUM_CMDS);
+         cmd_id++)
+    {
+        // Print the list of commands available
+        printf(" %s : %s\n",
+               console_cmd_lookup_table[cmd_id],
+               console_cmd_description_table[cmd_id]);
     }
     printf("\n");
 }
@@ -683,6 +730,92 @@ static void set_recording_sleep_time(const char * p_args,
 #endif // STORAGE_CORE != INVALID_CORE_NUM
 
 /**
+ * @brief Set the system time command
+ *
+ * @param p_args arguments to the command
+ * @param args_length  number of characters in the arguments
+ */
+static void set_start_datetime(const char *p_args, const size_t args_length)
+{
+
+    // Parse input time of format YYYY/MM/DD HH:MM:SS
+    int  match_length = 0;
+    int  match_index;
+    bool updated = false;
+    tm   tm_struct;
+
+    match_index = re_match("\\d\\d\\d\\d/\\d\\d/\\d\\d \\d\\d:\\d\\d:\\d\\d",
+                           p_args,
+                           args_length,
+                           &match_length);
+
+    if ((match_index == 0) &&
+        (static_cast<size_t>(match_length) == args_length))
+    {
+        // Parse the value from the string
+        memset(&tm_struct, 0, sizeof(tm_struct));
+        tm_struct.tm_year                  = atoi(&p_args[0]) - TIME_BASE_YEAR;
+        tm_struct.tm_mon                   = atoi(&p_args[5]) - TIME_BASE_MONTH;
+        tm_struct.tm_mday                  = atoi(&p_args[8]);
+        tm_struct.tm_hour                  = atoi(&p_args[11]);
+        tm_struct.tm_min                   = atoi(&p_args[14]);
+        tm_struct.tm_sec                   = atoi(&p_args[17]);
+
+        // Convert to time_t
+        time_t new_time                    = w_hal_rtc_timegm(&tm_struct);
+
+        // Keep the old value in case the new value is invalid
+        time_t old_time                    = DeviceConfig::p_page->program_time;
+
+        // Set the new time
+        DeviceConfig::p_page->program_time = new_time;
+
+        if (!DeviceConfig::hal_validate(true))
+        {
+            printf("\nInvalid date time %s\n", p_args);
+            DeviceConfig::p_page->program_time = old_time;
+        }
+        else
+        {
+            DeviceConfig::write_config_page_to_flash();
+
+            updated = true;
+        }
+    }
+    else if (args_length > 0)
+    {
+        printf("\nInvalid date time %s\n"
+               "UTC Time Format should be YYYY/MM/DD HH:MM:SS\n",
+               p_args);
+    }
+
+    time_t current_time = DeviceConfig::p_page->program_time;
+    gmtime_r(&current_time, &tm_struct);
+    printf("\nBoot time UTC set to %04d/%02d/%02d %02d:%02d:%02d\n",
+           TIME_BASE_YEAR + static_cast<uint32_t>(tm_struct.tm_year),
+           TIME_BASE_MONTH + static_cast<uint32_t>(tm_struct.tm_mon),
+           tm_struct.tm_mday,
+           tm_struct.tm_hour,
+           tm_struct.tm_min,
+           tm_struct.tm_sec);
+
+    current_time = w_hal_rtc_get_time();
+    gmtime_r(&current_time, &tm_struct);
+    printf("\nCurrent time UTC is %04d/%02d/%02d %02d:%02d:%02d\n",
+           TIME_BASE_YEAR + static_cast<uint32_t>(tm_struct.tm_year),
+           TIME_BASE_MONTH + static_cast<uint32_t>(tm_struct.tm_mon),
+           tm_struct.tm_mday,
+           tm_struct.tm_hour,
+           tm_struct.tm_min,
+           tm_struct.tm_sec);
+
+    if (updated)
+    {
+        printf("\nReboot to apply changes\n");
+    }
+}
+
+/**
  * @brief Routine to handle the character returned from the console, form a
  * command and process
  *
@@ -816,36 +949,18 @@ static void new_character_handler(char c)
                 break;
 #endif
 
-            // Command to read system time
-            case console_config_cmd_t::TIME:
-            {
-                tm     tm_struct;
-                time_t current_time = w_hal_rtc_get_time();
-                gmtime_r(&current_time, &tm_struct);
-                printf("\n System time UTC is %02d:%02d:%02d\n",
-                       tm_struct.tm_hour,
-                       tm_struct.tm_min,
-                       tm_struct.tm_sec);
+            // Command to read or set system time
+            case console_config_cmd_t::DATETIME:
+                set_start_datetime(p_args, args_length);
                 break;
-            }
-            // Command to read system date
-            case console_config_cmd_t::DATE:
-            {
-                tm     tm_struct;
-                time_t current_time = w_hal_rtc_get_time();
-                gmtime_r(&current_time, &tm_struct);
-                printf(
-                    "\n System date GMT is %04d/%02d/%02d\n",
-                    TIME_BASE_YEAR + static_cast<uint32_t>(tm_struct.tm_year),
-                    TIME_BASE_MONTH + static_cast<uint32_t>(tm_struct.tm_mon),
-                    tm_struct.tm_mday);
 
+            case console_config_cmd_t::NUM_CMDS:
+                display_console_commands();
                 break;
-            }
 
             // Unknown command sequence
             default:
-                printf("\n Unknown or BAD command : %s\n", uart_console_cmd);
+                printf("\nUnsupported command : %s\n", uart_console_cmd);
                 break;
         }
 

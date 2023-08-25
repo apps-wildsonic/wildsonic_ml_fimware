@@ -122,6 +122,13 @@ wHalErrorCode w_hal_system_init(DeviceConfig::config_page_st &device_config,
     {
         MXC_DMA_ReleaseChannel(channel);
     }
+
+    // Set up time from device config
+    if ((device_config.program_time > p_time->time_seconds) &&
+        (device_config.program_time != w_hal_rtc_time_st::INVALID_SECONDS))
+    {
+        *p_time = device_config.program_time;
+    }
 #endif
 
     wHalErrorCode error = w_hal_rtc_init(p_time);

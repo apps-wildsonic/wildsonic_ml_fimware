@@ -1,5 +1,6 @@
 #include "w_hal_rtc.hpp"
 #include "w_hal_error_code.hpp"
+#include "w_hal_system.hpp"
 
 #include "trace.hpp"
 
@@ -24,9 +25,9 @@ static const uint32_t SUBSECOND_MSEC_REM_0 =
 // pointer to time variable to update
 static w_hal_rtc_time_st *p_current_time = nullptr;
 
-static uint32_t           alarm_index_in_sec;
-
 #if __CORE__ == RTC_CORE
+static uint32_t alarm_index_in_sec;
+
 /**
  * @brief
  * Real-time clock Interrupt handler
@@ -99,11 +100,11 @@ extern "C" void __attribute__((interrupt("machine"))) RTC_IRQHandler(void)
 wHalErrorCode w_hal_rtc_init(w_hal_rtc_time_st *p_time)
 {
     // Save pointer
-    p_current_time     = p_time;
-
-    alarm_index_in_sec = 0;
+    p_current_time = p_time;
 
 #if __CORE__ == RTC_CORE
+    alarm_index_in_sec = 0;
+
     // stop all interrupts while setting up RTC
     __disable_irq();
 
@@ -172,6 +173,13 @@ wHalErrorCode w_hal_rtc_set_time(w_hal_rtc_time_st &time)
     {
         return wHalErrorCode::BUSY;
     }
+
+#if __CORE__ == RTC_CORE
+    alarm_index_in_sec = 0;
+#else
+    // Wait for interrupts to clear on RTC core
+    w_hal_system_delay_ms(20);
+#endif
 
     *p_current_time = time;
 

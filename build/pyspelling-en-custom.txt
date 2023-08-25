@@ -82,6 +82,7 @@ globals
 gprs
 gsm
 hal
+hh
 hpf
 hpp
 http
@@ -112,8 +113,9 @@ memcpy
 mgmt
 mhz
 miso
-mosi
+mm
 mnc
+mosi
 msb
 msg
 mxc
@@ -220,3 +222,4 @@ whal
 wildsonic
 writeable
 ws
+yyyy
