@@ -1566,10 +1566,33 @@ static const ublox_command_info_st external_pdp_deactivation_sequence[] = {
 };
 
 /**
+ * @brief Sequence for runtime activation sequence. This is not used for
+ * initialization.
+ */
+static const ublox_command_info_st external_pdp_activation_sequence[] = {
+    // Activate External PDP Context CID=1 (Default)
+    {"+CGACT",
+     sizeof("+CGACT") - 1,
+     at_command_type_t::SET,
+     {S3_CHARACTER, S4_CHARACTER},
+     "1,1",
+     &generic_send_command,
+     &handle_cgact_response},
+};
+
+/**
  * @brief Sequence for initialization time apn setup sequence of the ublox
  * module for external pdp context
  */
 static const ublox_command_info_st external_pdp_apn_sequence[] = {
+    // Deactivate External PDP Context
+    {"+CGACT",
+     sizeof("+CGACT") - 1,
+     at_command_type_t::SET,
+     {S3_CHARACTER, S4_CHARACTER},
+     "0",
+     &generic_send_command,
+     &handle_generic_response},
     // Set IP-V4V6 APN for CID=1 (Default)
     {"+CGDCONT",
      sizeof("+CGDCONT") - 1,
@@ -1612,10 +1635,33 @@ static const ublox_command_info_st internal_pdp_deactivation_sequence[] = {
 };
 
 /**
+ * @brief Sequence for runtime activation sequence. This is not used for
+ * initialization.
+ */
+static const ublox_command_info_st internal_pdp_activation_sequence[] = {
+    // Activate Internal PDP Context
+    {"+UPSDA",
+     sizeof("+UPSDA") - 1,
+     at_command_type_t::SET,
+     {S3_CHARACTER, S4_CHARACTER},
+     "0,3",
+     &generic_send_command,
+     &handle_generic_response},
+};
+
+/**
  * @brief Sequence for initialization time apn setup sequence of the ublox
  * module for internal pdp context
  */
 static const ublox_command_info_st internal_pdp_apn_sequence[] = {
+    // Deactivate Internal PDP Context
+    {"+UPSDA",
+     sizeof("+UPSDA") - 1,
+     at_command_type_t::SET,
+     {S3_CHARACTER, S4_CHARACTER},
+     "0,4",
+     &generic_send_command,
+     &handle_generic_response},
     // Profile #0 is mapped on CID=8.
     {"+UPSD",
      sizeof("+UPSD") - 1,
@@ -2585,26 +2631,29 @@ static bool is_psd_activation_response(char *   p_response_buffer,
 
     if (prefix_index != RE_NO_MATCH_INDEX)
     {
-        // skip over the prefix
-        adjust_string_buffer_position(p_response_buffer,
-                                      response_length,
-                                      prefix_index + prefix_length);
-
-        prefix_index = re_match("\\d+",
-                                p_response_buffer,
-                                response_length,
-                                &prefix_length);
-
-        if (prefix_index != RE_NO_MATCH_INDEX)
+        if (is_lara_R2_module() || is_sara_module())
         {
-            // Activation result
-            init_tracker.activation_error_code = atoi(p_response_buffer);
+            // skip over the prefix
+            adjust_string_buffer_position(p_response_buffer,
+                                          response_length,
+                                          prefix_index + prefix_length);
 
-            // If activation error didn't happen during initialization
-            // then retry
-            init_tracker.activation_needed =
-                (init_tracker.activation_error_code !=
-                 ACTIVATION_ERROR_CODE_NONE);
+            prefix_index = re_match("\\d+",
+                                    p_response_buffer,
+                                    response_length,
+                                    &prefix_length);
+
+            if (prefix_index != RE_NO_MATCH_INDEX)
+            {
+                // Activation result
+                init_tracker.activation_error_code = atoi(p_response_buffer);
+
+                // If activation error didn't happen during initialization
+                // then retry
+                init_tracker.activation_needed =
+                    (init_tracker.activation_error_code !=
+                     ACTIVATION_ERROR_CODE_NONE);
+            }
         }
 
         return true;
@@ -2618,12 +2667,15 @@ static bool is_psd_activation_response(char *   p_response_buffer,
                        response_length,
                        &prefix_length) != RE_NO_MATCH_INDEX))
     {
-        // Set activation error code to be non-zero
-        init_tracker.activation_error_code = ACTIVATION_ERROR_CODE_NON_ZERO;
+        if (is_lara_R2_module() || is_sara_module())
+        {
+            // Set activation error code to be non-zero
+            init_tracker.activation_error_code = ACTIVATION_ERROR_CODE_NON_ZERO;
 
-        // Deactivation is done. Don't need to do it again.
-        init_tracker.deactivation_needed   = false;
-        init_tracker.activation_needed     = true;
+            // Deactivation is done. Don't need to do it again.
+            init_tracker.deactivation_needed   = false;
+            init_tracker.activation_needed     = true;
+        }
 
         return true;
     }
@@ -3835,6 +3887,17 @@ static wHalErrorCode handle_cgact_read_response(char *   p_command_buffer,
                     break;
                 }
 
+                // Wait for OK response
+                error_code = wHalErrorCode::BUSY;
+
+                if (is_lara_R2_module() || is_sara_module())
+                {
+                    // For LARA R2 and SARA modules, we only care about the
+                    // internal pdp context, so we can skip over the other
+                    // pdp contexts.
+                    break;
+                }
+
                 // Skip over prefix
                 adjust_string_buffer_position(p_response_buffer,
                                               response_length,
@@ -3880,9 +3943,6 @@ static wHalErrorCode handle_cgact_read_response(char *   p_command_buffer,
                     init_tracker.deactivation_needed = false;
                     init_tracker.activation_needed   = true;
                 }
-
-                // Wait for OK response
-                error_code = wHalErrorCode::BUSY;
             } while (false);
         }
     }
@@ -3937,6 +3997,9 @@ static wHalErrorCode handle_cgdcont_read_response(char *   p_command_buffer,
                 {
                     break;
                 }
+
+                // Wait for OK response
+                error_code = wHalErrorCode::BUSY;
 
                 // Skip over prefix
                 adjust_string_buffer_position(p_response_buffer,
@@ -4031,9 +4094,6 @@ static wHalErrorCode handle_cgdcont_read_response(char *   p_command_buffer,
                        p_response_buffer + match_index,
                        match_length);
                 ublox_info.pdp_address[match_length] = NULL_TERMINATOR;
-
-                // Wait for OK response
-                error_code                           = wHalErrorCode::BUSY;
             } while (false);
         }
     }
@@ -4098,7 +4158,8 @@ static wHalErrorCode handle_cgact_response(char *   p_command_buffer,
                                                   p_response_buffer,
                                                   response_length);
 
-    if (error != wHalErrorCode::BUSY)
+    if ((error != wHalErrorCode::BUSY) && !is_lara_R2_module() &&
+        !is_sara_module())
     {
         if (error == wHalErrorCode::NO_ERROR)
         {
@@ -5086,6 +5147,9 @@ static wHalErrorCode handle_download_prompt(char *   p_command_buffer,
     if ((response_length == 1) &&
         (*p_response_buffer == DOWNLOAD_RESPONSE_CHARACTER))
     {
+        // Don't wait idle period after udwnfile download prompt
+        command_tracker.last_response_time.clear();
+
         // Sequence should be set up such that after this command response,
         // file data should be sent
         return wHalErrorCode::NO_ERROR;
@@ -6853,6 +6917,33 @@ w_hal_gsm_get_apn_sequence(const ublox_command_info_st *&p_apn_sequence,
 }
 
 /**
+ * @brief Get the runtime activation sequence to use for set up
+ *
+ * @param p_apn_sequence [out] : The apn setup sequence
+ * @param num_commands_in_apn_sequence [out] : The number of commands in the
+ * sequence
+ */
+static void w_hal_gsm_get_runtime_pdp_activation_sequence(
+    const ublox_command_info_st *&p_apn_sequence,
+    uint32_t &                    num_commands_in_apn_sequence)
+{
+    if (is_lara_R6_module())
+    {
+        p_apn_sequence = external_pdp_activation_sequence;
+        num_commands_in_apn_sequence =
+            sizeof(external_pdp_activation_sequence) /
+            sizeof(ublox_command_info_st);
+    }
+    else
+    {
+        p_apn_sequence = internal_pdp_activation_sequence;
+        num_commands_in_apn_sequence =
+            sizeof(internal_pdp_activation_sequence) /
+            sizeof(ublox_command_info_st);
+    }
+}
+
+/**
  * @brief Try to setup apn for specified operator
  *
  * @param op operator type
@@ -6867,18 +6958,7 @@ static bool w_hal_gsm_try_apn(operator_t op)
     const ublox_command_info_st *p_apn_sequence;
     uint32_t                     num_commands_in_apn_sequence;
 
-    if (is_lara_R6_module())
-    {
-        p_apn_sequence = external_pdp_apn_sequence;
-        num_commands_in_apn_sequence =
-            sizeof(external_pdp_apn_sequence) / sizeof(ublox_command_info_st);
-    }
-    else
-    {
-        p_apn_sequence = internal_pdp_apn_sequence;
-        num_commands_in_apn_sequence =
-            sizeof(internal_pdp_apn_sequence) / sizeof(ublox_command_info_st);
-    }
+    w_hal_gsm_get_apn_sequence(p_apn_sequence, num_commands_in_apn_sequence);
 
     // Setup sequence tracker
     w_hal_gsm_setup_internal_sequence(p_apn_sequence,
@@ -7891,7 +7971,9 @@ static bool w_hal_gsm_check_reactivation()
         else
         {
             SYSTEM_ASSERT_TRUE(init_tracker.activation_needed);
-            w_hal_gsm_get_apn_sequence(p_sequence, num_commands_in_sequence);
+            w_hal_gsm_get_runtime_pdp_activation_sequence(
+                p_sequence,
+                num_commands_in_sequence);
         }
 
         // Setup sequence tracker

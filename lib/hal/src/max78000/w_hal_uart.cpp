@@ -511,7 +511,7 @@ wHalErrorCode w_hal_uart_set_baud_rate(uint8_t channel, uint32_t baud_rate)
     if (err < 0)
     {
         LOG_MSG_WITH_ARGS(TraceFile::W_HAL_UART_CPP,
-                          "Failed to set UART Baud Rate. Got MXC Error %d",
+                          "Failed to set UART Baud Rate. Got MXC Error %d\n",
                           err);
         return wHalErrorCode::UART_INITIALISATION_FAILED;
     }
