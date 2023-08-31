@@ -73,7 +73,7 @@ const char *console_cmd_description_table[] = {
     "Set sampling frequency in Hz",
     "Set recording time in seconds",
     "Set sleep time in seconds",
-    "Set system time in format YYYY/MM/DD HH:MM:SS",
+    "Set system time in format YYYY-MM-DD HH:MM:SS",
     "Set sample bit width",
     "Set number of channels",
     "Set audio gain in dB",
@@ -738,13 +738,13 @@ static void set_recording_sleep_time(const char * p_args,
 static void set_start_datetime(const char *p_args, const size_t args_length)
 {
 
-    // Parse input time of format YYYY/MM/DD HH:MM:SS
+    // Parse input time of format YYYY-MM-DD HH:MM:SS
     int  match_length = 0;
     int  match_index;
     bool updated = false;
     tm   tm_struct;
 
-    match_index = re_match("\\d\\d\\d\\d/\\d\\d/\\d\\d \\d\\d:\\d\\d:\\d\\d",
+    match_index = re_match("\\d\\d\\d\\d-\\d\\d-\\d\\d \\d\\d:\\d\\d:\\d\\d",
                            p_args,
                            args_length,
                            &match_length);
@@ -754,8 +754,8 @@ static void set_start_datetime(const char *p_args, const size_t args_length)
     {
         // Parse the value from the string
         memset(&tm_struct, 0, sizeof(tm_struct));
-        tm_struct.tm_year                  = atoi(&p_args[0]) - TIME_BASE_YEAR;
-        tm_struct.tm_mon                   = atoi(&p_args[5]) - TIME_BASE_MONTH;
+        tm_struct.tm_year = atoi(&p_args[0]) - static_cast<int>(TIME_BASE_YEAR);
+        tm_struct.tm_mon = atoi(&p_args[5]) - static_cast<int>(TIME_BASE_MONTH);
         tm_struct.tm_mday                  = atoi(&p_args[8]);
         tm_struct.tm_hour                  = atoi(&p_args[11]);
         tm_struct.tm_min                   = atoi(&p_args[14]);
@@ -785,13 +785,13 @@ static void set_start_datetime(const char *p_args, const size_t args_length)
     else if (args_length > 0)
     {
         printf("\nInvalid date time %s\n"
-               "UTC Time Format should be YYYY/MM/DD HH:MM:SS\n",
+               "UTC Time Format should be YYYY-MM-DD HH:MM:SS\n",
                p_args);
     }
 
     time_t current_time = DeviceConfig::p_page->program_time;
     gmtime_r(&current_time, &tm_struct);
-    printf("\nBoot time UTC set to %04d/%02d/%02d %02d:%02d:%02d\n",
+    printf("\nBoot time UTC set to %04d-%02d-%02d %02d:%02d:%02d\n",
            TIME_BASE_YEAR + static_cast<uint32_t>(tm_struct.tm_year),
            TIME_BASE_MONTH + static_cast<uint32_t>(tm_struct.tm_mon),
            tm_struct.tm_mday,
@@ -801,7 +801,7 @@ static void set_start_datetime(const char *p_args, const size_t args_length)
 
     current_time = w_hal_rtc_get_time();
     gmtime_r(&current_time, &tm_struct);
-    printf("\nCurrent time UTC is %04d/%02d/%02d %02d:%02d:%02d\n",
+    printf("\nCurrent time UTC is %04d-%02d-%02d %02d:%02d:%02d\n",
            TIME_BASE_YEAR + static_cast<uint32_t>(tm_struct.tm_year),
            TIME_BASE_MONTH + static_cast<uint32_t>(tm_struct.tm_mon),
            tm_struct.tm_mday,

@@ -273,8 +273,8 @@ void                   CommTask::initialize(queues_info_t &queues_info)
                       "SMS_SEND_STATUS_TIMEOUT_SECONDS must be greater than "
                       "sms_boot_timeout_seconds");
         SYSTEM_ASSERT_GTEQ(m_last_send_status_time.time_seconds,
-                           SMS_SEND_STATUS_TIMEOUT_SECONDS -
-                               sms_boot_timeout_seconds);
+                           static_cast<time_t>(SMS_SEND_STATUS_TIMEOUT_SECONDS -
+                                               sms_boot_timeout_seconds));
         m_last_send_status_time.time_seconds -=
             SMS_SEND_STATUS_TIMEOUT_SECONDS - sms_boot_timeout_seconds;
     }
