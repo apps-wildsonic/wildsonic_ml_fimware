@@ -35,6 +35,21 @@ class CommTask :
         TRANSFER_TIME,
         DEVICE_ID,
         DEVICE_UNIQUE_ID,
+        MIC_GAIN_TIMES_TEN,
+        SAMPLE_WIDTH,
+        NUM_CHANNELS,
+        SAMPLING_RATE,
+        LOWER_CUTOFF_FREQUENCY,
+        UPPER_CUTOFF_FREQUENCY,
+        RECORDING_LENGTH,
+        SLEEP_PAUSE_INTERVAL,
+        START_END_DATE,
+        START_END_TIME_OF_DAY,
+        DAYS_OF_WEEK,
+        DETECTOR_SELECT,
+        AI_SENSITIVITY,
+        SAVE_ONLY_DETECTED_SOUNDS,
+        TRANSMIT_ONLY_DETECTED_SOUNDS,
         GSM_MODEM_NAME,
         GSM_FIRMWARE_VERSION,
         GSM_IMEI_NUMBER,
@@ -78,13 +93,23 @@ class CommTask :
     {
         struct
         {
-            uint8_t send_over_data       : 1; // When time to send status over
-                                              // SMS, send this section.
-            uint8_t send_over_sms        : 1; // When time to send status over
-                                              // SMS, send this section.
-            uint8_t include_in_every_sms : 1; // Section is required to be sent
-                                              // in every SMS.
-            uint8_t reserved             : 5; // Reserved
+            uint8_t data_status       : 1; // When time to send
+                                           // status over 3G/4G/LTE,
+                                           // send this section.
+            uint8_t every_sms_status  : 1; // When time to send
+                                           // status over SMS,
+                                           // send this section.
+            uint8_t every_sms_message : 1; // Status is broken
+                                           // into multiple SMS
+                                           // messages. Section is
+                                           // required to be sent
+                                           // in every SMS
+                                           // message.
+            uint8_t first_sms_status  : 1; // Section is required
+                                           // to be sent in first
+                                           // SMS status. Superseded
+                                           // by every_sms_status.
+            uint8_t reserved          : 4; // Reserved
         } bits;
         uint8_t flags;
     };
@@ -115,25 +140,41 @@ class CommTask :
                                                                     // section
                                                                     // in SMS
 
-    static const uint8_t          DEVICE_ID_SIZE          = 16; // Size of
-                                                                // the device
-                                                                // id
-    static const uint8_t          DEVICE_UNIQUE_ID_SIZE   = 30; // Size of the
-                                                                // device
-                                                                // unique id
+    static const uint8_t          DEVICE_ID_SIZE            = 16; // Size of
+                                                                  // the device
+                                                                  // id
+    static const uint8_t          DEVICE_UNIQUE_ID_SIZE     = 30; // Size of the
+                                                                  // device
+                                                                  // unique id
 
-    static const uint32_t SMS_SEND_STATUS_TIMEOUT_SECONDS = 60; // Timeout
-                                                                // for
-                                                                // sending
-                                                                // status
-                                                                // over SMS
+    static const uint32_t SMS_RECEIVE_CHECK_TIMEOUT_SECONDS = 10; // Timeout for
+                                                                  // checking
+                                                                  // for SMS
+                                                                  // messages
+
+    static const uint32_t SMS_SEND_STATUS_TIMEOUT_SECONDS   = 60; // Timeout
+                                                                  // for
+                                                                  // sending
+                                                                  // status
+                                                                  // over SMS
+
+    static const uint32_t START_END_DATE_STRING_SIZE  = 22; // Size of start/end
+                                                            // date string
+    static const uint32_t START_END_TIME_STRING_SIZE  = 18; // Size of start/end
+                                                            // time string
+    static const uint32_t DAY_OF_WEEK_STRING_SIZE     = 8;  // Size of day of
+                                                            // week mask string
+                                                            // e.g "MTWRFSU"
+    static const uint32_t DETECTOR_SELECT_STRING_SIZE = 30; // Size of detector
+                                                            // select string
 
     /**
      * @brief State of execution in Comm Task
      */
     enum class State : uint8_t
     {
-        WAIT_FOR_COMM_REQUEST,                  // Initial State -
+        FIRST,
+        WAIT_FOR_COMM_REQUEST = FIRST,          // Initial State -
                                                 // waiting for request
         OPEN_POST_REQUEST,                      // Open Post request
                                                 // if not already open
@@ -163,6 +204,10 @@ class CommTask :
                                                 // request
         WAIT_FOR_SMS_CLOSE_RESPONSE,            // Wait for SMS close
                                                 // response
+        CHECK_FOR_RECEIVE_SMS,                  // Check for receive SMS
+                                                // messages
+        WAIT_FOR_RECEIVE_SMS,                   // Wait for receive SMS
+                                                // messages
     };
 
     /**
@@ -201,61 +246,97 @@ class CommTask :
         time_t   carrier_time_ms;
     };
 
-    // Handle aborting of comm requests if applicable
-    bool               abort_current_comm_request();
+    /**
+     * @brief Structure for all GSM information
+     */
+    struct device_config_params_st
+    {
+        uint32_t mic_gain_times_ten;
+        uint32_t sample_width;           // Sample width
+        uint32_t num_audio_channels;     // Number of audio channels
+        uint32_t sampling_rate;          // Sampling rate
+        uint32_t lower_cutoff_frequency; // Lower cutoff frequency
+        uint32_t upper_cutoff_frequency; // Upper cutoff frequency
+        uint32_t recording_length;       // Recording length
+        uint32_t sleep_pause_interval;   // Sleep pause interval
+        char
+            start_end_date_string[START_END_DATE_STRING_SIZE]; // Start/end date
+        char
+            start_end_time_string[START_END_TIME_STRING_SIZE]; // Start/end time
+        char day_of_week_string[DAY_OF_WEEK_STRING_SIZE];      // Day of week
+                                                               // mask
+        char detector_select_string[DETECTOR_SELECT_STRING_SIZE]; // Detector
+                                                                  // select
+                                                                  // string
+        uint32_t ai_sensitivity;                // AI sensitivity
+        bool     save_only_detected_sounds;     // Save only detected sounds
+        bool     transmit_only_detected_sounds; // Transmit only detected sounds
+    };
+
+    // Parse and process received SMS
+    void                parse_received_sms(char *p_buffer, uint32_t length);
 
     // Handle aborting of comm requests if applicable
-    bool               handle_abort_comm_requests();
+    bool                abort_current_comm_request();
+
+    // Handle aborting of comm requests if applicable
+    bool                handle_abort_comm_requests();
 
     // Handle high priority queue requests
-    bool               handle_hp_comm_requests();
+    bool                handle_hp_comm_requests();
 
     // Compute the bson document size based on the data sections
-    uint32_t           compute_bson_document_size();
+    uint32_t            compute_bson_document_size();
 
     // Populate the data footer for transfer
-    void               populate_end_of_document_field();
+    void                populate_end_of_document_field();
 
     // Collect section data from gsm
-    void               prepare_gsm_status_info();
+    void                prepare_gsm_status_info();
 
     // Prepare source data to be transferred over SMS
-    void               prepare_sms_source_data();
+    void                prepare_sms_source_data();
 
     // Populate the sms field in buffer for transfer
-    bool               fill_sms_field_in_buffer(char *              p_buffer,
-                                                uint32_t            buffer_size,
-                                                const char *        p_section_name,
-                                                const char *        p_section_pointer,
-                                                bson_encode::type_t data_type,
-                                                uint32_t &          filled);
+    bool                fill_sms_field_in_buffer(char *              p_buffer,
+                                                 uint32_t            buffer_size,
+                                                 const char *        p_section_name,
+                                                 const char *        p_section_pointer,
+                                                 bson_encode::type_t data_type,
+                                                 uint32_t &          filled);
 
     // Prepare SMS buffer for transfer
-    void               prepare_sms_buffer();
+    void                prepare_sms_buffer();
 
     // Prepare data header for transfer
-    uint32_t           prepare_data_header();
+    uint32_t            prepare_data_header();
 
     // Prepare a data buffer for transfer
-    void               prepare_data_buffer();
+    void                prepare_data_buffer();
 
-    State              m_state;      // State of execution
-                                     // in Comm Task
-    wGsmTransferHandle m_handle;     // Transfer handle
-    comm_request_id_t  m_request_id; // Request tracker
+    State               m_state;      // State of execution
+                                      // in Comm Task
+    wGsmTransferHandle  m_handle;     // Transfer handle
+    comm_request_id_t   m_request_id; // Request tracker
 
-    w_hal_rtc_time_st  m_last_send_status_time; // Last time status was sent
-    uint64_t           m_comm_request_time_ms;  // Time of comm request
-    uint64_t           m_comm_request_transfer_time_ms; // Time of comm request
-                                                        // transfer
-    wav_header_t       m_wav_header;                    // Header for WAV file
-    uint16_t    m_remaining_audio_buffers_to_write; // Remaining audio buffers
-                                                    // to transfer
-    gsm_info_st m_gsm_info;                         // Contains all GSM
-                                                    // status info
-    uint32_t    m_section_index;                    // Indicates current
-                                                    // section that is
-                                                    // being transferred
+    w_hal_rtc_time_st   m_last_check_receive_sms_time;   // Last time check
+                                                         // for SMS  messages
+                                                         // was performed
+    w_hal_rtc_time_st   m_last_send_status_time;         // Last time status
+                                                         // was sent
+    uint64_t            m_comm_request_time_ms;          // Time of comm
+                                                         // request
+    uint64_t            m_comm_request_transfer_time_ms; // Time of comm request
+                                                         // transfer
+    wav_header_t        m_wav_header;                    // Header for WAV file
+    uint16_t            m_remaining_audio_buffers_to_write; // Remaining audio
+                                                            // buffers to
+                                                            // transfer
+    gsm_info_st         m_gsm_info;                         // Contains all GSM
+                                                            // status info
+    uint32_t            m_section_index;                    // Indicates current
+                                                            // section that is
+                                                            // being transferred
 
     const uint8_t *     m_section_pointers[NUM_DATA_SECTIONS]; // Section data
                                                                // pointers
@@ -279,6 +360,9 @@ class CommTask :
 
     bool                m_abort_requests; // Flag to abort
                                           // requests
+    bool                m_first_sms_sent; // Flag to indicate
+                                          // first SMS
+                                          // message has been sent
 
     char                m_device_id[DEVICE_ID_SIZE];    // Device ID
     char     m_device_unique_id[DEVICE_UNIQUE_ID_SIZE]; // Device unique
@@ -292,14 +376,17 @@ class CommTask :
                                            // remaining in SMS
                                            // request
 
-    char     m_serial_number[MAX_SERIAL_NUMBER_LENGTH]; // Serial number string
-    char     m_device_name[MAX_DEVICE_NAME_LENGTH];     // Device name string
-    char     m_file_name[FILE_NAME_MAX_LENGTH];         // File name string
+    device_config_params_st m_device_config; // Parameters from
+                                             // device config
 
-    char     m_server_api_route[MAX_SERVER_POST_ROUTE_LENGTH]; // Server post
-                                                               // route string
-    http_content_type_t m_http_content_type;                   // HTTP content
-                                                               // type
+    char m_serial_number[MAX_SERIAL_NUMBER_LENGTH]; // Serial number string
+    char m_device_name[MAX_DEVICE_NAME_LENGTH];     // Device name string
+    char m_file_name[FILE_NAME_MAX_LENGTH];         // File name string
+
+    char m_server_api_route[MAX_SERVER_POST_ROUTE_LENGTH]; // Server post
+                                                           // route string
+    http_content_type_t m_http_content_type;               // HTTP content
+                                                           // type
 
     uint8_t             m_dummy_align[DUMMY_ALIGN_SIZE]; // Dummy alignment
                                                          // to 4 byte boundary

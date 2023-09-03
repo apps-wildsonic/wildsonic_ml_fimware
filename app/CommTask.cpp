@@ -3,6 +3,7 @@
 #include "CommTask.hpp"
 #include "assert.hpp"
 #include "bson_encode.hpp"
+#include "console.hpp"
 #include "constants.hpp"
 #include "shared.hpp"
 #include "trace.hpp"
@@ -23,6 +24,21 @@ const char *CommTask::SECTION_NAMES[CommTask::NUM_DATA_SECTIONS] = {
     "created_at",
     "device_id",
     "device_unique_id",
+    "mic_gain_times_ten",
+    "sampling_width",
+    "num_audio_channels",
+    "sampling_rate",
+    "lower_cutoff_frequency",
+    "upper_cutoff_frequency",
+    "recording_length",
+    "sleep_pause_interval",
+    "start_end_date",
+    "start_end_time_of_day",
+    "day_of_week_mask",
+    "detector",
+    "ai_sensitivity",
+    "save_only_detected_sounds",
+    "transmit_only_detected_sounds",
     "gsm_modem_name",
     "gsm_firmware_version",
     "gsm_imei",
@@ -65,162 +81,276 @@ const char *CommTask::SECTION_NAMES[CommTask::NUM_DATA_SECTIONS] = {
 // SMS messages. Every SMS message includes the device name and created_at.
 const CommTask::section_flags_st
     CommTask::SECTION_FLAGS[CommTask::NUM_DATA_SECTIONS] = {
-        {.bits = {.send_over_data       = 1,
-                  .send_over_sms        = 0,
-                  .include_in_every_sms = 0,
-                  .reserved             = 0}}, // device_name
-        {.bits = {.send_over_data       = 1,
-                  .send_over_sms        = 0,
-                  .include_in_every_sms = 0,
-                  .reserved             = 0}}, // serial_number
-        {.bits = {.send_over_data       = 1,
-                  .send_over_sms        = 0,
-                  .include_in_every_sms = 0,
-                  .reserved             = 0}}, // record_time
-        {.bits = {.send_over_data       = 1,
-                  .send_over_sms        = 1,
-                  .include_in_every_sms = 1,
-                  .reserved             = 0}}, // created_at
-        {.bits = {.send_over_data       = 1,
-                  .send_over_sms        = 0,
-                  .include_in_every_sms = 0,
-                  .reserved             = 0}}, // device_id
-        {.bits = {.send_over_data       = 1,
-                  .send_over_sms        = 0,
-                  .include_in_every_sms = 0,
-                  .reserved             = 0}}, // device_unique_id
-        {.bits = {.send_over_data       = 1,
-                  .send_over_sms        = 0,
-                  .include_in_every_sms = 0,
-                  .reserved             = 0}}, // gsm_modem_name
-        {.bits = {.send_over_data       = 1,
-                  .send_over_sms        = 0,
-                  .include_in_every_sms = 0,
-                  .reserved             = 0}}, // gsm_firmware_version
-        {.bits = {.send_over_data       = 1,
-                  .send_over_sms        = 0,
-                  .include_in_every_sms = 0,
-                  .reserved             = 0}}, // gsm_imei
-        {.bits = {.send_over_data       = 1,
-                  .send_over_sms        = 0,
-                  .include_in_every_sms = 0,
-                  .reserved             = 0}}, // gsm_imsi
-        {.bits = {.send_over_data       = 1,
-                  .send_over_sms        = 0,
-                  .include_in_every_sms = 0,
-                  .reserved             = 0}}, // gsm_iccid
-        {.bits = {.send_over_data       = 1,
-                  .send_over_sms        = 0,
-                  .include_in_every_sms = 0,
-                  .reserved             = 0}}, // gsm_operator_name
-        {.bits = {.send_over_data       = 1,
-                  .send_over_sms        = 0,
-                  .include_in_every_sms = 0,
-                  .reserved             = 0}}, // gsm_gprs_attachment
-        {.bits = {.send_over_data       = 1,
-                  .send_over_sms        = 0,
-                  .include_in_every_sms = 0,
-                  .reserved             = 0}}, // gsm_power_status
-        {.bits = {.send_over_data       = 1,
-                  .send_over_sms        = 0,
-                  .include_in_every_sms = 0,
-                  .reserved             = 0}}, // gsm_sim_lock_status
-        {.bits = {.send_over_data       = 1,
-                  .send_over_sms        = 1,
-                  .include_in_every_sms = 0,
-                  .reserved             = 0}}, // gsm_rssi
-        {.bits = {.send_over_data       = 1,
-                  .send_over_sms        = 1,
-                  .include_in_every_sms = 0,
-                  .reserved             = 0}}, // gsm_rxqual
-        {.bits = {.send_over_data       = 1,
-                  .send_over_sms        = 1,
-                  .include_in_every_sms = 0,
-                  .reserved             = 0}}, // gsm_rscp
-        {.bits = {.send_over_data       = 1,
-                  .send_over_sms        = 1,
-                  .include_in_every_sms = 0,
-                  .reserved             = 0}}, // gsm_ecno
-        {.bits = {.send_over_data       = 1,
-                  .send_over_sms        = 1,
-                  .include_in_every_sms = 0,
-                  .reserved             = 0}}, // gsm_rsrp
-        {.bits = {.send_over_data       = 1,
-                  .send_over_sms        = 1,
-                  .include_in_every_sms = 0,
-                  .reserved             = 0}}, // gsm_rsrq
-        {.bits = {.send_over_data       = 1,
-                  .send_over_sms        = 0,
-                  .include_in_every_sms = 0,
-                  .reserved             = 0}}, // gsm_boot_time
-        {.bits = {.send_over_data       = 1,
-                  .send_over_sms        = 0,
-                  .include_in_every_sms = 0,
-                  .reserved             = 0}}, // gsm_carrier_polled_time
-        {.bits = {.send_over_data       = 1,
-                  .send_over_sms        = 0,
-                  .include_in_every_sms = 0,
-                  .reserved             = 0}}, // gsm_pdp_address
-        {.bits = {.send_over_data       = 1,
-                  .send_over_sms        = 0,
-                  .include_in_every_sms = 0,
-                  .reserved             = 0}}, // gsm_location_area_code
-        {.bits = {.send_over_data       = 1,
-                  .send_over_sms        = 0,
-                  .include_in_every_sms = 0,
-                  .reserved             = 0}}, // gsm_cell_id
-        {.bits = {.send_over_data       = 1,
-                  .send_over_sms        = 0,
-                  .include_in_every_sms = 0,
-                  .reserved             = 0}}, // phone_number
-        {.bits = {.send_over_data       = 1,
-                  .send_over_sms        = 1,
-                  .include_in_every_sms = 0,
-                  .reserved             = 0}}, // storage_total_bytes_written
-        {.bits = {.send_over_data       = 1,
-                  .send_over_sms        = 1,
-                  .include_in_every_sms = 0,
-                  .reserved             = 0}}, // storage_total_capacity
-        {.bits = {.send_over_data       = 1,
-                  .send_over_sms        = 1,
-                  .include_in_every_sms = 0,
-                  .reserved             = 0}}, // battery_voltage
-        {.bits = {.send_over_data       = 1,
-                  .send_over_sms        = 1,
-                  .include_in_every_sms = 0,
-                  .reserved             = 0}}, // battery_current
-        {.bits = {.send_over_data       = 1,
-                  .send_over_sms        = 1,
-                  .include_in_every_sms = 0,
-                  .reserved             = 0}}, // battery_remaining_capacity
-        {.bits = {.send_over_data       = 1,
-                  .send_over_sms        = 1,
-                  .include_in_every_sms = 0,
-                  .reserved             = 0}}, // battery_full_charge_capacity
-        {.bits = {.send_over_data       = 1,
-                  .send_over_sms        = 1,
-                  .include_in_every_sms = 0,
-                  .reserved             = 0}}, // battery_average_current
-        {.bits = {.send_over_data       = 1,
-                  .send_over_sms        = 1,
-                  .include_in_every_sms = 0,
-                  .reserved             = 0}}, // battery_time_to_empty
-        {.bits = {.send_over_data       = 1,
-                  .send_over_sms        = 1,
-                  .include_in_every_sms = 0,
-                  .reserved             = 0}}, // battery_average_power
-        {.bits = {.send_over_data       = 1,
-                  .send_over_sms        = 1,
-                  .include_in_every_sms = 0,
-                  .reserved             = 0}}, // battery_temperature
-        {.bits = {.send_over_data       = 1,
-                  .send_over_sms        = 0,
-                  .include_in_every_sms = 0,
-                  .reserved             = 0}}, // dummy
-        {.bits = {.send_over_data       = 1,
-                  .send_over_sms        = 0,
-                  .include_in_every_sms = 0,
-                  .reserved             = 0}}, // audio
+        {.bits = {.data_status       = 1,
+                  .every_sms_status  = 0,
+                  .every_sms_message = 0,
+                  .first_sms_status  = 1,
+                  .reserved          = 0}}, // device_name
+        {.bits = {.data_status       = 1,
+                  .every_sms_status  = 0,
+                  .every_sms_message = 0,
+                  .first_sms_status  = 1,
+                  .reserved          = 0}}, // serial_number
+        {.bits = {.data_status       = 1,
+                  .every_sms_status  = 0,
+                  .every_sms_message = 0,
+                  .first_sms_status  = 0,
+                  .reserved          = 0}}, // record_time
+        {.bits = {.data_status       = 1,
+                  .every_sms_status  = 1,
+                  .every_sms_message = 1,
+                  .first_sms_status  = 0,
+                  .reserved          = 0}}, // created_at
+        {.bits = {.data_status       = 1,
+                  .every_sms_status  = 0,
+                  .every_sms_message = 0,
+                  .first_sms_status  = 1,
+                  .reserved          = 0}}, // device_id
+        {.bits = {.data_status       = 1,
+                  .every_sms_status  = 0,
+                  .every_sms_message = 0,
+                  .first_sms_status  = 1,
+                  .reserved          = 0}}, // device_unique_id
+        {.bits = {.data_status       = 1,
+                  .every_sms_status  = 0,
+                  .every_sms_message = 0,
+                  .first_sms_status  = 1,
+                  .reserved          = 0}}, // mic_gain_times_ten
+        {.bits = {.data_status       = 1,
+                  .every_sms_status  = 0,
+                  .every_sms_message = 0,
+                  .first_sms_status  = 1,
+                  .reserved          = 0}}, // sampling_width
+        {.bits = {.data_status       = 1,
+                  .every_sms_status  = 0,
+                  .every_sms_message = 0,
+                  .first_sms_status  = 1,
+                  .reserved          = 0}}, // num_audio_channels
+        {.bits = {.data_status       = 1,
+                  .every_sms_status  = 0,
+                  .every_sms_message = 0,
+                  .first_sms_status  = 1,
+                  .reserved          = 0}}, // sampling_rate
+        {.bits = {.data_status       = 1,
+                  .every_sms_status  = 0,
+                  .every_sms_message = 0,
+                  .first_sms_status  = 1,
+                  .reserved          = 0}}, // lower_cutoff_frequency
+        {.bits = {.data_status       = 1,
+                  .every_sms_status  = 0,
+                  .every_sms_message = 0,
+                  .first_sms_status  = 1,
+                  .reserved          = 0}}, // upper_cutoff_frequency
+        {.bits = {.data_status       = 1,
+                  .every_sms_status  = 0,
+                  .every_sms_message = 0,
+                  .first_sms_status  = 1,
+                  .reserved          = 0}}, // recording_length
+        {.bits = {.data_status       = 1,
+                  .every_sms_status  = 0,
+                  .every_sms_message = 0,
+                  .first_sms_status  = 1,
+                  .reserved          = 0}}, // sleep_pause_interval
+        {.bits = {.data_status       = 1,
+                  .every_sms_status  = 0,
+                  .every_sms_message = 0,
+                  .first_sms_status  = 1,
+                  .reserved          = 0}}, // start_end_date
+        {.bits = {.data_status       = 1,
+                  .every_sms_status  = 0,
+                  .every_sms_message = 0,
+                  .first_sms_status  = 1,
+                  .reserved          = 0}}, // start_end_time_of_day
+        {.bits = {.data_status       = 1,
+                  .every_sms_status  = 0,
+                  .every_sms_message = 0,
+                  .first_sms_status  = 1,
+                  .reserved          = 0}}, // day_of_week_mask
+        {.bits = {.data_status       = 1,
+                  .every_sms_status  = 0,
+                  .every_sms_message = 0,
+                  .first_sms_status  = 1,
+                  .reserved          = 0}}, // detector
+        {.bits = {.data_status       = 1,
+                  .every_sms_status  = 0,
+                  .every_sms_message = 0,
+                  .first_sms_status  = 1,
+                  .reserved          = 0}}, // ai_sensitivity
+        {.bits = {.data_status       = 1,
+                  .every_sms_status  = 0,
+                  .every_sms_message = 0,
+                  .first_sms_status  = 1,
+                  .reserved          = 0}}, // save_only_detected_sounds
+        {.bits = {.data_status       = 1,
+                  .every_sms_status  = 0,
+                  .every_sms_message = 0,
+                  .first_sms_status  = 1,
+                  .reserved          = 0}}, // transmit_only_detected_sounds
+        {.bits = {.data_status       = 1,
+                  .every_sms_status  = 0,
+                  .every_sms_message = 0,
+                  .first_sms_status  = 0,
+                  .reserved          = 0}}, // gsm_modem_name
+        {.bits = {.data_status       = 1,
+                  .every_sms_status  = 0,
+                  .every_sms_message = 0,
+                  .first_sms_status  = 0,
+                  .reserved          = 0}}, // gsm_firmware_version
+        {.bits = {.data_status       = 1,
+                  .every_sms_status  = 0,
+                  .every_sms_message = 0,
+                  .first_sms_status  = 0,
+                  .reserved          = 0}}, // gsm_imei
+        {.bits = {.data_status       = 1,
+                  .every_sms_status  = 0,
+                  .every_sms_message = 0,
+                  .first_sms_status  = 0,
+                  .reserved          = 0}}, // gsm_imsi
+        {.bits = {.data_status       = 1,
+                  .every_sms_status  = 0,
+                  .every_sms_message = 0,
+                  .first_sms_status  = 0,
+                  .reserved          = 0}}, // gsm_iccid
+        {.bits = {.data_status       = 1,
+                  .every_sms_status  = 0,
+                  .every_sms_message = 0,
+                  .first_sms_status  = 0,
+                  .reserved          = 0}}, // gsm_operator_name
+        {.bits = {.data_status       = 1,
+                  .every_sms_status  = 0,
+                  .every_sms_message = 0,
+                  .first_sms_status  = 0,
+                  .reserved          = 0}}, // gsm_gprs_attachment
+        {.bits = {.data_status       = 1,
+                  .every_sms_status  = 0,
+                  .every_sms_message = 0,
+                  .first_sms_status  = 0,
+                  .reserved          = 0}}, // gsm_power_status
+        {.bits = {.data_status       = 1,
+                  .every_sms_status  = 0,
+                  .every_sms_message = 0,
+                  .first_sms_status  = 0,
+                  .reserved          = 0}}, // gsm_sim_lock_status
+        {.bits = {.data_status       = 1,
+                  .every_sms_status  = 1,
+                  .every_sms_message = 0,
+                  .first_sms_status  = 0,
+                  .reserved          = 0}}, // gsm_rssi
+        {.bits = {.data_status       = 1,
+                  .every_sms_status  = 1,
+                  .every_sms_message = 0,
+                  .first_sms_status  = 0,
+                  .reserved          = 0}}, // gsm_rxqual
+        {.bits = {.data_status       = 1,
+                  .every_sms_status  = 1,
+                  .every_sms_message = 0,
+                  .first_sms_status  = 0,
+                  .reserved          = 0}}, // gsm_rscp
+        {.bits = {.data_status       = 1,
+                  .every_sms_status  = 1,
+                  .every_sms_message = 0,
+                  .first_sms_status  = 0,
+                  .reserved          = 0}}, // gsm_ecno
+        {.bits = {.data_status       = 1,
+                  .every_sms_status  = 1,
+                  .every_sms_message = 0,
+                  .first_sms_status  = 0,
+                  .reserved          = 0}}, // gsm_rsrp
+        {.bits = {.data_status       = 1,
+                  .every_sms_status  = 1,
+                  .every_sms_message = 0,
+                  .first_sms_status  = 0,
+                  .reserved          = 0}}, // gsm_rsrq
+        {.bits = {.data_status       = 1,
+                  .every_sms_status  = 0,
+                  .every_sms_message = 0,
+                  .first_sms_status  = 1,
+                  .reserved          = 0}}, // gsm_boot_time
+        {.bits = {.data_status       = 1,
+                  .every_sms_status  = 0,
+                  .every_sms_message = 0,
+                  .first_sms_status  = 0,
+                  .reserved          = 0}}, // gsm_carrier_polled_time
+        {.bits = {.data_status       = 1,
+                  .every_sms_status  = 0,
+                  .every_sms_message = 0,
+                  .first_sms_status  = 0,
+                  .reserved          = 0}}, // gsm_pdp_address
+        {.bits = {.data_status       = 1,
+                  .every_sms_status  = 0,
+                  .every_sms_message = 0,
+                  .first_sms_status  = 0,
+                  .reserved          = 0}}, // gsm_location_area_code
+        {.bits = {.data_status       = 1,
+                  .every_sms_status  = 0,
+                  .every_sms_message = 0,
+                  .first_sms_status  = 0,
+                  .reserved          = 0}}, // gsm_cell_id
+        {.bits = {.data_status       = 1,
+                  .every_sms_status  = 0,
+                  .every_sms_message = 0,
+                  .first_sms_status  = 1,
+                  .reserved          = 0}}, // phone_number
+        {.bits = {.data_status       = 1,
+                  .every_sms_status  = 1,
+                  .every_sms_message = 0,
+                  .first_sms_status  = 0,
+                  .reserved          = 0}}, // storage_total_bytes_written
+        {.bits = {.data_status       = 1,
+                  .every_sms_status  = 1,
+                  .every_sms_message = 0,
+                  .first_sms_status  = 0,
+                  .reserved          = 0}}, // storage_total_capacity
+        {.bits = {.data_status       = 1,
+                  .every_sms_status  = 1,
+                  .every_sms_message = 0,
+                  .first_sms_status  = 0,
+                  .reserved          = 0}}, // battery_voltage
+        {.bits = {.data_status       = 1,
+                  .every_sms_status  = 1,
+                  .every_sms_message = 0,
+                  .first_sms_status  = 0,
+                  .reserved          = 0}}, // battery_current
+        {.bits = {.data_status       = 1,
+                  .every_sms_status  = 1,
+                  .every_sms_message = 0,
+                  .first_sms_status  = 0,
+                  .reserved          = 0}}, // battery_remaining_capacity
+        {.bits = {.data_status       = 1,
+                  .every_sms_status  = 1,
+                  .every_sms_message = 0,
+                  .first_sms_status  = 0,
+                  .reserved          = 0}}, // battery_full_charge_capacity
+        {.bits = {.data_status       = 1,
+                  .every_sms_status  = 1,
+                  .every_sms_message = 0,
+                  .first_sms_status  = 0,
+                  .reserved          = 0}}, // battery_average_current
+        {.bits = {.data_status       = 1,
+                  .every_sms_status  = 1,
+                  .every_sms_message = 0,
+                  .first_sms_status  = 0,
+                  .reserved          = 0}}, // battery_time_to_empty
+        {.bits = {.data_status       = 1,
+                  .every_sms_status  = 1,
+                  .every_sms_message = 0,
+                  .first_sms_status  = 0,
+                  .reserved          = 0}}, // battery_average_power
+        {.bits = {.data_status       = 1,
+                  .every_sms_status  = 1,
+                  .every_sms_message = 0,
+                  .first_sms_status  = 0,
+                  .reserved          = 0}}, // battery_temperature
+        {.bits = {.data_status       = 1,
+                  .every_sms_status  = 0,
+                  .every_sms_message = 0,
+                  .first_sms_status  = 0,
+                  .reserved          = 0}}, // dummy
+        {.bits = {.data_status       = 1,
+                  .every_sms_status  = 0,
+                  .every_sms_message = 0,
+                  .first_sms_status  = 0,
+                  .reserved          = 0}}, // audio
 };
 #pragma GCC diagnostic pop
 
@@ -234,7 +364,7 @@ void                   CommTask::initialize(queues_info_t &queues_info)
 {
     Task::initialize();
 
-    m_state                         = State::WAIT_FOR_COMM_REQUEST;
+    m_state                         = State::FIRST;
     m_handle                        = INVALID_GSM_HANDLE;
     m_request_id                    = INVALID_COMM_MSG_ID;
 
@@ -244,6 +374,9 @@ void                   CommTask::initialize(queues_info_t &queues_info)
     m_server_phone_number_exists =
         (DeviceConfig::p_page->server_phone_number[0] != '\0');
     m_sms_chars_remaining = 0;
+
+    // Check immediately for SMS
+    m_last_check_receive_sms_time.clear();
 
     if ((DeviceConfig::p_page->transmission_mode ==
          DeviceConfig::transmission_mode_t::MODE_2G) ||
@@ -346,6 +479,171 @@ void                   CommTask::initialize(queues_info_t &queues_info)
         strlen(m_device_unique_id) + 1;
     m_section_types[static_cast<uint32_t>(data_section_t::DEVICE_UNIQUE_ID)] =
         bson_encode::type_t::STRING;
+
+    // Section pointers for mic gain
+    m_device_config.mic_gain_times_ten =
+        static_cast<uint32_t>(DeviceConfig::p_page->mic_gain_times_ten);
+    m_section_pointers[static_cast<uint32_t>(
+        data_section_t::MIC_GAIN_TIMES_TEN)] =
+        reinterpret_cast<uint8_t *>(&m_device_config.mic_gain_times_ten);
+    m_section_sizes[static_cast<uint32_t>(data_section_t::MIC_GAIN_TIMES_TEN)] =
+        sizeof(m_device_config.mic_gain_times_ten);
+    m_section_types[static_cast<uint32_t>(data_section_t::MIC_GAIN_TIMES_TEN)] =
+        bson_encode::type_t::INT32;
+
+    // Section pointers for sampling width
+    m_device_config.sample_width = DeviceConfig::p_page->audio_sampling_width;
+    m_section_pointers[static_cast<uint32_t>(data_section_t::SAMPLE_WIDTH)] =
+        reinterpret_cast<uint8_t *>(&m_device_config.sample_width);
+    m_section_sizes[static_cast<uint32_t>(data_section_t::SAMPLE_WIDTH)] =
+        sizeof(m_device_config.sample_width);
+    m_section_types[static_cast<uint32_t>(data_section_t::SAMPLE_WIDTH)] =
+        bson_encode::type_t::INT32;
+
+    // Section pointers for number of audio channels
+    m_device_config.num_audio_channels =
+        DeviceConfig::p_page->num_audio_channels;
+    m_section_pointers[static_cast<uint32_t>(data_section_t::NUM_CHANNELS)] =
+        reinterpret_cast<uint8_t *>(&m_device_config.num_audio_channels);
+    m_section_sizes[static_cast<uint32_t>(data_section_t::NUM_CHANNELS)] =
+        sizeof(m_device_config.num_audio_channels);
+    m_section_types[static_cast<uint32_t>(data_section_t::NUM_CHANNELS)] =
+        bson_encode::type_t::INT32;
+
+    // Section pointers for sampling rate
+    m_device_config.sampling_rate = DeviceConfig::p_page->sampling_rate;
+    m_section_pointers[static_cast<uint32_t>(data_section_t::SAMPLING_RATE)] =
+        reinterpret_cast<uint8_t *>(&m_device_config.sampling_rate);
+    m_section_sizes[static_cast<uint32_t>(data_section_t::SAMPLING_RATE)] =
+        sizeof(m_device_config.sampling_rate);
+    m_section_types[static_cast<uint32_t>(data_section_t::SAMPLING_RATE)] =
+        bson_encode::type_t::INT32;
+
+    // Section pointers for lower cutoff frequency
+    m_device_config.lower_cutoff_frequency =
+        DeviceConfig::p_page->lower_cutoff_frequency;
+    m_section_pointers[static_cast<uint32_t>(
+        data_section_t::LOWER_CUTOFF_FREQUENCY)] =
+        reinterpret_cast<uint8_t *>(&m_device_config.lower_cutoff_frequency);
+    m_section_sizes[static_cast<uint32_t>(
+        data_section_t::LOWER_CUTOFF_FREQUENCY)] =
+        sizeof(m_device_config.lower_cutoff_frequency);
+    m_section_types[static_cast<uint32_t>(
+        data_section_t::LOWER_CUTOFF_FREQUENCY)] = bson_encode::type_t::INT32;
+
+    // Section pointers for upper cutoff frequency
+    m_device_config.upper_cutoff_frequency =
+        DeviceConfig::p_page->upper_cutoff_frequency;
+    m_section_pointers[static_cast<uint32_t>(
+        data_section_t::UPPER_CUTOFF_FREQUENCY)] =
+        reinterpret_cast<uint8_t *>(&m_device_config.upper_cutoff_frequency);
+    m_section_sizes[static_cast<uint32_t>(
+        data_section_t::UPPER_CUTOFF_FREQUENCY)] =
+        sizeof(m_device_config.upper_cutoff_frequency);
+    m_section_types[static_cast<uint32_t>(
+        data_section_t::UPPER_CUTOFF_FREQUENCY)] = bson_encode::type_t::INT32;
+
+    // Section pointers for recording length
+    m_device_config.recording_length = DeviceConfig::p_page->recording_length;
+    m_section_pointers[static_cast<uint32_t>(
+        data_section_t::RECORDING_LENGTH)] =
+        reinterpret_cast<uint8_t *>(&m_device_config.recording_length);
+    m_section_sizes[static_cast<uint32_t>(data_section_t::RECORDING_LENGTH)] =
+        sizeof(m_device_config.recording_length);
+    m_section_types[static_cast<uint32_t>(data_section_t::RECORDING_LENGTH)] =
+        bson_encode::type_t::INT32;
+
+    // Section pointers for sleep pause interval
+    m_device_config.sleep_pause_interval =
+        DeviceConfig::p_page->sleep_pause_interval;
+    m_section_pointers[static_cast<uint32_t>(
+        data_section_t::SLEEP_PAUSE_INTERVAL)] =
+        reinterpret_cast<uint8_t *>(&m_device_config.sleep_pause_interval);
+    m_section_sizes[static_cast<uint32_t>(
+        data_section_t::SLEEP_PAUSE_INTERVAL)] =
+        sizeof(m_device_config.sleep_pause_interval);
+    m_section_types[static_cast<uint32_t>(
+        data_section_t::SLEEP_PAUSE_INTERVAL)] = bson_encode::type_t::INT32;
+
+    // Section pointers for start and end date
+    DeviceConfig::get_start_end_date(
+        m_device_config.start_end_date_string,
+        sizeof(m_device_config.start_end_date_string));
+    m_section_pointers[static_cast<uint32_t>(data_section_t::START_END_DATE)] =
+        reinterpret_cast<uint8_t *>(m_device_config.start_end_date_string);
+    m_section_sizes[static_cast<uint32_t>(data_section_t::START_END_DATE)] =
+        sizeof(m_device_config.start_end_date_string);
+    m_section_types[static_cast<uint32_t>(data_section_t::START_END_DATE)] =
+        bson_encode::type_t::STRING;
+
+    // Section pointers for start and end time of day
+    DeviceConfig::get_start_end_time_of_day(
+        m_device_config.start_end_time_string,
+        sizeof(m_device_config.start_end_time_string));
+    m_section_pointers[static_cast<uint32_t>(
+        data_section_t::START_END_TIME_OF_DAY)] =
+        reinterpret_cast<uint8_t *>(m_device_config.start_end_time_string);
+    m_section_sizes[static_cast<uint32_t>(
+        data_section_t::START_END_TIME_OF_DAY)] =
+        sizeof(m_device_config.start_end_time_string);
+    m_section_types[static_cast<uint32_t>(
+        data_section_t::START_END_TIME_OF_DAY)] = bson_encode::type_t::STRING;
+
+    // Section pointers for day of week selection
+    DeviceConfig::get_days_of_week(m_device_config.day_of_week_string,
+                                   sizeof(m_device_config.day_of_week_string));
+    m_section_pointers[static_cast<uint32_t>(data_section_t::DAYS_OF_WEEK)] =
+        reinterpret_cast<uint8_t *>(m_device_config.day_of_week_string);
+    m_section_sizes[static_cast<uint32_t>(data_section_t::DAYS_OF_WEEK)] =
+        sizeof(m_device_config.day_of_week_string);
+    m_section_types[static_cast<uint32_t>(data_section_t::DAYS_OF_WEEK)] =
+        bson_encode::type_t::STRING;
+
+    // Section pointers for detector
+    DeviceConfig::get_detector(m_device_config.detector_select_string,
+                               sizeof(m_device_config.detector_select_string));
+    m_section_pointers[static_cast<uint32_t>(data_section_t::DETECTOR_SELECT)] =
+        reinterpret_cast<uint8_t *>(m_device_config.detector_select_string);
+    m_section_sizes[static_cast<uint32_t>(data_section_t::DETECTOR_SELECT)] =
+        sizeof(m_device_config.detector_select_string);
+    m_section_types[static_cast<uint32_t>(data_section_t::DETECTOR_SELECT)] =
+        bson_encode::type_t::STRING;
+
+    // Section pointers for AI sensitivity
+    m_device_config.ai_sensitivity = DeviceConfig::p_page->ai_sensitivity;
+    m_section_pointers[static_cast<uint32_t>(data_section_t::AI_SENSITIVITY)] =
+        reinterpret_cast<uint8_t *>(&m_device_config.ai_sensitivity);
+    m_section_sizes[static_cast<uint32_t>(data_section_t::AI_SENSITIVITY)] =
+        sizeof(m_device_config.ai_sensitivity);
+    m_section_types[static_cast<uint32_t>(data_section_t::AI_SENSITIVITY)] =
+        bson_encode::type_t::INT32;
+
+    // Section pointers for save only detected sounds
+    m_device_config.save_only_detected_sounds =
+        (DeviceConfig::p_page->flags.flags.save_only_detected_sounds == 1);
+    m_section_pointers[static_cast<uint32_t>(
+        data_section_t::SAVE_ONLY_DETECTED_SOUNDS)] =
+        reinterpret_cast<uint8_t *>(&m_device_config.save_only_detected_sounds);
+    m_section_sizes[static_cast<uint32_t>(
+        data_section_t::SAVE_ONLY_DETECTED_SOUNDS)] =
+        sizeof(m_device_config.save_only_detected_sounds);
+    m_section_types[static_cast<uint32_t>(
+        data_section_t::SAVE_ONLY_DETECTED_SOUNDS)] =
+        bson_encode::type_t::BOOLEAN;
+
+    // Section pointers for transmit only detected sounds
+    m_device_config.transmit_only_detected_sounds =
+        (DeviceConfig::p_page->flags.flags.transmit_only_detected_sounds == 1);
+    m_section_pointers[static_cast<uint32_t>(
+        data_section_t::TRANSMIT_ONLY_DETECTED_SOUNDS)] =
+        reinterpret_cast<uint8_t *>(
+            &m_device_config.transmit_only_detected_sounds);
+    m_section_sizes[static_cast<uint32_t>(
+        data_section_t::TRANSMIT_ONLY_DETECTED_SOUNDS)] =
+        sizeof(m_device_config.transmit_only_detected_sounds);
+    m_section_types[static_cast<uint32_t>(
+        data_section_t::TRANSMIT_ONLY_DETECTED_SOUNDS)] =
+        bson_encode::type_t::BOOLEAN;
 
     // Section pointers for modem name
     p_section_pointer = reinterpret_cast<const char **>(
@@ -662,6 +960,8 @@ void                   CommTask::initialize(queues_info_t &queues_info)
     m_bson_document_size          = 0;
 
     m_abort_requests              = false;
+
+    m_first_sms_sent              = false;
 }
 
 /**
@@ -679,6 +979,12 @@ uint32_t CommTask::compute_bson_document_size()
     for (uint32_t field_index = 0; field_index < NUM_DATA_SECTIONS;
          field_index++)
     {
+        // Skip the field if it does not need to be populated
+        if (!SECTION_FLAGS[field_index].bits.data_status)
+        {
+            continue;
+        }
+
         const uint32_t key_length = strlen(SECTION_NAMES[field_index]);
         uint32_t       field_size = 0;
         bool           skip_field_size_check = false;
@@ -1042,7 +1348,7 @@ void CommTask::prepare_sms_buffer()
     // Every SMS must contain a few fields to use as an identifier
     for (field_index = 0; field_index < NUM_DATA_SECTIONS; field_index++)
     {
-        if (!SECTION_FLAGS[field_index].bits.include_in_every_sms)
+        if (!SECTION_FLAGS[field_index].bits.every_sms_message)
         {
             continue;
         }
@@ -1067,10 +1373,16 @@ void CommTask::prepare_sms_buffer()
     for (field_index = m_section_index; field_index < NUM_DATA_SECTIONS;
          field_index++)
     {
-        // If this field is required and it has not already been added
-        // to the buffer, add it.
-        if (!SECTION_FLAGS[field_index].bits.send_over_sms ||
-            SECTION_FLAGS[field_index].bits.include_in_every_sms)
+        if (SECTION_FLAGS[field_index].bits.every_sms_message)
+        {
+            // Field has already been added to this SMS in previous loop
+            continue;
+        }
+
+        // Check if section needs to be included in status
+        if (!SECTION_FLAGS[field_index].bits.every_sms_status &&
+            (m_first_sms_sent ||
+             !SECTION_FLAGS[field_index].bits.first_sms_status))
         {
             continue;
         }
@@ -1143,6 +1455,12 @@ void CommTask::prepare_data_buffer()
     for (field_index = m_section_index; field_index < NUM_DATA_SECTIONS;
          field_index++)
     {
+        // Skip the field if it does not need to be populated
+        if (!SECTION_FLAGS[field_index].bits.data_status)
+        {
+            continue;
+        }
+
         uint32_t key_length = strlen(SECTION_NAMES[field_index]);
 
 // The data was initially cast to a uint8_t pointer, so we need to
@@ -1432,6 +1750,44 @@ bool CommTask::handle_hp_comm_requests()
 }
 
 /**
+ * @brief Parse and process received SMS
+ *
+ * @param p_buffer SMS buffer
+ * @param length length of SMS buffer
+ */
+void CommTask::parse_received_sms(char *p_buffer, uint32_t length)
+{
+    static_assert(COMM_CORE == CORE_0,
+                  "COMM_CORE should be on the same core as console");
+
+    // Parse the received SMS line by line
+    const char *p_line = p_buffer;
+    uint32_t    buffer_index;
+    for (buffer_index = 0; buffer_index < length; buffer_index++)
+    {
+        if ((p_buffer[buffer_index] == '\r') ||
+            (p_buffer[buffer_index] == '\n'))
+        {
+            uint32_t line_length = p_buffer + buffer_index - p_line;
+            if (line_length > 0)
+            {
+                // Replace line terminator with Null terminator
+                p_buffer[buffer_index] = '\0';
+                new_console_command_handler(p_line, line_length);
+            }
+            p_line = p_buffer + buffer_index + 1;
+        }
+    }
+
+    // If there is a partial line left, then assume it is a new line
+    if (p_line < (p_buffer + length))
+    {
+        uint32_t line_length = p_buffer + length - p_line;
+        new_console_command_handler(p_line, line_length);
+    }
+}
+
+/**
  * @brief
  * Main routine for Comm Task
  *
@@ -1467,8 +1823,18 @@ TaskErrorCode CommTask::run()
                     w_hal_rtc_get_time(current_time);
 
                     w_hal_rtc_time_delta_st delta;
-                    current_time.subtract(m_last_send_status_time, delta);
 
+                    // Check if it is time to check if there is an sms to
+                    // receive from the server
+                    current_time.subtract(m_last_check_receive_sms_time, delta);
+                    if (delta.seconds >= SMS_RECEIVE_CHECK_TIMEOUT_SECONDS)
+                    {
+                        m_state = State::CHECK_FOR_RECEIVE_SMS;
+                        break;
+                    }
+
+                    // Check if it is time to send status
+                    current_time.subtract(m_last_send_status_time, delta);
                     if (delta.seconds >= SMS_SEND_STATUS_TIMEOUT_SECONDS)
                     {
                         m_state = State::PREPARE_SMS_SOURCE_DATA;
@@ -1692,7 +2058,7 @@ TaskErrorCode CommTask::run()
             // No longer need to worry about handle
             w_hal_rtc_get_time(m_last_send_status_time);
             m_handle = INVALID_GSM_HANDLE;
-            m_state  = State::WAIT_FOR_COMM_REQUEST;
+            m_state  = State::FIRST;
 
             break;
         }
@@ -1780,9 +2146,51 @@ TaskErrorCode CommTask::run()
             }
             else
             {
+                m_first_sms_sent = true;
                 w_hal_rtc_get_time(m_last_send_status_time);
-                m_state = State::WAIT_FOR_COMM_REQUEST;
+                m_state = State::FIRST;
             }
+            break;
+        }
+        case State::CHECK_FOR_RECEIVE_SMS:
+        {
+            error = w_hal_gsm_read_sms_request(
+                reinterpret_cast<char *>(&m_bson_buffer),
+                BSON_BUFFER_SIZE);
+
+            if (error == wHalErrorCode::BUSY)
+            {
+                break;
+            }
+
+            SYSTEM_ASSERT_EQUAL(error, wHalErrorCode::NO_ERROR);
+
+            m_state = State::WAIT_FOR_RECEIVE_SMS;
+        }
+        // FALL-THROUGH
+        case State::WAIT_FOR_RECEIVE_SMS:
+        {
+            uint32_t sms_length = 0;
+            error               = w_hal_gsm_check_sms_read_done(sms_length);
+
+            if (error == wHalErrorCode::BUSY)
+            {
+                break;
+            }
+
+            SYSTEM_ASSERT_EQUAL(error, wHalErrorCode::NO_ERROR);
+
+            // Process result message
+            char *p_sms_buffer       = reinterpret_cast<char *>(&m_bson_buffer);
+            p_sms_buffer[sms_length] = '\0';
+            parse_received_sms(p_sms_buffer, sms_length);
+
+            error = w_hal_gsm_clear_sms_read_done();
+            SYSTEM_ASSERT_EQUAL(error, wHalErrorCode::NO_ERROR);
+
+            w_hal_rtc_get_time(m_last_check_receive_sms_time);
+
+            m_state = State::WAIT_FOR_COMM_REQUEST;
             break;
         }
         default:

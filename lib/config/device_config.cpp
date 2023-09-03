@@ -9,6 +9,7 @@
 #include "w_hal_ocm.hpp"
 #include "w_hal_sd_card.hpp"
 
+#include <stdio.h>
 #include <string.h>
 
 DeviceConfig::config_page_st *DeviceConfig::p_page; // Global config info
@@ -58,6 +59,139 @@ bool DeviceConfig::validate()
     }
 
     return hal_validate(false);
+}
+
+/**
+ * @brief Get start and end date in string format
+ *
+ * @param p_string string buffer
+ * @param size size of the string buffer
+ */
+void DeviceConfig::get_start_end_date(char *p_string, uint32_t size)
+{
+    // Format of the string is "YYYY/MM/DD-YYYY/MM/DD"
+    // Example: "2018/01/01-2018/12/31"
+
+    uint32_t start_year, start_month, start_day;
+    uint32_t end_year, end_month, end_day;
+
+    if ((p_page->start_date.year == INVALID_YEAR) ||
+        (p_page->start_date.month == INVALID_MONTH) ||
+        (p_page->start_date.day == INVALID_DAY_IN_MONTH))
+    {
+        start_year  = 9999;
+        start_month = 99;
+        start_day   = 99;
+    }
+    else
+    {
+        start_year  = p_page->start_date.year + TIME_BASE_YEAR;
+        start_month = p_page->start_date.month;
+        start_day   = p_page->start_date.day;
+    }
+
+    if ((p_page->end_date.year == INVALID_YEAR) ||
+        (p_page->end_date.month == INVALID_MONTH) ||
+        (p_page->end_date.day == INVALID_DAY_IN_MONTH))
+    {
+        end_year  = 9999;
+        end_month = 99;
+        end_day   = 99;
+    }
+    else
+    {
+        end_year  = p_page->end_date.year + TIME_BASE_YEAR;
+        end_month = p_page->end_date.month;
+        end_day   = p_page->end_date.day;
+    }
+
+    int ret_val = snprintf(p_string,
+                           size,
+                           "%04d/%02d/%02d-%04d/%02d/%02d",
+                           start_year,
+                           start_month,
+                           start_day,
+                           end_year,
+                           end_month,
+                           end_day);
+
+    SYSTEM_ASSERT_GT(ret_val, 0);
+}
+
+/**
+ * @brief Get start and end time of day in string format
+ *
+ * @param p_string string buffer
+ * @param size size of the string buffer
+ */
+void DeviceConfig::get_start_end_time_of_day(char *p_string, uint32_t size)
+{
+    // Format of the string is "HH:MM:SS-HH:MM:SS"
+    // Example: "00:00:00-23:59:59"
+
+    uint32_t start_minute = p_page->start_time_of_day / SECS_PER_MIN;
+    uint32_t end_minute   = p_page->end_time_of_day / SECS_PER_MIN;
+
+    int      ret_val      = snprintf(p_string,
+                           size,
+                           "%02d:%02d:%02d-%02d:%02d:%02d",
+                           start_minute / MINS_PER_HR,
+                           start_minute % MINS_PER_HR,
+                           p_page->start_time_of_day % SECS_PER_MIN,
+                           end_minute / MINS_PER_HR,
+                           end_minute % MINS_PER_HR,
+                           p_page->end_time_of_day % SECS_PER_MIN);
+
+    SYSTEM_ASSERT_GT(ret_val, 0);
+}
+
+/**
+ * @brief Get days of week in string format
+ *
+ * @param p_string string buffer
+ * @param size size of the string buffer
+ */
+void DeviceConfig::get_days_of_week(char *p_string, uint32_t size)
+{
+    // Format of the string is "MTWRFSU"
+    SYSTEM_ASSERT_GTEQ(size, 8);
+
+    for (int i = 0; i < 7; i++)
+    {
+        if (p_page->day_of_week_mask & (1 << i))
+        {
+            *p_string++ = "MTWRFSU"[i];
+        }
+    }
+    p_string[0] = '\0';
+}
+
+/**
+ * @brief Get detector in string format
+ *
+ * @param p_string string buffer
+ * @param size size of the string buffer
+ */
+void DeviceConfig::get_detector(char *p_string, uint32_t size)
+{
+    int ret_val = -1;
+
+    switch (p_page->detector)
+    {
+        case detector_select_t::NONE:
+            ret_val = snprintf(p_string, size, "None");
+            break;
+        case detector_select_t::AI:
+            ret_val = snprintf(p_string, size, "AI Detector");
+            break;
+        case detector_select_t::SILENCE_AMPLITUDE:
+            ret_val = snprintf(p_string, size, "Silence Amplitude Detector");
+            break;
+        default:
+            break;
+    }
+
+    SYSTEM_ASSERT_GT(ret_val, 0);
 }
 
 /**

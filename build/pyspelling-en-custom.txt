@@ -13,9 +13,11 @@ binpack
 bitwise
 bool
 boolean
+bootloader
 bq
 bsnl
 bson
+btps
 cclk
 cesq
 cfun
@@ -34,6 +36,8 @@ clkdiv
 cmd
 cme
 cmee
+cmgl
+cmgr
 cmgs
 cmti
 cmux
@@ -81,6 +85,7 @@ fw
 globals
 gprs
 gsm
+gsmmode
 hal
 hh
 hpf
@@ -109,6 +114,7 @@ lte
 mcc
 mclk
 mcu
+mem
 memcpy
 mgmt
 mhz
@@ -118,10 +124,12 @@ mnc
 mosi
 msb
 msg
+MTWRFSU
 mxc
 namespace
 nullptr
 num
+numch
 ocm
 param
 pcm
@@ -139,6 +147,7 @@ ptr
 pwr
 qpi
 qspi
+rect
 req
 riff
 riscv
@@ -152,6 +161,7 @@ rts
 rx
 rxqual
 runtime
+samf
 SCLK
 sd
 SDCARD

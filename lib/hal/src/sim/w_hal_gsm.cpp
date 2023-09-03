@@ -79,7 +79,54 @@ time_t w_hal_gsm_get_init_time()
 }
 
 /**
- * @brief Open a handle to a send SMS request
+ * @brief Issue request to modem to check and read oldest SMS
+ *
+ * @param p_sms SMS buffer to hold content
+ * @param sms_size SMS buffer size
+ * @return wHalErrorCode GSM_SMS_NOT_ENABLED if not enabled,
+ * BUSY if SMS read request is not open, NO_ERROR otherwise
+ */
+wHalErrorCode w_hal_gsm_read_sms_request(char *p_sms, uint32_t sms_size)
+{
+    // Write is going on?
+    if (!sms_request_open)
+    {
+        return wHalErrorCode::BUSY;
+    }
+
+    return wHalErrorCode::NO_ERROR;
+}
+
+/**
+ * @brief Check if SMS read is done
+ *
+ * @param sms_size[out] characters in received SMS
+ * @return wHalErrorCode  GSM_SMS_NOT_ENABLED if not enabled,
+ * GSM_SMS_READ_NOT_OPEN if SMS read request is not open,
+ * BUSY if SMS read request is not open, NO_ERROR
+ * otherwise.
+ */
+wHalErrorCode w_hal_gsm_check_sms_read_done(uint32_t &sms_size)
+{
+    sms_size = 0;
+    return wHalErrorCode::NO_ERROR;
+}
+
+/**
+ * @brief Clear SMS read done flag
+ *
+ * @return wHalErrorCode  GSM_SMS_NOT_ENABLED if not enabled,
+ * GSM_SMS_READ_NOT_OPEN if SMS read request is not open,
+ * BUSY if SMS read request is not open, NO_ERROR
+ * otherwise.
+ */
+wHalErrorCode w_hal_gsm_clear_sms_read_done()
+{
+    return wHalErrorCode::NO_ERROR;
+}
+
+/**
+ * @brief Open a handle to a SMS request
  *
  * @param sms_size remaining characters in SMS request
  * @return wHalErrorCode BUSY if SMS request is already
@@ -103,14 +150,15 @@ wHalErrorCode w_hal_gsm_write_sms_request(uint32_t &sms_size)
  *
  * @param p_text the text to add to SMS content
  * @param size number of characters in p_text
- * @param sms_size remaining characters in SMS request
+ * @param remaining_size[out] remaining characters in SMS request
  * @return wHalErrorCode BUSY if hal is busy, GSM_SMS_REQUEST_NOT_OPEN if SMS
  * request is not open, GSM_SMS_REQUEST_ALREADY_CLOSING if SMS request is
  * already closing, GSM_SMS_REQUEST_TOO_LONG if SMS request is too long,
  * NO_ERROR otherwise.
  */
-wHalErrorCode
-w_hal_gsm_add_sms_content(const char *p_text, uint32_t size, uint32_t &sms_size)
+wHalErrorCode w_hal_gsm_add_sms_content(const char *p_text,
+                                        uint32_t    size,
+                                        uint32_t &  remaining_size)
 {
     if (!sms_request_open)
     {
@@ -123,7 +171,7 @@ w_hal_gsm_add_sms_content(const char *p_text, uint32_t size, uint32_t &sms_size)
     }
 
     remaining_bytes_in_sms -= size;
-    sms_size = remaining_bytes_in_sms;
+    remaining_size = remaining_bytes_in_sms;
 
     return wHalErrorCode::NO_ERROR;
 }
@@ -300,8 +348,7 @@ wHalErrorCode w_hal_gsm_upload(const uint8_t *    p_buffer,
     if (bytes_received >= sizeof(bson_encode::main_header_t))
     {
         bson_encode::main_header_t *p_header =
-            reinterpret_cast<bson_encode::main_header_t *>(
-                const_cast<uint8_t *>(receive_buffer));
+            reinterpret_cast<bson_encode::main_header_t *>(receive_buffer);
 
         if (bytes_received >= p_header->size)
         {

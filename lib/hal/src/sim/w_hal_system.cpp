@@ -4,6 +4,17 @@
 #include <string.h>
 
 /**
+ * @brief Reset the system
+ *
+ * @return wHalErrorCode wHalErrorCode error code if failure, NO_ERROR if
+ * successful
+ */
+wHalErrorCode w_hal_system_reset()
+{
+    return wHalErrorCode::NO_ERROR;
+}
+
+/**
  * @brief
  * General system-wide initialization
  *

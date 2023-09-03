@@ -9,6 +9,7 @@
 #if STORAGE_CORE != INVALID_CORE_NUM
 #include "w_hal_sd_card.hpp"
 #endif
+#include "w_hal_system.hpp"
 #include "w_hal_uart.hpp"
 
 #include "re.h"
@@ -43,42 +44,68 @@ enum class console_config_cmd_t : uint32_t
     GAIN,         // Audio gain
     LOWER_CUTOFF, // Lower cutoff frequency
     UPPER_CUTOFF, // Upper cutoff frequency
+    APPLY,        // Apply settings to flash
+    REBOOT,       // Reboot the device
+    APPLY_REBOOT, // Apply settings to flash and reboot
     NUM_CMDS      // Number of Commands
 };
-
-console_config_cmd_t console_cmd_lookup_func(char cmd[], uint32_t &arg_offset);
 
 /**
  *  Console commands lookup / translation table
  *
  */
-const char *         console_cmd_lookup_table[] = {
-    "HELP",     "SN",    "DNAME", "SPHONE", "SURL",    "SPORT",   "POSTROUTE",
-    "POSTCTNT", "STEST", "SWS",   "GSM",    "SAMF",    "RECT",    "SLEEP",
-    "DATETIME", "BTPS",  "NUMCH", "GAIN",   "LCUTOFF", "UCUTOFF",
+const char *console_cmd_lookup_table[] = {
+    "HELP",      // HELP
+    "SN",        // SERIAL_NUMBER
+    "DNAME",     // DEVICE_NAME
+    "SPHONE",    // SERVER_PHONE_NUMBER
+    "SURL",      // SERVER_URL
+    "SPORT",     // SERVER_PORT
+    "POSTROUTE", // SERVER_POST_ROUTE
+    "POSTCTNT",  // SERVER_POST_CONTENT_TYPE
+    "STEST",     // SERVER_TEST_SETTING
+    "SWS",       // SERVER_WILDSONIC_SETTING
+    "GSM",       // GSMMODE
+    "SAMF",      // SAMF
+    "RECT",      // RECT
+    "SLEEP",     // SLEEP
+    "DATETIME",  // DATETIME
+    "BTPS",      // BTPS
+    "NUMCH",     // NUMCH
+    "GAIN",      // GAIN
+    "LCUTOFF",   // LOWER_CUTOFF
+    "UCUTOFF",   // UPPER_CUTOFF
+    "APPLY",     // APPLY
+    "RBT",       // REBOOT
+    "ARBT",      // APPLY_REBOOT
 };
 
 const char *console_cmd_description_table[] = {
-    "Display list of commands",
-    "Set serial number",
-    "Set device name",
-    "Set server phone number (format +XXXXXXXXXXXX)",
-    "Set server URL (without http:// or https://)",
-    "Set server port",
-    "Set server post request api route",
-    "Set server post request content-type",
-    "Quick command to set up url, port, api route for test server",
-    "Quick command to set up url, port, api route for demo server",
-    "Set GSM transmission mode (e.g. 2G, 3G, 4G)",
-    "Set sampling frequency in Hz",
-    "Set recording time in seconds",
-    "Set sleep time in seconds",
-    "Set system time in format YYYY-MM-DD HH:MM:SS",
-    "Set sample bit width",
-    "Set number of channels",
-    "Set audio gain in dB",
-    "Set lower cutoff frequency in Hz",
-    "Set upper cutoff frequency in Hz",
+    "Display list of commands",                       // HELP
+    "Set serial number",                              // SERIAL_NUMBER
+    "Set device name",                                // DEVICE_NAME
+    "Set server phone number (format +XXXXXXXXXXXX)", // SERVER_PHONE_NUMBER
+    "Set server URL (without http:// or https://)",   // SERVER_URL
+    "Set server port",                                // SERVER_PORT
+    "Set server post request api route",              // SERVER_POST_ROUTE
+    "Set server post request content-type", // SERVER_POST_CONTENT_TYPE
+    "Quick command to set up url, "
+    "port, api route for test server", // SERVER_TEST_SETTING
+    "Quick command to set up url, "
+    "port, api route for demo server",               // SERVER_WILDSONIC_SETTING
+    "Set GSM transmission mode (e.g. 2G, 3G, 4G)",   // GSMMODE
+    "Set sampling frequency in Hz",                  // SAMF
+    "Set recording time in seconds",                 // RECT
+    "Set sleep time in seconds",                     // SLEEP
+    "Set system time in format YYYY-MM-DD HH:MM:SS", // DATETIME
+    "Set sample bit width",                          // BTPS
+    "Set number of channels",                        // NUMCH
+    "Set audio gain in dB",                          // GAIN
+    "Set lower cutoff frequency in Hz",              // LOWER_CUTOFF
+    "Set upper cutoff frequency in Hz",              // UPPER_CUTOFF
+    "Apply settings to flash",                       // APPLY
+    "Reboot the device",                             // REBOOT
+    "Apply settings to flash and reboot",            // APPLY_REBOOT
 };
 
 // Ensure the length of the string table matches the enum
@@ -98,24 +125,24 @@ static_assert((sizeof(console_cmd_description_table) /
  *
  * @param c is the character returned from terminal
  */
-static void          new_character_handler(char c);
+static void                 new_character_handler(char c);
 
 /**
  * @brief Variable to form console command from character input
  *
  */
-static char          uart_console_cmd[MAX_UART_CMD_LEN] = "";
+static char                 uart_console_cmd[MAX_UART_CMD_LEN] = "";
 
 /**
  * @brief Counter for tracking command length
  *
  */
-static uint16_t      uart_char_cnt                      = 0;
+static uint16_t             uart_char_cnt                      = 0;
 
 /**
  * @brief Variable to track command length
  */
-static uint16_t      uart_cmd_len                       = 0;
+static uint16_t             uart_cmd_len                       = 0;
 
 /**
  * @brief Func to lookup command table
@@ -125,7 +152,8 @@ static uint16_t      uart_cmd_len                       = 0;
  *
  * @return console_config_cmd_t command ID
  */
-console_config_cmd_t console_cmd_lookup_func(char cmd[], uint32_t &arg_offset)
+static console_config_cmd_t console_cmd_lookup_func(const char *cmd,
+                                                    uint32_t &  arg_offset)
 {
     size_t lenstr = strlen(cmd);
 
@@ -171,7 +199,6 @@ static void reset_console_cmd()
 
 /**
  * @brief Initialization for console commands
- *
  */
 void console_init()
 {
@@ -248,8 +275,6 @@ static void set_value(const char *p_args, const size_t args_length, T &value)
         }
         else
         {
-            DeviceConfig::write_config_page_to_flash();
-
             updated = true;
         }
     }
@@ -258,7 +283,7 @@ static void set_value(const char *p_args, const size_t args_length, T &value)
 
     if (updated)
     {
-        printf("\nReboot to apply changes\n");
+        printf("\nSend APPLY command and reboot for changes to take effect\n");
     }
 }
 
@@ -304,8 +329,6 @@ static void set_value(const char * p_args,
         }
         else
         {
-            DeviceConfig::write_config_page_to_flash();
-
             updated = true;
         }
     }
@@ -314,7 +337,7 @@ static void set_value(const char * p_args,
 
     if (updated)
     {
-        printf("\nReboot to apply changes\n");
+        printf("\nSend APPLY command and reboot for changes to take effect\n");
     }
 }
 
@@ -440,10 +463,8 @@ static void set_post_route_content_type(const char * p_args,
 
     if (update)
     {
-        DeviceConfig::write_config_page_to_flash();
-
         printf("\nValue is updated to %s\n", p_args);
-        printf("\nReboot to apply changes\n");
+        printf("\nSend APPLY command and reboot for changes to take effect\n");
     }
     else
     {
@@ -482,10 +503,8 @@ static void set_server_test_settings()
 {
     DeviceConfig::initialize_test_server_setting();
 
-    // Update to flash
-    DeviceConfig::write_config_page_to_flash();
-
-    printf("\nTest server is set up. Reboot to apply changes.\n");
+    printf("\nTest server is set up. Send APPLY command and reboot for changes "
+           "to take effect.\n");
 }
 
 /**
@@ -496,10 +515,8 @@ static void set_server_wildsonic_settings()
 {
     DeviceConfig::initialize_wildsonic_server_setting();
 
-    // Update to flash
-    DeviceConfig::write_config_page_to_flash();
-
-    printf("\nWildsonic server is set up. Reboot to apply changes.\n");
+    printf("\nWildsonic server is set up. Send APPLY command and reboot for "
+           "changes to take effect.\n");
 }
 
 /**
@@ -542,10 +559,8 @@ static void set_gsm_transmission_mode(const char * p_args,
 
     if (update)
     {
-        DeviceConfig::write_config_page_to_flash();
-
         printf("\nValue is updated to %s\n", p_args);
-        printf("\nReboot to apply changes\n");
+        printf("\nSend APPLY command and reboot for changes to take effect\n");
     }
     else
     {
@@ -660,7 +675,6 @@ static void set_audio_gain(const char *p_args, const size_t args_length)
         }
         else
         {
-            DeviceConfig::write_config_page_to_flash();
             updated = true;
         }
     }
@@ -670,7 +684,7 @@ static void set_audio_gain(const char *p_args, const size_t args_length)
 
     if (updated)
     {
-        printf("\nReboot to apply changes\n");
+        printf("\nSend APPLY command and reboot for changes to take effect\n");
     }
 }
 
@@ -816,6 +830,168 @@ static void set_start_datetime(const char *p_args, const size_t args_length)
 }
 
 /**
+ * @brief Apply settings to flash
+ */
+static void apply_settings()
+{
+    DeviceConfig::write_config_page_to_flash();
+    printf("\nDevice configuration is applied after reboot.\n");
+}
+
+/**
+ * @brief Reboot the device
+ */
+static void reboot()
+{
+    printf("\nRebooting device.\n");
+
+    // Jump to bootloader
+    w_hal_system_reset();
+}
+
+/**
+ * @brief Apply settings to flash and reboot
+ */
+static void apply_and_reboot()
+{
+    apply_settings();
+    reboot();
+}
+
+/**
+ * @brief Handling of full command string
+ *
+ * @param p_cmd command string
+ * @param length length of the command string
+ */
+void new_console_command_handler(const char *p_cmd, uint32_t length)
+{
+    uint32_t             arg_offset = 0;
+    console_config_cmd_t val    = console_cmd_lookup_func(p_cmd, arg_offset);
+
+    const char *         p_args = &p_cmd[arg_offset];
+    const size_t         args_length = length - arg_offset;
+
+    switch (val)
+    {
+        // HELP command displays all the commands and arguments
+        case console_config_cmd_t::HELP:
+            display_console_help();
+            break;
+
+        // Command to Read serial number
+        case console_config_cmd_t::SERIAL_NUMBER:
+            set_serial_number(p_args, args_length);
+            break;
+
+        // Command to Read device name
+        case console_config_cmd_t::DEVICE_NAME:
+            set_device_name(p_args, args_length);
+            break;
+
+#if COMM_CORE != INVALID_CORE_NUM
+        case console_config_cmd_t::SERVER_PHONE_NUMBER:
+            set_server_phone_number(p_args, args_length);
+            break;
+
+        case console_config_cmd_t::SERVER_URL:
+
+            set_server_url(p_args, args_length);
+            break;
+
+        case console_config_cmd_t::SERVER_PORT:
+            set_server_port(p_args, args_length);
+            break;
+
+        case console_config_cmd_t::SERVER_POST_ROUTE:
+            set_server_post_route(p_args, args_length);
+            break;
+
+        case console_config_cmd_t::SERVER_POST_CONTENT_TYPE:
+            set_post_route_content_type(p_args, args_length);
+            break;
+
+        case console_config_cmd_t::SERVER_TEST_SETTING:
+            set_server_test_settings();
+            break;
+
+        case console_config_cmd_t::SERVER_WILDSONIC_SETTING:
+            set_server_wildsonic_settings();
+            break;
+
+        case console_config_cmd_t::GSMMODE:
+            set_gsm_transmission_mode(p_args, args_length);
+            break;
+#endif
+
+#if AUDIO_CORE != INVALID_CORE_NUM
+        // Command to Read recording sampling frequency
+        case console_config_cmd_t::SAMF:
+            set_sampling_frequency(p_args, args_length);
+            break;
+
+        case console_config_cmd_t::BTPS:
+            set_sample_width(p_args, args_length);
+            break;
+
+        case console_config_cmd_t::NUMCH:
+            set_num_audio_channels(p_args, args_length);
+            break;
+        case console_config_cmd_t::GAIN:
+            set_audio_gain(p_args, args_length);
+            break;
+        case console_config_cmd_t::LOWER_CUTOFF:
+            set_lower_cutoff_frequency(p_args, args_length);
+            break;
+        case console_config_cmd_t::UPPER_CUTOFF:
+            set_upper_cutoff_frequency(p_args, args_length);
+            break;
+#endif
+
+#if STORAGE_CORE != INVALID_CORE_NUM
+        // Command to Read recording time length
+        case console_config_cmd_t::RECT:
+            set_recording_length(p_args, args_length);
+            break;
+
+        // Command to Read recording sleep time
+        case console_config_cmd_t::SLEEP:
+            set_recording_sleep_time(p_args, args_length);
+            break;
+#endif
+
+        // Command to read or set system time
+        case console_config_cmd_t::DATETIME:
+            set_start_datetime(p_args, args_length);
+            break;
+
+        case console_config_cmd_t::NUM_CMDS:
+            display_console_commands();
+            break;
+
+        // Command to apply settings
+        case console_config_cmd_t::APPLY:
+            apply_settings();
+            break;
+
+        // Command to reboot
+        case console_config_cmd_t::REBOOT:
+            reboot();
+            break;
+
+        // Command to apply settings and reboot
+        case console_config_cmd_t::APPLY_REBOOT:
+            apply_and_reboot();
+            break;
+
+        // Unknown command sequence
+        default:
+            printf("\nUnsupported command : %s\n", uart_console_cmd);
+            break;
+    }
+}
+
+/**
  * @brief Routine to handle the character returned from the console, form a
  * command and process
  *
@@ -854,115 +1030,8 @@ static void new_character_handler(char c)
     {
         printf("\n");
         uart_console_cmd[uart_char_cnt] = '\0';
-        uint32_t             arg_offset = 0;
-        console_config_cmd_t val =
-            console_cmd_lookup_func(uart_console_cmd, arg_offset);
 
-        const char * p_args      = &uart_console_cmd[arg_offset];
-        const size_t args_length = uart_char_cnt - arg_offset;
-
-        switch (val)
-        {
-            // HELP command displays all the commands and arguments
-            case console_config_cmd_t::HELP:
-                display_console_help();
-                break;
-
-            // Command to Read serial number
-            case console_config_cmd_t::SERIAL_NUMBER:
-                set_serial_number(p_args, args_length);
-                break;
-
-            // Command to Read device name
-            case console_config_cmd_t::DEVICE_NAME:
-                set_device_name(p_args, args_length);
-                break;
-
-#if COMM_CORE != INVALID_CORE_NUM
-            case console_config_cmd_t::SERVER_PHONE_NUMBER:
-                set_server_phone_number(p_args, args_length);
-                break;
-
-            case console_config_cmd_t::SERVER_URL:
-
-                set_server_url(p_args, args_length);
-                break;
-
-            case console_config_cmd_t::SERVER_PORT:
-                set_server_port(p_args, args_length);
-                break;
-
-            case console_config_cmd_t::SERVER_POST_ROUTE:
-                set_server_post_route(p_args, args_length);
-                break;
-
-            case console_config_cmd_t::SERVER_POST_CONTENT_TYPE:
-                set_post_route_content_type(p_args, args_length);
-                break;
-
-            case console_config_cmd_t::SERVER_TEST_SETTING:
-                set_server_test_settings();
-                break;
-
-            case console_config_cmd_t::SERVER_WILDSONIC_SETTING:
-                set_server_wildsonic_settings();
-                break;
-
-            case console_config_cmd_t::GSMMODE:
-                set_gsm_transmission_mode(p_args, args_length);
-                break;
-#endif
-
-#if AUDIO_CORE != INVALID_CORE_NUM
-            // Command to Read recording sampling frequency
-            case console_config_cmd_t::SAMF:
-                set_sampling_frequency(p_args, args_length);
-                break;
-
-            case console_config_cmd_t::BTPS:
-                set_sample_width(p_args, args_length);
-                break;
-
-            case console_config_cmd_t::NUMCH:
-                set_num_audio_channels(p_args, args_length);
-                break;
-            case console_config_cmd_t::GAIN:
-                set_audio_gain(p_args, args_length);
-                break;
-            case console_config_cmd_t::LOWER_CUTOFF:
-                set_lower_cutoff_frequency(p_args, args_length);
-                break;
-            case console_config_cmd_t::UPPER_CUTOFF:
-                set_upper_cutoff_frequency(p_args, args_length);
-                break;
-#endif
-
-#if STORAGE_CORE != INVALID_CORE_NUM
-            // Command to Read recording time length
-            case console_config_cmd_t::RECT:
-                set_recording_length(p_args, args_length);
-                break;
-
-            // Command to Read recording sleep time
-            case console_config_cmd_t::SLEEP:
-                set_recording_sleep_time(p_args, args_length);
-                break;
-#endif
-
-            // Command to read or set system time
-            case console_config_cmd_t::DATETIME:
-                set_start_datetime(p_args, args_length);
-                break;
-
-            case console_config_cmd_t::NUM_CMDS:
-                display_console_commands();
-                break;
-
-            // Unknown command sequence
-            default:
-                printf("\nUnsupported command : %s\n", uart_console_cmd);
-                break;
-        }
+        new_console_command_handler(uart_console_cmd, uart_char_cnt);
 
         // Reset character count and buffer
         reset_console_cmd();

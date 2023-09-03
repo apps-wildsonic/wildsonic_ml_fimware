@@ -60,21 +60,37 @@ static const int REATTACH_WAIT_TIME_SECONDS       = 3;  // Time to wait
                                                         // network after
                                                         // receiving URC
 
+static const int INVALID_SMS_INDEX                = -1;  // Invalid SMS index
+static const uint32_t MAX_SMS_IN_SYSTEM           = 256; // Max number of SMS
+                                                         // that can be stored
+                                                         // in system
+
+using sms_index_mask_t                            = uint32_t; // SMS mask type
+
+static const uint32_t SMS_MASK_BIT_WIDTH =
+    sizeof(sms_index_mask_t) * CHAR_BIT; // SMS mask bit width
+
+static const uint32_t NUM_SMS_INDEX_MASKS =
+    (MAX_SMS_IN_SYSTEM + (SMS_MASK_BIT_WIDTH - 1)) /
+    SMS_MASK_BIT_WIDTH; // Number of SMS masks needed to track all SMS in system
+
 // PDP context id type
-using pdp_context_id_t                            = uint8_t;
+using pdp_context_id_t                               = uint8_t;
 
 static const pdp_context_id_t INVALID_PDP_CONTEXT_ID = 255; // Invalid PDP
                                                             // context ID
 static const pdp_context_id_t DEFAULT_PDP_CONTEXT_ID = 1;   // Default PDP
                                                             // context ID
 
-static const uint32_t MAX_FILENAME_LENGTH    = 64;  // Self-imposed restriction
-                                                    // for space saving. Ublox
-                                                    // allows 248.
-static const uint32_t BUFF_SIZE              = 256; // Max internal TX
-                                                    // and RX buffer size
-static const uint32_t IDENTIFIER_LENGTH      = 30;  // max length for all
-                                                    // types of identifiers
+static const uint32_t MAX_FILENAME_LENGTH    = 64;   // Self-imposed restriction
+                                                     // for space saving. Ublox
+                                                     // allows 248.
+static const uint32_t BUFF_SIZE              = 256;  // Max internal TX
+                                                     // buffer size
+static const uint32_t RESP_BUFF_SIZE         = 1024; // Max internal RX
+                                                     // buffer size
+static const uint32_t IDENTIFIER_LENGTH      = 30;   // max length for all
+                                                     // types of identifiers
 
 static const uint32_t MIN_IMEI_LENGTH        = 15; // IMEI number length
                                                    // is either 15 or 16
@@ -137,7 +153,7 @@ static const char     OK_RESPONSE_MATCH[] =
     "OK[\r\n]+"; // Expected successful response
 
 static const char ERROR_RESPONSE_MATCH[] =
-    "[Ee][Rr][Rr][Oo][Rr][\r\n]+"; // Expected failure response
+    "[Ee][Rr][Rr][Oo][Rr]\\s*:?\\s*\\d*[\r\n]+"; // Expected failure response
 
 static const char ABORTED_RESPONSE_MATCH[] =
     "[Aa][Bb][Oo][Rr][Tt][Ee][Dd][\r\n]+"; // Expected abort response
@@ -678,11 +694,23 @@ struct init_tracker_st
     w_hal_rtc_time_st reattach_needed_time;  // Time when it was determined
                                              // that modem needs to be
                                              // disabled then enabled
-    bool              sms_cleanup_needed;    // Indicates if SMS needs to be
-                                             // cleaned up
-    bool              cusd_done;             // Indicates if CUSD response
-                                             // received
-    bool              done;                  // Indicates initialization is done
+    int               current_sms_cleanup_index; // Current SMS index to
+                                                 // delete
+    sms_index_mask_t
+           sms_index_cleanup_mask[NUM_SMS_INDEX_MASKS]; // Mask of SMS
+                                                        // indices to delete
+    int    delete_after_read_sms_index;                 // SMS index to delete
+    int    oldest_valid_sms_index;                      // Mask of SMS
+                                                        // indices that
+                                                        // are valid
+    time_t oldest_valid_sms_time;                       // Time of oldest
+                                                        // valid SMS
+    bool   cusd_done;                                   // Indicates if
+                                                        // CUSD response
+                                                        // received
+    bool   done;                                        // Indicates
+                                                        // initialization
+                                                        // is done
 };
 
 /**
@@ -708,26 +736,35 @@ struct handle_tracker_st
  */
 struct sms_tracker_st
 {
-    bool        is_open;                  // Indicates if
-                                          // SMS is open.
-    uint8_t     request_chars_remaining;  // Indicates
-                                          // the available
-                                          // number of characters
-                                          // for SMS.
-    uint8_t     transfer_chars_remaining; // Indicates
-                                          // the available
-                                          // number of characters
-                                          // for SMS transfer.
-    bool        terminator_sent;          // Indicates if
-                                          // terminating
-                                          // character has
-                                          // been sent
-    bool        is_terminated;            // Indicates if
-                                          // SMS is terminated
-    bool        is_closing;               // Indicates if
-                                          // SMS is closing
-    const char *p_sms_buffer;             // SMS buffer
-    uint32_t    sms_buffer_size;          // SMS buffer size
+    bool     is_open;                  // Indicates if
+                                       // SMS is open.
+    bool     read_write;               // Is current SMS
+                                       // activity related
+                                       // to reading
+                                       // or sending?
+    bool     read_completed;           // Indicates if
+                                       // SMS read is
+                                       // completed
+    uint8_t  request_chars_remaining;  // Indicates
+                                       // the available
+                                       // number of characters
+                                       // for SMS.
+    uint8_t  transfer_chars_remaining; // Indicates
+                                       // the available
+                                       // number of characters
+                                       // for SMS transfer.
+    bool     terminator_sent;          // Indicates if
+                                       // terminating
+                                       // character has
+                                       // been sent
+    bool     is_terminated;            // Indicates if
+                                       // SMS is terminated
+    bool     is_closing;               // Indicates if
+                                       // SMS is closing
+    char *   p_sms_buffer;             // SMS buffer
+    uint32_t sms_buffer_size;          // SMS buffer size
+    uint16_t read_buffer_fill_index;   // SMS buffer fill
+                                       // index for SMS reads
 };
 
 /**
@@ -942,6 +979,20 @@ static wHalErrorCode
                                               uint32_t                     buffer_size,
                                               const ublox_command_info_st *p_info);
 
+static wHalErrorCode send_sms_read_command(char *   p_command_buffer,
+                                           uint32_t buffer_size,
+                                           const ublox_command_info_st *p_info);
+
+static wHalErrorCode
+send_sms_delete_after_read_command(char *   p_command_buffer,
+                                   uint32_t buffer_size,
+                                   const ublox_command_info_st *p_info);
+
+static wHalErrorCode
+                     send_sms_delete_command(char *                       p_command_buffer,
+                                             uint32_t                     buffer_size,
+                                             const ublox_command_info_st *p_info);
+
 static wHalErrorCode handle_generic_response(char *   p_command_buffer,
                                              uint32_t command_length,
                                              char *   p_response_buffer,
@@ -1079,6 +1130,16 @@ handle_init_list_files_for_delete_response(char *   p_command_buffer,
                                            uint32_t command_length,
                                            char *   p_response_buffer,
                                            uint32_t response_length);
+
+static wHalErrorCode handle_sms_read_response(char *   p_command_buffer,
+                                              uint32_t command_length,
+                                              char *   p_response_buffer,
+                                              uint32_t response_length);
+
+static wHalErrorCode handle_list_sms_message_response(char *   p_command_buffer,
+                                                      uint32_t command_length,
+                                                      char *p_response_buffer,
+                                                      uint32_t response_length);
 
 static wHalErrorCode handle_download_prompt(char *   p_command_buffer,
                                             uint32_t command_length,
@@ -1283,6 +1344,13 @@ static const ublox_command_info_st init_sequence[] = {
      "",
      &generic_send_command,
      &handle_cgdcont_read_response},
+    {"+CPMS",
+     sizeof("+CPMS") - 1,
+     at_command_type_t::SET,
+     {S3_CHARACTER, S4_CHARACTER},
+     "\"ME\",\"ME\",\"ME\"",
+     &generic_send_command,
+     &handle_generic_response},
     // Set up text mode as preferred message format
     {"+CMGF",
      sizeof("+CMGF") - 1,
@@ -1755,16 +1823,52 @@ static const ublox_command_info_st init_file_cleanup_sequence[] = {
 };
 
 /**
+ * @brief Scan modem for all messages for the oldest message from the server
+ */
+static const ublox_command_info_st sms_receive_sequence[] = {
+    // List SMS messages first
+    {"+CMGL",
+     sizeof("+CMGL") - 1,
+     at_command_type_t::SET,
+     {S3_CHARACTER, S4_CHARACTER},
+     "4",
+     &generic_send_command,
+     &handle_list_sms_message_response},
+    // Read targeted SMS from preferred storage
+    {"+CMGR",
+     sizeof("+CMGR") - 1,
+     at_command_type_t::SET,
+     {S3_CHARACTER, S4_CHARACTER},
+     "%d",
+     &send_sms_read_command,
+     &handle_sms_read_response},
+};
+
+/**
  * @brief Sequence for sms cleanup of the ublox module
  */
-static const ublox_command_info_st sms_cleanup_sequence[] = {
-    // Delete file from filesystem
+static const ublox_command_info_st sms_cleanup_after_read_sequence[] = {
+    // Delete SMS from preferred storage
     {"+CMGD",
      sizeof("+CMGD") - 1,
      at_command_type_t::SET,
      {S3_CHARACTER, S4_CHARACTER},
-     "0,4",
-     &generic_send_command,
+     "%d",
+     &send_sms_delete_after_read_command,
+     &handle_generic_response},
+};
+
+/**
+ * @brief Sequence for sms cleanup of the ublox module
+ */
+static const ublox_command_info_st sms_cleanup_sequence[] = {
+    // Delete SMS from preferred storage
+    {"+CMGD",
+     sizeof("+CMGD") - 1,
+     at_command_type_t::SET,
+     {S3_CHARACTER, S4_CHARACTER},
+     "%d",
+     &send_sms_delete_command,
      &handle_generic_response},
 };
 
@@ -1772,6 +1876,15 @@ static const ublox_command_info_st sms_cleanup_sequence[] = {
  * @brief Sequence for starting an sms to the ublox module
  */
 static const ublox_command_info_st sms_send_first_content_sequence[] = {
+    // Keep SMS relay protocol link alive
+    {"+CMMS",
+     sizeof("+CMMS") - 1,
+     at_command_type_t::SET,
+     {S3_CHARACTER, S4_CHARACTER},
+     "1",
+     &generic_send_command,
+     &handle_generic_response},
+    // Send command to start send sms
     {"+CMGS",
      sizeof("+CMGS") - 1,
      at_command_type_t::SET,
@@ -2074,12 +2187,12 @@ static command_sequence_tracker_st
 
 static ublox_info_st ublox_info; // Static data retrieved from ublox module
 
-static char          command_buffer[BUFF_SIZE];  // Used to populate entire
-                                                 // command in buffer
-static char          response_buffer[BUFF_SIZE]; // Used to populate
-                                                 // response in buffer
-static char          scratch_buffer[BUFF_SIZE];  // Used as intermediate
-                                                 // between commands
+static char          command_buffer[BUFF_SIZE];       // Used to populate entire
+                                                      // command in buffer
+static char          response_buffer[RESP_BUFF_SIZE]; // Used to populate
+                                                      // response in buffer
+static char          scratch_buffer[BUFF_SIZE];       // Used as intermediate
+                                                      // between commands
 
 /**
  * @brief Flag the module for reattach
@@ -2153,6 +2266,68 @@ static int skip_comma_spaces(char *&p_string_buffer, uint32_t &string_length)
     {
         return false;
     }
+}
+
+/**
+ * @brief Parse the time string from the ublox module
+ *
+ * @param p_time_buffer string buffer containing time
+ * @param time_length length of time buffer
+ * @return time_t the time in seconds since epoch
+ */
+static time_t parse_ublox_time_string(char *p_time_buffer, uint32_t time_length)
+{
+    const uint32_t num_time_fields = 7;
+    uint32_t       field_index;
+    int            clk_field[num_time_fields];
+
+    for (field_index = 0; field_index < num_time_fields; field_index++)
+    {
+        int match_length;
+        int match_index;
+
+        // Look for field, skipping over delimiters
+        match_index = re_match("\\-?\\d+[/,:\"]?",
+                               p_time_buffer,
+                               time_length,
+                               &match_length);
+
+        if (match_index == RE_NO_MATCH_INDEX)
+        {
+            break;
+        }
+
+        // Get field
+        clk_field[field_index] = atoi(&p_time_buffer[match_index]);
+
+        adjust_string_buffer_position(p_time_buffer,
+                                      time_length,
+                                      match_index + match_length);
+    }
+
+    if (field_index != num_time_fields)
+    {
+        return static_cast<time_t>(0);
+    }
+
+    // In string form, year is only two digits representing
+    // years since 2000. In the time structure, year is the
+    // number of years since 1900
+    const uint32_t base_year = 2000 - 1900;
+    tm             time      = {0};
+
+    time.tm_year             = clk_field[0] + base_year;
+    time.tm_mon              = clk_field[1] - 1; // 0-based
+    time.tm_mday             = clk_field[2];
+
+    // The Time Zone information (last field) is expressed
+    // in steps of 15 minutes
+    int time_shift           = clk_field[6];
+    time.tm_hour             = clk_field[3] - (time_shift / 4);
+    time.tm_min              = clk_field[4] - (15 * (time_shift % 4));
+    time.tm_sec              = clk_field[5];
+
+    return w_hal_rtc_timegm(&time);
 }
 
 /**
@@ -2694,27 +2869,12 @@ static bool is_psd_activation_response(char *   p_response_buffer,
 static bool is_new_sms_response(char *   p_response_buffer,
                                 uint32_t response_length)
 {
-    const char prefix_pattern[] = "\\+CMTI\\s*:\\s*";
+    int match_length;
 
-    int        prefix_length;
-    int        prefix_index;
-
-    // Check if expected prefix has shown up
-    prefix_index = re_match(prefix_pattern,
-                            p_response_buffer,
-                            response_length,
-                            &prefix_length);
-
-    if (prefix_index != RE_NO_MATCH_INDEX)
-    {
-        // Don't care about what the message contents may be.
-        // Just flag for cleanup.
-        init_tracker.sms_cleanup_needed = true;
-
-        return true;
-    }
-
-    return false;
+    return (re_match("\\+CMTI",
+                     p_response_buffer,
+                     response_length,
+                     &match_length) != RE_NO_MATCH_INDEX);
 }
 
 /**
@@ -4956,63 +5116,19 @@ static wHalErrorCode handle_real_time_clock_response(char *   p_command_buffer,
                                               response_length,
                                               prefix_index + prefix_length);
 
-                const uint32_t num_time_fields = 7;
-                uint32_t       field_index;
-                int            clk_field[num_time_fields];
+                time_t time =
+                    parse_ublox_time_string(p_response_buffer, response_length);
 
-                for (field_index = 0; field_index < num_time_fields;
-                     field_index++)
+                if (time == static_cast<time_t>(0))
                 {
-                    int match_length;
-                    int match_index;
-
-                    // Look for field, skipping over delimiters
-                    match_index = re_match("\\-?\\d+[/,:\"]?",
-                                           p_response_buffer,
-                                           response_length,
-                                           &match_length);
-
-                    if (match_index == RE_NO_MATCH_INDEX)
-                    {
-                        break;
-                    }
-
-                    // Get field
-                    clk_field[field_index] =
-                        atoi(&p_response_buffer[match_index]);
-
-                    adjust_string_buffer_position(p_response_buffer,
-                                                  response_length,
-                                                  match_index + match_length);
-                }
-
-                if (field_index != num_time_fields)
-                {
+                    // Invalid time
                     break;
                 }
 
-                // In string form, year is only two digits representing
-                // years since 2000. In the time structure, year is the
-                // number of years since 1900
-                const uint32_t base_year = 2000 - 1900;
-                tm             time      = {0};
-
-                time.tm_year             = clk_field[0] + base_year;
-                time.tm_mon              = clk_field[1] - 1; // 0-based
-                time.tm_mday             = clk_field[2];
-
-                // The Time Zone information (last field) is expressed
-                // in steps of 15 minutes
-                int time_shift           = clk_field[6];
-                time.tm_hour             = clk_field[3] - (time_shift / 4);
-                time.tm_min = clk_field[4] - (15 * (time_shift % 4));
-                time.tm_sec = clk_field[5];
-
-                ublox_info.carrier_time_value = w_hal_rtc_timegm(&time);
-
+                ublox_info.carrier_time_value = time;
                 if (!init_tracker.done)
                 {
-                    ublox_info.init_time_value = ublox_info.carrier_time_value;
+                    ublox_info.init_time_value = time;
                 }
 
                 // Wait for OK response
@@ -5129,6 +5245,278 @@ handle_init_list_files_for_delete_response(char *   p_command_buffer,
 }
 
 /**
+ * @brief Check that the SMS tracker is in the expected state for a
+ * SMS read response.
+ */
+static void assert_sms_read_response_state(void)
+{
+    SYSTEM_ASSERT_TRUE(request_tracker.sms_tracker.is_open);
+    SYSTEM_ASSERT_FALSE(request_tracker.sms_tracker.read_write);
+    SYSTEM_ASSERT_TRUE(request_tracker.sms_tracker.is_closing);
+    SYSTEM_ASSERT_FALSE(request_tracker.sms_tracker.read_completed);
+
+    // Reads never touch the following variable so they should
+    // remain unchanged
+    SYSTEM_ASSERT_EQUAL(request_tracker.sms_tracker.transfer_chars_remaining,
+                        0);
+    SYSTEM_ASSERT_FALSE(request_tracker.sms_tracker.terminator_sent);
+    SYSTEM_ASSERT_FALSE(request_tracker.sms_tracker.is_terminated);
+}
+
+/**
+ * @brief Handler for +CMGR command response
+ *
+ * @param p_command_buffer the command sent to the ublox module
+ * @param command_length the length of the command string
+ * @param p_response_buffer the response from the ublox module
+ * @param response_length the length of the response string
+ * @return wHalErrorCode BUSY if command not complete yet, NO_ERROR if
+ * successful response received, GSM_ERROR if error response received,
+ * GSM_UNEXPECTED_RESPONSE if unknown response received
+ */
+static wHalErrorCode handle_sms_read_response(char *   p_command_buffer,
+                                              uint32_t command_length,
+                                              char *   p_response_buffer,
+                                              uint32_t response_length)
+{
+    wHalErrorCode error = wHalErrorCode::GSM_UNEXPECTED_RESPONSE;
+    bool          error_code_valid;
+
+    if (response_precheck(p_response_buffer,
+                          response_length,
+                          error,
+                          error_code_valid))
+    {
+        if (error_code_valid)
+        {
+            if ((error == wHalErrorCode::NO_ERROR) ||
+                (error == wHalErrorCode::GSM_ERROR))
+            {
+                assert_sms_read_response_state();
+
+                request_tracker.sms_tracker.read_completed = true;
+            }
+        }
+        else
+        {
+            assert_sms_read_response_state();
+
+            const char *prefix_pattern = "\\+CMGR\\s*:\\s*";
+
+            int         match_length;
+            int         match_index = re_match(prefix_pattern,
+                                       p_response_buffer,
+                                       response_length,
+                                       &match_length);
+
+            if (match_index != RE_NO_MATCH_INDEX)
+            {
+                error = wHalErrorCode::BUSY;
+            }
+            else
+            {
+                // This is not an "OK" or "+CMGR" SMS message header.
+                // This is a message that matches the server phone number
+                // and we have a valid index for the oldest message.
+                // Copy the data to the buffer.
+                uint32_t read_offset =
+                    request_tracker.sms_tracker.read_buffer_fill_index;
+                SYSTEM_ASSERT_LTEQ(read_offset + response_length,
+                                   request_tracker.sms_tracker.sms_buffer_size);
+                SYSTEM_ASSERT_GTEQ(
+                    request_tracker.sms_tracker.request_chars_remaining,
+                    response_length);
+
+                if ((read_offset > 0) &&
+                    (request_tracker.sms_tracker
+                         .p_sms_buffer[read_offset - 1] != '\n') &&
+                    (request_tracker.sms_tracker
+                         .p_sms_buffer[read_offset - 1] != '\r'))
+                {
+                    // Add newline to separate lines within the same SMS
+                    request_tracker.sms_tracker.p_sms_buffer[read_offset] =
+                        '\n';
+                    read_offset++;
+
+                    SYSTEM_ASSERT_LTEQ(
+                        read_offset + response_length,
+                        request_tracker.sms_tracker.sms_buffer_size);
+                }
+
+                strncpy(request_tracker.sms_tracker.p_sms_buffer + read_offset,
+                        p_response_buffer,
+                        response_length);
+                request_tracker.sms_tracker.request_chars_remaining -=
+                    response_length;
+                request_tracker.sms_tracker.read_buffer_fill_index =
+                    read_offset + response_length;
+            }
+        }
+    }
+
+    return error;
+}
+
+/**
+ * @brief Handler for +CMGL command response
+ *
+ * @param p_command_buffer the command sent to the ublox module
+ * @param command_length the length of the command string
+ * @param p_response_buffer the response from the ublox module
+ * @param response_length the length of the response string
+ * @return wHalErrorCode BUSY if command not complete yet, NO_ERROR if
+ * successful response received, GSM_ERROR if error response received,
+ * GSM_UNEXPECTED_RESPONSE if unknown response received
+ */
+static wHalErrorCode handle_list_sms_message_response(char *   p_command_buffer,
+                                                      uint32_t command_length,
+                                                      char *p_response_buffer,
+                                                      uint32_t response_length)
+{
+    wHalErrorCode error = wHalErrorCode::GSM_UNEXPECTED_RESPONSE;
+    bool          error_code_valid;
+
+    assert_sms_read_response_state();
+
+    if (response_precheck(p_response_buffer,
+                          response_length,
+                          error,
+                          error_code_valid))
+    {
+        if (!error_code_valid)
+        {
+            const char *prefix_pattern = "\\+CMGL\\s*:\\s*";
+
+            int         match_length;
+            int         match_index = re_match(prefix_pattern,
+                                       p_response_buffer,
+                                       response_length,
+                                       &match_length);
+
+            if (match_index != RE_NO_MATCH_INDEX)
+            {
+                adjust_string_buffer_position(p_response_buffer,
+                                              response_length,
+                                              match_index + match_length);
+
+                do
+                {
+                    // Parse SMS index
+                    match_index = re_match("\\d+",
+                                           p_response_buffer,
+                                           response_length,
+                                           &match_length);
+
+                    if (match_index != 0)
+                    {
+                        break;
+                    }
+
+                    uint32_t sms_index = static_cast<uint32_t>(
+                        atoi(p_response_buffer + match_index));
+                    adjust_string_buffer_position(p_response_buffer,
+                                                  response_length,
+                                                  match_index + match_length);
+                    skip_comma_spaces(p_response_buffer, response_length);
+
+                    // Skip over string type field
+                    match_index = re_match("\"[A-Za-z0-9\\s]*\"",
+                                           p_response_buffer,
+                                           response_length,
+                                           &match_length);
+
+                    if (match_index != 0)
+                    {
+                        break;
+                    }
+
+                    adjust_string_buffer_position(p_response_buffer,
+                                                  response_length,
+                                                  match_index + match_length);
+                    skip_comma_spaces(p_response_buffer, response_length);
+
+                    // Get phone number
+                    match_index = re_match("\"\\+\\d+\"",
+                                           p_response_buffer,
+                                           response_length,
+                                           &match_length);
+
+                    if (match_index != 0)
+                    {
+                        break;
+                    }
+
+                    // Compare phone number against whitelist, ignoring quotes
+                    if (strncmp(interface_params.server_phone_number,
+                                p_response_buffer + match_index + 1,
+                                strlen(interface_params.server_phone_number) -
+                                    2) != 0)
+                    {
+                        // Messages not from server should be marked for delete
+                        if (sms_index < MAX_SMS_IN_SYSTEM)
+                        {
+                            // Mark SMS for delete
+                            init_tracker
+                                .sms_index_cleanup_mask[sms_index /
+                                                        SMS_MASK_BIT_WIDTH] |=
+                                (1 << (sms_index % SMS_MASK_BIT_WIDTH));
+                        }
+
+                        break;
+                    }
+
+                    // This is the phone number of the server!
+                    adjust_string_buffer_position(p_response_buffer,
+                                                  response_length,
+                                                  match_index + match_length);
+                    skip_comma_spaces(p_response_buffer, response_length);
+
+                    // Skip alpha tag
+                    match_index = re_match("\"?[A-Za-z0-9\\s\\+]*\"?,",
+                                           p_response_buffer,
+                                           response_length,
+                                           &match_length);
+
+                    if (match_index != 0)
+                    {
+                        break;
+                    }
+
+                    adjust_string_buffer_position(p_response_buffer,
+                                                  response_length,
+                                                  match_index + match_length);
+
+                    // Parse time of message
+                    time_t time = parse_ublox_time_string(p_response_buffer,
+                                                          response_length);
+
+                    if (time == static_cast<time_t>(0))
+                    {
+                        // Invalid time
+                        break;
+                    }
+
+                    // We only care about the oldest message
+                    if ((time < init_tracker.oldest_valid_sms_time) ||
+                        (init_tracker.oldest_valid_sms_time ==
+                         static_cast<time_t>(-1)))
+                    {
+                        init_tracker.oldest_valid_sms_index = sms_index;
+                        init_tracker.oldest_valid_sms_time  = time;
+                    }
+
+                } while (false);
+            }
+
+            // Wait for OK response
+            error = wHalErrorCode::BUSY;
+        }
+    }
+
+    return error;
+}
+
+/**
  * @brief Handler for +UDWNFILE command response prompt
  *
  * @param p_command_buffer the command sent to the ublox module
@@ -5172,7 +5560,8 @@ static wHalErrorCode handle_download_prompt(char *   p_command_buffer,
 static void write_transfer_completion(void)
 {
     // Check if write transfer is for SMS
-    if (request_tracker.sms_tracker.is_open)
+    if (request_tracker.sms_tracker.is_open &&
+        request_tracker.sms_tracker.read_write)
     {
         SYSTEM_ASSERT_FALSE(request_tracker.sms_tracker.is_terminated);
         if (!request_tracker.sms_tracker.is_closing)
@@ -5492,7 +5881,7 @@ static wHalErrorCode check_for_response(ublox_response_func_t response_handler)
         wHalErrorCode error =
             w_hal_uart_read_data(GSM_UART_CHANNEL,
                                  reinterpret_cast<uint8_t *>(response_buffer),
-                                 BUFF_SIZE);
+                                 RESP_BUFF_SIZE);
 
         // This would be an unhandled exception
         SYSTEM_ASSERT_NOT_EQUAL(error, wHalErrorCode::UART_READ_FAILED);
@@ -5526,11 +5915,11 @@ static wHalErrorCode check_for_response(ublox_response_func_t response_handler)
     uint32_t scan_index                = command_tracker.response_scan_index;
     bool     found_response_terminator = false;
     bool     found_null_terminator     = false;
-    for (scan_index = scan_index; scan_index < BUFF_SIZE; scan_index++)
+    for (scan_index = scan_index; scan_index < RESP_BUFF_SIZE; scan_index++)
     {
         volatile char next_char;
 
-        if (scan_index + 1 < BUFF_SIZE)
+        if (scan_index + 1 < RESP_BUFF_SIZE)
         {
             next_char = response_buffer[scan_index + 1];
         }
@@ -5674,7 +6063,7 @@ static wHalErrorCode check_for_response(ublox_response_func_t response_handler)
 
             // If more characters came in after stopping the read,
             // then resume the read to get the remaining response
-            if ((scan_index < BUFF_SIZE) &&
+            if ((scan_index < RESP_BUFF_SIZE) &&
                 (response_buffer[scan_index] != NULL_TERMINATOR))
             {
                 // Since read needs to continue, flags need to be
@@ -5684,7 +6073,7 @@ static wHalErrorCode check_for_response(ublox_response_func_t response_handler)
 
                 // Search for the last character received
                 uint32_t resume_index;
-                for (resume_index = scan_index; resume_index < BUFF_SIZE;
+                for (resume_index = scan_index; resume_index < RESP_BUFF_SIZE;
                      resume_index++)
                 {
                     if (response_buffer[resume_index] == NULL_TERMINATOR)
@@ -5695,18 +6084,18 @@ static wHalErrorCode check_for_response(ublox_response_func_t response_handler)
 
                 // Don't resume read if resume index is at the end of the
                 // buffer
-                if (resume_index < BUFF_SIZE)
+                if (resume_index < RESP_BUFF_SIZE)
                 {
                     // Resume read from after last character
                     w_hal_uart_read_data(GSM_UART_CHANNEL,
                                          reinterpret_cast<uint8_t *>(
                                              &response_buffer[resume_index]),
-                                         BUFF_SIZE - resume_index);
+                                         RESP_BUFF_SIZE - resume_index);
                 }
             }
         }
     }
-    else if (scan_index == BUFF_SIZE)
+    else if (scan_index == RESP_BUFF_SIZE)
     {
         // Not possible to have a response that is longer than the buffer
         SYSTEM_ASSERT_FALSE(found_null_terminator);
@@ -5740,7 +6129,7 @@ static wHalErrorCode check_for_response(ublox_response_func_t response_handler)
 
         // Try to restart the read while keeping the portion that has not
         // yet been processed.
-        scan_index = BUFF_SIZE - command_tracker.response_processed_index;
+        scan_index = RESP_BUFF_SIZE - command_tracker.response_processed_index;
         uint32_t read_resume_size = command_tracker.response_processed_index;
 
         // Keep the unprocessed portion of the buffer
@@ -5798,7 +6187,7 @@ static wHalErrorCode check_for_response(ublox_response_func_t response_handler)
         wHalErrorCode error =
             w_hal_uart_read_data(GSM_UART_CHANNEL,
                                  reinterpret_cast<uint8_t *>(response_buffer),
-                                 BUFF_SIZE);
+                                 RESP_BUFF_SIZE);
 
         // This would be an unhandled exception
         SYSTEM_ASSERT_EQUAL(error, wHalErrorCode::UART_READ_IN_PROGRESS);
@@ -6356,7 +6745,7 @@ static wHalErrorCode send_sms_data(char *   p_command_buffer,
                                    const ublox_command_info_st *p_info)
 {
     SYSTEM_ASSERT_NOT_EQUAL(request_tracker.sms_tracker.p_sms_buffer,
-                            static_cast<const char *>(nullptr));
+                            static_cast<char *>(nullptr));
     SYSTEM_ASSERT_GT(request_tracker.sms_tracker.sms_buffer_size, 0);
 
     return w_hal_uart_write_data(GSM_UART_CHANNEL,
@@ -6589,6 +6978,105 @@ send_delete_file_command(char *                       p_command_buffer,
 }
 
 /**
+ * @brief Send read SMS command data to the ublox filesystem
+ *
+ * @param p_command_buffer command write buffer
+ * @param buffer_size size of command buffer in bytes
+ * @param p_info command information to prepare into write buffer
+ * @return wHalErrorCode UART_WRITE_FAILED if failed to write, BUSY if
+ * another write is occurring, UART_WRITE_COMPLETE if write completed,
+ * NO_ERROR otherwise
+ */
+static wHalErrorCode send_sms_read_command(char *   p_command_buffer,
+                                           uint32_t buffer_size,
+                                           const ublox_command_info_st *p_info)
+{
+    if (init_tracker.oldest_valid_sms_index == INVALID_SMS_INDEX)
+    {
+        SYSTEM_ASSERT_FALSE(request_tracker.sms_tracker.read_completed);
+        request_tracker.sms_tracker.read_completed = true;
+
+        return wHalErrorCode::GSM_SKIP_COMMAND;
+    }
+
+    return send_command(p_command_buffer,
+                        buffer_size,
+                        p_info->p_command,
+                        p_info->command_length,
+                        p_info->type,
+                        p_info->p_set_value,
+                        init_tracker.oldest_valid_sms_index);
+}
+
+/**
+ * @brief Send delete sms command data to the ublox filesystem
+ *
+ * @param p_command_buffer command write buffer
+ * @param buffer_size size of command buffer in bytes
+ * @param p_info command information to prepare into write buffer
+ * @return wHalErrorCode UART_WRITE_FAILED if failed to write, BUSY if
+ * another write is occurring, UART_WRITE_COMPLETE if write completed,
+ * NO_ERROR otherwise
+ */
+static wHalErrorCode
+send_sms_delete_after_read_command(char *   p_command_buffer,
+                                   uint32_t buffer_size,
+                                   const ublox_command_info_st *p_info)
+{
+    if (init_tracker.delete_after_read_sms_index == INVALID_SMS_INDEX)
+    {
+        return wHalErrorCode::GSM_SKIP_COMMAND;
+    }
+
+    wHalErrorCode error =
+        send_command(p_command_buffer,
+                     buffer_size,
+                     p_info->p_command,
+                     p_info->command_length,
+                     p_info->type,
+                     p_info->p_set_value,
+                     init_tracker.delete_after_read_sms_index);
+
+    init_tracker.delete_after_read_sms_index = INVALID_SMS_INDEX;
+
+    return error;
+}
+
+/**
+ * @brief Send delete sms command data to the ublox filesystem
+ *
+ * @param p_command_buffer command write buffer
+ * @param buffer_size size of command buffer in bytes
+ * @param p_info command information to prepare into write buffer
+ * @return wHalErrorCode UART_WRITE_FAILED if failed to write, BUSY if
+ * another write is occurring, UART_WRITE_COMPLETE if write completed,
+ * NO_ERROR otherwise
+ */
+static wHalErrorCode
+send_sms_delete_command(char *                       p_command_buffer,
+                        uint32_t                     buffer_size,
+                        const ublox_command_info_st *p_info)
+{
+    if (init_tracker.current_sms_cleanup_index == INVALID_SMS_INDEX)
+    {
+        return wHalErrorCode::GSM_SKIP_COMMAND;
+    }
+
+    wHalErrorCode error                    = send_command(p_command_buffer,
+                                       buffer_size,
+                                       p_info->p_command,
+                                       p_info->command_length,
+                                       p_info->type,
+                                       p_info->p_set_value,
+                                       init_tracker.current_sms_cleanup_index);
+
+    // Clear after issuing delete
+    init_tracker.current_sms_cleanup_index = INVALID_SMS_INDEX;
+
+    return error;
+}
+
+/**
  * @brief Send command sequence serially to the ublox module and
  * handle response after each command
  *
@@ -6631,7 +7119,7 @@ static void send_sequence(command_sequence_tracker_st &command_sequence_tracker,
                     error = w_hal_uart_read_data(
                         GSM_UART_CHANNEL,
                         reinterpret_cast<uint8_t *>(response_buffer),
-                        BUFF_SIZE);
+                        RESP_BUFF_SIZE);
 
                     // This would be an unhandled exception
                     SYSTEM_ASSERT_NOT_EQUAL(error,
@@ -7064,7 +7552,7 @@ static wHalErrorCode w_hal_gsm_wait_for_modem_ready()
 
     error = w_hal_uart_read_data(GSM_UART_CHANNEL,
                                  reinterpret_cast<uint8_t *>(response_buffer),
-                                 BUFF_SIZE);
+                                 RESP_BUFF_SIZE);
     SYSTEM_ASSERT_EQUAL(error, wHalErrorCode::UART_READ_IN_PROGRESS);
 
     while (true)
@@ -7090,7 +7578,7 @@ static wHalErrorCode w_hal_gsm_wait_for_modem_ready()
         // Got some response?
         if (response_buffer[0] != NULL_TERMINATOR)
         {
-            bool done = is_response_OK(response_buffer, BUFF_SIZE);
+            bool done = is_response_OK(response_buffer, RESP_BUFF_SIZE);
 
             error     = w_hal_uart_stop_read(GSM_UART_CHANNEL);
             SYSTEM_ASSERT_EQUAL(error, wHalErrorCode::UART_READ_STOPPED);
@@ -7105,7 +7593,7 @@ static wHalErrorCode w_hal_gsm_wait_for_modem_ready()
             error = w_hal_uart_read_data(
                 GSM_UART_CHANNEL,
                 reinterpret_cast<uint8_t *>(response_buffer),
-                BUFF_SIZE);
+                RESP_BUFF_SIZE);
             SYSTEM_ASSERT_EQUAL(error, wHalErrorCode::UART_READ_IN_PROGRESS);
         }
         else
@@ -7138,7 +7626,7 @@ static wHalErrorCode w_hal_gsm_wait_for_modem_ready()
                 error = w_hal_uart_read_data(
                     GSM_UART_CHANNEL,
                     reinterpret_cast<uint8_t *>(response_buffer),
-                    BUFF_SIZE);
+                    RESP_BUFF_SIZE);
                 SYSTEM_ASSERT_EQUAL(error,
                                     wHalErrorCode::UART_READ_IN_PROGRESS);
             }
@@ -7225,6 +7713,8 @@ wHalErrorCode w_hal_gsm_init(DeviceConfig::config_page_st &device_config)
     }
 
     request_tracker.sms_tracker.is_open                  = false;
+    request_tracker.sms_tracker.read_write               = false;
+    request_tracker.sms_tracker.read_completed           = false;
     request_tracker.sms_tracker.request_chars_remaining  = 0;
     request_tracker.sms_tracker.transfer_chars_remaining = 0;
     request_tracker.sms_tracker.terminator_sent          = false;
@@ -7232,6 +7722,7 @@ wHalErrorCode w_hal_gsm_init(DeviceConfig::config_page_st &device_config)
     request_tracker.sms_tracker.is_closing               = false;
     request_tracker.sms_tracker.p_sms_buffer             = nullptr;
     request_tracker.sms_tracker.sms_buffer_size          = 0;
+    request_tracker.sms_tracker.read_buffer_fill_index   = 0;
 
     for (uint32_t index = 0; index < MAX_HANDLE_TRACKERS; index++)
     {
@@ -7274,10 +7765,16 @@ wHalErrorCode w_hal_gsm_init(DeviceConfig::config_page_st &device_config)
     init_tracker.activation_needed     = true; // First time activation
     init_tracker.reattach_needed       = false;
     init_tracker.reattach_needed_time.invalidate();
-    init_tracker.sms_cleanup_needed  = false;
-    init_tracker.cusd_done           = false;
-    init_tracker.has_files_to_delete = false;
-    init_tracker.operator_type       = operator_t::NUM_OPERATORS;
+    init_tracker.current_sms_cleanup_index = INVALID_SMS_INDEX;
+    memset(init_tracker.sms_index_cleanup_mask,
+           0,
+           sizeof(init_tracker.sms_index_cleanup_mask));
+    init_tracker.delete_after_read_sms_index = INVALID_SMS_INDEX;
+    init_tracker.oldest_valid_sms_index      = INVALID_SMS_INDEX;
+    init_tracker.oldest_valid_sms_time       = static_cast<time_t>(-1LL);
+    init_tracker.has_files_to_delete         = false;
+    init_tracker.operator_type               = operator_t::NUM_OPERATORS;
+    init_tracker.cusd_done                   = false;
 
     memset(&ublox_info, 0, sizeof(ublox_info));
     ublox_info.operator_mode                  = operator_mode_t::DEREGISTER;
@@ -7411,8 +7908,10 @@ wHalErrorCode w_hal_gsm_init(DeviceConfig::config_page_st &device_config)
                  registration_status_t::REGISTERED) &&
                 (ublox_info.gprs_network.registration_status ==
                  registration_status_t::REGISTERED) &&
-                (ublox_info.eps_network.registration_status ==
-                 registration_status_t::REGISTERED))
+                ((device_config.transmission_mode ==
+                  DeviceConfig::transmission_mode_t::MODE_2G) ||
+                 (ublox_info.eps_network.registration_status ==
+                  registration_status_t::REGISTERED)))
             {
                 break;
             }
@@ -7426,50 +7925,57 @@ wHalErrorCode w_hal_gsm_init(DeviceConfig::config_page_st &device_config)
     }
 
     // Run cleanup sequence until files are deleted
-    init_tracker.has_files_to_delete = true;
-    while (init_tracker.has_files_to_delete)
+    if (interface_params.data_enabled)
     {
-        w_hal_gsm_setup_internal_sequence(init_file_cleanup_sequence,
-                                          sizeof(init_file_cleanup_sequence) /
-                                              sizeof(ublox_command_info_st));
+        init_tracker.has_files_to_delete = true;
+        while (init_tracker.has_files_to_delete)
+        {
+            w_hal_gsm_setup_internal_sequence(
+                init_file_cleanup_sequence,
+                sizeof(init_file_cleanup_sequence) /
+                    sizeof(ublox_command_info_st));
 
-        w_hal_gsm_send_internal_sequence(true);
+            w_hal_gsm_send_internal_sequence(true);
+        }
+
+        LOG_MSG(TraceFile::W_HAL_GSM_CPP, "Identifying appropriate APN\n");
+
+        // Find the right operator and set the appropriate APN
+        w_hal_gsm_find_apn();
+    }
+    else
+    {
+        init_tracker.activation_needed = false;
     }
 
-    LOG_MSG(TraceFile::W_HAL_GSM_CPP, "Identifying appropriate APN\n");
+    LOG_MSG(TraceFile::W_HAL_GSM_CPP, "Cleanup files on file system\n");
 
-    // Find the right operator and set the appropriate APN
-    w_hal_gsm_find_apn();
-
-    LOG_MSG(TraceFile::W_HAL_GSM_CPP,
-            "Cleanup SMS messages and files on file system\n");
-
-    // Cleanup SMS messages in the ublox module
-    w_hal_gsm_setup_internal_sequence(sms_cleanup_sequence,
-                                      sizeof(sms_cleanup_sequence) /
-                                          sizeof(ublox_command_info_st));
-
-    w_hal_gsm_send_internal_sequence(true);
-
-    // Run cleanup sequence until files are deleted
-    init_tracker.has_files_to_delete = true;
-    while (init_tracker.has_files_to_delete)
+    if (interface_params.data_enabled)
     {
-        w_hal_gsm_setup_internal_sequence(init_file_cleanup_sequence,
-                                          sizeof(init_file_cleanup_sequence) /
-                                              sizeof(ublox_command_info_st));
+        // Run cleanup sequence until files are deleted
+        init_tracker.has_files_to_delete = true;
+        while (init_tracker.has_files_to_delete)
+        {
+            w_hal_gsm_setup_internal_sequence(
+                init_file_cleanup_sequence,
+                sizeof(init_file_cleanup_sequence) /
+                    sizeof(ublox_command_info_st));
 
-        w_hal_gsm_send_internal_sequence(true);
+            w_hal_gsm_send_internal_sequence(true);
+        }
     }
 
     LOG_MSG(TraceFile::W_HAL_GSM_CPP, "Final setup\n");
 
-    // Setup http profile
-    w_hal_gsm_setup_internal_sequence(http_init_profile_sequence,
-                                      sizeof(http_init_profile_sequence) /
-                                          sizeof(ublox_command_info_st));
+    if (interface_params.data_enabled)
+    {
+        // Setup http profile
+        w_hal_gsm_setup_internal_sequence(http_init_profile_sequence,
+                                          sizeof(http_init_profile_sequence) /
+                                              sizeof(ublox_command_info_st));
 
-    w_hal_gsm_send_internal_sequence(true);
+        w_hal_gsm_send_internal_sequence(true);
+    }
 
     // Get sim information sequence
     w_hal_gsm_setup_internal_sequence(get_sim_info_sequence,
@@ -7562,9 +8068,10 @@ static uint32_t get_next_transfer_size(handle_tracker_st *p_handle_tracker)
  * @return true if SMS data is being sent
  * @return false otherwise
  */
-static bool check_in_middle_of_sms_transfer()
+static bool check_in_middle_of_send_sms_transfer()
 {
     return request_tracker.sms_tracker.is_open &&
+           request_tracker.sms_tracker.read_write &&
            ((request_tracker.sms_tracker.transfer_chars_remaining <
              MAX_SMS_LENGTH) ||
             (request_tracker.sms_tracker.sms_buffer_size > 0));
@@ -7582,6 +8089,97 @@ static bool check_in_middle_of_file_transfer()
 }
 
 /**
+ * @brief Check if SMS that has been read needs to be deleted
+ */
+static bool w_hal_gsm_check_delete_after_receive_sms()
+{
+    if ((foreground_command_sequence_tracker.p_sequence != nullptr) ||
+        (internal_command_sequence_tracker.p_sequence != nullptr))
+    {
+        // Current sequence is active
+        return false;
+    }
+
+    if (check_in_middle_of_file_transfer())
+    {
+        // Can't issue in between udwnfile command transfers
+        return false;
+    }
+
+    if (check_in_middle_of_send_sms_transfer())
+    {
+        // Can't issue in between sms transfers
+        return false;
+    }
+
+    if (init_tracker.delete_after_read_sms_index == INVALID_SMS_INDEX)
+    {
+        // No SMS to delete
+        return false;
+    }
+
+    w_hal_gsm_setup_internal_sequence(sms_cleanup_after_read_sequence,
+                                      sizeof(sms_cleanup_after_read_sequence) /
+                                          sizeof(ublox_command_info_st));
+
+    w_hal_gsm_send_internal_sequence(false);
+
+    return true;
+}
+
+/**
+ * @brief Check if SMS needs to be read and handle it.
+ */
+static void w_hal_gsm_check_receive_sms()
+{
+    if ((foreground_command_sequence_tracker.p_sequence != nullptr) ||
+        (internal_command_sequence_tracker.p_sequence != nullptr))
+    {
+        // Current sequence is active
+        return;
+    }
+
+    if (!request_tracker.sms_tracker.is_open ||
+        request_tracker.sms_tracker.read_write)
+    {
+        // Not open nor currently doing sms write request
+        return;
+    }
+
+    if (check_in_middle_of_file_transfer())
+    {
+        // Can't issue in between udwnfile command transfers
+        return;
+    }
+
+    // Use the is_closing flag to determine if the
+    // receive sequence has been started
+    if (request_tracker.sms_tracker.is_closing)
+    {
+        // No sms buffer to send and don't need to send termination
+        return;
+    }
+
+    if (init_tracker.delete_after_read_sms_index != INVALID_SMS_INDEX)
+    {
+        // Delete last SMS message before processing the next one
+        return;
+    }
+
+    // Use the is_closing flag to determine if the
+    // receive sequence has been started
+    request_tracker.sms_tracker.is_closing = true;
+    init_tracker.oldest_valid_sms_index    = INVALID_SMS_INDEX;
+    init_tracker.oldest_valid_sms_time     = static_cast<time_t>(-1LL);
+
+    w_hal_gsm_setup_foreground_sequence(sms_receive_sequence,
+                                        sizeof(sms_receive_sequence) /
+                                            sizeof(ublox_command_info_st));
+
+    w_hal_gsm_send_foreground_sequence(false);
+}
+
+/**
  * @brief Check if SMS needs to be done and handle it.
  */
 static void w_hal_gsm_check_send_sms()
@@ -7593,15 +8191,16 @@ static void w_hal_gsm_check_send_sms()
         return;
     }
 
-    if (!request_tracker.sms_tracker.is_open)
+    if (!request_tracker.sms_tracker.is_open ||
+        !request_tracker.sms_tracker.read_write)
     {
-        // No open sms request
+        // Not open or sms read request
         return;
     }
 
     if (check_in_middle_of_file_transfer())
     {
-        // Can't issue sms in between udwnfile commands
+        // Can't issue sms in between udwnfile command transfers
         return;
     }
 
@@ -7684,7 +8283,7 @@ static void w_hal_gsm_check_file_upload()
     }
 
     // Can't send file data in middle of sms
-    if (check_in_middle_of_sms_transfer())
+    if (check_in_middle_of_send_sms_transfer())
     {
         return;
     }
@@ -7792,7 +8391,7 @@ static bool w_hal_gsm_check_file_cleanup()
         return false;
     }
 
-    if (check_in_middle_of_sms_transfer())
+    if (check_in_middle_of_send_sms_transfer())
     {
         // Can't send file data in middle of sms
         return false;
@@ -7844,22 +8443,49 @@ static bool w_hal_gsm_check_sms_cleanup()
         return false;
     }
 
-    if (check_in_middle_of_sms_transfer())
+    if (check_in_middle_of_send_sms_transfer())
     {
         // Can't send file data in middle of sms
         return false;
     }
 
-    if (init_tracker.sms_cleanup_needed)
+    int sms_cleanup_index = INVALID_SMS_INDEX;
+
+    for (uint32_t index = 0; index < NUM_SMS_INDEX_MASKS; index++)
     {
+        if (init_tracker.sms_index_cleanup_mask[index])
+        {
+            // Find the first set bit
+            for (uint32_t bit_index = 0; bit_index < SMS_MASK_BIT_WIDTH;
+                 bit_index++)
+            {
+                if (init_tracker.sms_index_cleanup_mask[index] &
+                    (1 << bit_index))
+                {
+                    sms_cleanup_index = index * SMS_MASK_BIT_WIDTH + bit_index;
+
+                    // Clear bit from cleanup mask
+                    init_tracker.sms_index_cleanup_mask[index] &=
+                        ~(1 << bit_index);
+
+                    break;
+                }
+            }
+
+            break;
+        }
+    }
+
+    if (sms_cleanup_index != INVALID_SMS_INDEX)
+    {
+        init_tracker.current_sms_cleanup_index = sms_cleanup_index;
+
         // Setup sequence tracker for sms cleanup
         w_hal_gsm_setup_internal_sequence(sms_cleanup_sequence,
                                           sizeof(sms_cleanup_sequence) /
                                               sizeof(ublox_command_info_st));
 
         w_hal_gsm_send_internal_sequence(false);
-
-        init_tracker.sms_cleanup_needed = false;
 
         return true;
     }
@@ -7888,7 +8514,7 @@ static bool w_hal_gsm_check_http_error_reason()
         return false;
     }
 
-    if (check_in_middle_of_sms_transfer())
+    if (check_in_middle_of_send_sms_transfer())
     {
         // Can't send file data in middle of sms
         return false;
@@ -7932,7 +8558,7 @@ static bool w_hal_gsm_check_reactivation()
         return false;
     }
 
-    if (check_in_middle_of_sms_transfer())
+    if (check_in_middle_of_send_sms_transfer())
     {
         // Can't send file data in middle of sms
         return false;
@@ -8003,7 +8629,7 @@ static void w_hal_gsm_check_handle_close()
         return;
     }
 
-    if (check_in_middle_of_sms_transfer())
+    if (check_in_middle_of_send_sms_transfer())
     {
         // Can't send file data in middle of sms
         return;
@@ -8093,7 +8719,132 @@ static uint32_t get_available_handle_tracker()
 }
 
 /**
- * @brief Open a handle to a send SMS request
+ * @brief Issue request to modem to check and read oldest SMS
+ *
+ * @param p_sms SMS buffer to hold content
+ * @param sms_size SMS buffer size
+ * @return wHalErrorCode GSM_SMS_NOT_ENABLED if not enabled,
+ * BUSY if SMS read request is not open, NO_ERROR otherwise
+ */
+wHalErrorCode w_hal_gsm_read_sms_request(char *p_sms, uint32_t sms_size)
+{
+    // Can't read sms if sms is not enabled
+    if (!interface_params.sms_enabled)
+    {
+        return wHalErrorCode::GSM_SMS_NOT_ENABLED;
+    }
+
+    // Can't read and send sms at same time
+    if (request_tracker.sms_tracker.is_open)
+    {
+        return wHalErrorCode::BUSY;
+    }
+
+    // Empty phone number not valid
+    SYSTEM_ASSERT_NOT_EQUAL(interface_params.server_phone_number[0],
+                            NULL_TERMINATOR);
+
+    SYSTEM_ASSERT_FALSE(request_tracker.sms_tracker.terminator_sent);
+    SYSTEM_ASSERT_FALSE(request_tracker.sms_tracker.is_terminated);
+    SYSTEM_ASSERT_FALSE(request_tracker.sms_tracker.is_closing);
+    SYSTEM_ASSERT_EQUAL(request_tracker.sms_tracker.request_chars_remaining, 0);
+    SYSTEM_ASSERT_EQUAL(request_tracker.sms_tracker.transfer_chars_remaining,
+                        0);
+    SYSTEM_ASSERT_EQUAL(request_tracker.sms_tracker.sms_buffer_size, 0);
+    SYSTEM_ASSERT_EQUAL(request_tracker.sms_tracker.p_sms_buffer,
+                        static_cast<char *>(nullptr));
+
+    request_tracker.sms_tracker.is_open                 = true;
+    request_tracker.sms_tracker.read_write              = false;
+    request_tracker.sms_tracker.request_chars_remaining = MAX_SMS_LENGTH;
+
+    SYSTEM_ASSERT_EQUAL(request_tracker.sms_tracker.p_sms_buffer,
+                        static_cast<char *>(nullptr));
+    SYSTEM_ASSERT_EQUAL(request_tracker.sms_tracker.read_buffer_fill_index, 0);
+    request_tracker.sms_tracker.p_sms_buffer    = p_sms;
+    request_tracker.sms_tracker.sms_buffer_size = sms_size;
+
+    return wHalErrorCode::NO_ERROR;
+}
+
+/**
+ * @brief Check if SMS read is done
+ *
+ * @param sms_size[out] characters in received SMS
+ * @return wHalErrorCode  GSM_SMS_NOT_ENABLED if not enabled,
+ * GSM_SMS_READ_NOT_OPEN if SMS read request is not open,
+ * BUSY if SMS read request is not open, NO_ERROR
+ * otherwise.
+ */
+wHalErrorCode w_hal_gsm_check_sms_read_done(uint32_t &sms_size)
+{
+    // Can't read sms if sms is not enabled
+    if (!interface_params.sms_enabled)
+    {
+        return wHalErrorCode::GSM_SMS_NOT_ENABLED;
+    }
+
+    if (!request_tracker.sms_tracker.is_open)
+    {
+        sms_size = 0;
+        return wHalErrorCode::GSM_SMS_READ_NOT_OPEN;
+    }
+
+    if (request_tracker.sms_tracker.read_write)
+    {
+        // Send SMS in progress
+        return wHalErrorCode::BUSY;
+    }
+
+    if (!request_tracker.sms_tracker.read_completed)
+    {
+        // SMS read not completed
+        return wHalErrorCode::BUSY;
+    }
+
+    // The last fill position is the number of characters in the SMS
+    sms_size = request_tracker.sms_tracker.read_buffer_fill_index;
+
+    return wHalErrorCode::NO_ERROR;
+}
+
+/**
+ * @brief Clear SMS read done flag
+ *
+ * @return wHalErrorCode  GSM_SMS_NOT_ENABLED if not enabled,
+ * GSM_SMS_READ_NOT_OPEN if SMS read request is not open,
+ * BUSY if SMS read request is not open, NO_ERROR
+ * otherwise.
+ */
+wHalErrorCode w_hal_gsm_clear_sms_read_done()
+{
+    uint32_t      sms_size;
+    wHalErrorCode error = w_hal_gsm_check_sms_read_done(sms_size);
+
+    if (error == wHalErrorCode::NO_ERROR)
+    {
+        // Reset sms tracker
+        request_tracker.sms_tracker.is_closing              = false;
+        request_tracker.sms_tracker.is_open                 = false;
+        request_tracker.sms_tracker.read_write              = false;
+        request_tracker.sms_tracker.read_completed          = false;
+        request_tracker.sms_tracker.request_chars_remaining = 0;
+        request_tracker.sms_tracker.p_sms_buffer            = NULL;
+        request_tracker.sms_tracker.sms_buffer_size         = 0;
+        request_tracker.sms_tracker.read_buffer_fill_index  = 0;
+
+        // Mark the SMS message for deletion
+        init_tracker.delete_after_read_sms_index =
+            init_tracker.oldest_valid_sms_index;
+        init_tracker.oldest_valid_sms_index = INVALID_SMS_INDEX;
+        init_tracker.oldest_valid_sms_time  = static_cast<time_t>(-1LL);
+    }
+
+    return error;
+}
+
+/**
+ * @brief Open a handle to a SMS request
  *
  * @param sms_size remaining characters in SMS request
  * @return wHalErrorCode BUSY if SMS request is already
@@ -8123,9 +8874,10 @@ wHalErrorCode w_hal_gsm_write_sms_request(uint32_t &sms_size)
                         0);
     SYSTEM_ASSERT_EQUAL(request_tracker.sms_tracker.sms_buffer_size, 0);
     SYSTEM_ASSERT_EQUAL(request_tracker.sms_tracker.p_sms_buffer,
-                        static_cast<const char *>(nullptr));
+                        static_cast<char *>(nullptr));
 
     request_tracker.sms_tracker.is_open                  = true;
+    request_tracker.sms_tracker.read_write               = true;
     request_tracker.sms_tracker.request_chars_remaining  = MAX_SMS_LENGTH;
     request_tracker.sms_tracker.transfer_chars_remaining = MAX_SMS_LENGTH;
 
@@ -8138,14 +8890,15 @@ wHalErrorCode w_hal_gsm_write_sms_request(uint32_t &sms_size)
  *
  * @param p_text the text to add to SMS content
  * @param size number of characters in p_text
- * @param sms_size remaining characters in SMS request
+ * @param remaining_size[out] remaining characters in SMS request
  * @return wHalErrorCode BUSY if hal is busy, GSM_SMS_REQUEST_NOT_OPEN if SMS
  * request is not open, GSM_SMS_REQUEST_ALREADY_CLOSING if SMS request is
  * already closing, GSM_SMS_REQUEST_TOO_LONG if SMS request is too long,
  * NO_ERROR otherwise.
  */
-wHalErrorCode
-w_hal_gsm_add_sms_content(const char *p_text, uint32_t size, uint32_t &sms_size)
+wHalErrorCode w_hal_gsm_add_sms_content(const char *p_text,
+                                        uint32_t    size,
+                                        uint32_t &  remaining_size)
 {
     w_hal_gsm_handler();
 
@@ -8161,16 +8914,25 @@ w_hal_gsm_add_sms_content(const char *p_text, uint32_t size, uint32_t &sms_size)
         return wHalErrorCode::GSM_SMS_REQUEST_NOT_OPEN;
     }
 
+    // Can't add content to read request
+    if (!request_tracker.sms_tracker.read_write)
+    {
+        return wHalErrorCode::GSM_SMS_REQUEST_NOT_OPEN;
+    }
+
+    // Can't add content to closing request
     if (request_tracker.sms_tracker.is_closing)
     {
         return wHalErrorCode::GSM_SMS_REQUEST_ALREADY_CLOSING;
     }
 
+    // Can't add more content than what is available
     if (size >= request_tracker.sms_tracker.request_chars_remaining)
     {
         return wHalErrorCode::GSM_SMS_REQUEST_TOO_LONG;
     }
 
+    // Can't add content if HAL is working on previous transferring of content
     if (request_tracker.sms_tracker.sms_buffer_size > 0)
     {
         return wHalErrorCode::BUSY;
@@ -8188,9 +8950,11 @@ w_hal_gsm_add_sms_content(const char *p_text, uint32_t size, uint32_t &sms_size)
     request_tracker.sms_tracker.request_chars_remaining -= size;
 
     SYSTEM_ASSERT_EQUAL(request_tracker.sms_tracker.p_sms_buffer,
-                        static_cast<const char *>(nullptr));
-    request_tracker.sms_tracker.p_sms_buffer    = p_text;
+                        static_cast<char *>(nullptr));
+    request_tracker.sms_tracker.p_sms_buffer    = const_cast<char *>(p_text);
     request_tracker.sms_tracker.sms_buffer_size = size;
+
+    remaining_size = request_tracker.sms_tracker.request_chars_remaining;
 
     w_hal_gsm_handler();
 
@@ -8243,7 +9007,7 @@ wHalErrorCode w_hal_gsm_close_sms_write_request()
     }
 
     SYSTEM_ASSERT_EQUAL(request_tracker.sms_tracker.p_sms_buffer,
-                        static_cast<const char *>(nullptr));
+                        static_cast<char *>(nullptr));
     SYSTEM_ASSERT_EQUAL(request_tracker.sms_tracker.sms_buffer_size, 0);
 
     if (request_tracker.sms_tracker.is_terminated)
@@ -8573,7 +9337,7 @@ bool w_hal_gsm_background_health_poll()
         return false;
     }
 
-    if (check_in_middle_of_sms_transfer())
+    if (check_in_middle_of_send_sms_transfer())
     {
         // Can't send file data in middle of sms
         return false;
@@ -8746,7 +9510,7 @@ wHalErrorCode w_hal_gsm_handler()
              (command_tracker.command_state == command_state_t::NOT_ACTIVE) &&
              (request_tracker.cmd_bytes_transferred == 0) &&
              (request_tracker.send_size == 0) &&
-             !check_in_middle_of_sms_transfer())
+             !check_in_middle_of_send_sms_transfer())
     {
         // If an HTTP request failed on a protocol error, we need to
         // get the error reason
@@ -8762,6 +9526,12 @@ wHalErrorCode w_hal_gsm_handler()
         }
         else
         {
+            // If there is a sms to delete from the file system
+            if (w_hal_gsm_check_delete_after_receive_sms())
+            {
+                error = wHalErrorCode::BUSY;
+            }
+
             // If there is a file to delete from the file system
             if (w_hal_gsm_check_file_cleanup())
             {
@@ -8792,6 +9562,7 @@ wHalErrorCode w_hal_gsm_handler()
         {
             check_for_response(handle_generic_response);
 
+            w_hal_gsm_check_receive_sms();
             w_hal_gsm_check_send_sms();
             w_hal_gsm_check_handle_close();
             w_hal_gsm_check_file_upload();
@@ -9192,111 +9963,6 @@ void w_hal_gsm_teardown()
 wHalErrorCode
 w_hal_gsm_validate_config(DeviceConfig::config_page_st &device_config, bool fix)
 {
-    uint32_t data_bit_rate = DeviceConfig::get_data_bit_rate(device_config);
-
-    uint32_t baud_requirement =
-        (data_bit_rate * BAUD_MARGIN_FACTOR) / BAUD_MARGIN_DIVISOR;
-
-    if (baud_requirement > BAUD_RATE)
-    {
-        if (fix)
-        {
-            do
-            {
-                // First try lowering the sampling width, then the number of
-                // channels, then the sampling rate
-                if (device_config.audio_sampling_width >
-                    BITS_PER_AUDIO_SAMPLE_16)
-                {
-                    LOG_MSG_WITH_ARGS(TraceFile::W_HAL_GSM_CPP,
-                                      "Baud requirement %d at %d "
-                                      "bits per sample is not supported."
-                                      " Lowering to %d bits per sample\n",
-                                      baud_requirement,
-                                      device_config.audio_sampling_width,
-                                      BITS_PER_AUDIO_SAMPLE_16);
-
-                    device_config.audio_sampling_width =
-                        BITS_PER_AUDIO_SAMPLE_16;
-
-                    data_bit_rate =
-                        DeviceConfig::get_data_bit_rate(device_config);
-
-                    baud_requirement = (data_bit_rate * BAUD_MARGIN_FACTOR) /
-                                       BAUD_MARGIN_DIVISOR;
-
-                    if (baud_requirement <= BAUD_RATE)
-                    {
-                        break;
-                    }
-                }
-
-                if (device_config.num_audio_channels > 1)
-                {
-                    LOG_MSG_WITH_ARGS(TraceFile::W_HAL_GSM_CPP,
-                                      "Baud requirement %d at "
-                                      "%d channels is not supported. "
-                                      "Lowering to 1 channel\n",
-                                      baud_requirement,
-                                      device_config.num_audio_channels);
-
-                    device_config.num_audio_channels = 1;
-
-                    data_bit_rate =
-                        DeviceConfig::get_data_bit_rate(device_config);
-
-                    baud_requirement = (data_bit_rate * BAUD_MARGIN_FACTOR) /
-                                       BAUD_MARGIN_DIVISOR;
-
-                    if (baud_requirement <= BAUD_RATE)
-                    {
-                        break;
-                    }
-                }
-
-                if (device_config.sampling_rate > AUDIO_SAMPLE_RATE_16KHz)
-                {
-                    LOG_MSG_WITH_ARGS(TraceFile::W_HAL_GSM_CPP,
-                                      "Baud requirement %d at %d Hz "
-                                      "is not supported. "
-                                      "Lowering to %d Hz\n",
-                                      baud_requirement,
-                                      device_config.sampling_rate,
-                                      AUDIO_SAMPLE_RATE_16KHz);
-
-                    device_config.sampling_rate = AUDIO_SAMPLE_RATE_16KHz;
-
-                    data_bit_rate =
-                        DeviceConfig::get_data_bit_rate(device_config);
-
-                    baud_requirement = (data_bit_rate * BAUD_MARGIN_FACTOR) /
-                                       BAUD_MARGIN_DIVISOR;
-
-                    if (baud_requirement <= BAUD_RATE)
-                    {
-                        break;
-                    }
-                }
-
-                return wHalErrorCode::GSM_INVALID_CONFIG;
-
-            } while (false);
-        }
-        else
-        {
-            LOG_MSG_WITH_ARGS(TraceFile::W_HAL_GSM_CPP,
-                              "Baud requirement %d at "
-                              "%d bits per sample, %d "
-                              "channels, and %d Hz is not supported.\n",
-                              baud_requirement,
-                              device_config.audio_sampling_width,
-                              device_config.num_audio_channels,
-                              device_config.sampling_rate);
-
-            return wHalErrorCode::GSM_INVALID_CONFIG;
-        }
-    }
-
     // Validate the server phone number
     const uint32_t phone_length = strlen(device_config.server_phone_number);
     if (phone_length > 0)
@@ -9326,7 +9992,8 @@ w_hal_gsm_validate_config(DeviceConfig::config_page_st &device_config, bool fix)
                     TraceFile::W_HAL_GSM_CPP,
                     "Server phone number %s is not "
                     "valid. It must start with a country code (e.g. +91) "
-                    "followed immediately by phone digits with no spaces.\n",
+                    "followed immediately by phone digits with no "
+                    "spaces.\n",
                     device_config.server_phone_number);
 
                 return wHalErrorCode::GSM_INVALID_CONFIG;
@@ -9334,94 +10001,209 @@ w_hal_gsm_validate_config(DeviceConfig::config_page_st &device_config, bool fix)
         }
     }
 
-    // Validate the server URL
-    const uint32_t url_length = strlen(device_config.server_url);
-    if (url_length > 0)
+    if (device_config.transmission_mode !=
+        DeviceConfig::transmission_mode_t::MODE_2G)
     {
-        int match_index;
-        int match_length = 0;
+        uint32_t data_bit_rate = DeviceConfig::get_data_bit_rate(device_config);
 
-        match_index      = re_match("[a-zA-Z0-9_\\.\\-]+",
-                               device_config.server_url,
-                               sizeof(device_config.server_url),
-                               &match_length);
+        uint32_t baud_requirement =
+            (data_bit_rate * BAUD_MARGIN_FACTOR) / BAUD_MARGIN_DIVISOR;
 
-        if ((match_index == RE_NO_MATCH_INDEX) || (match_index != 0) ||
-            (static_cast<uint32_t>(match_length) != url_length))
+        if (baud_requirement > BAUD_RATE)
         {
-            // Something is wrong with the URL
             if (fix)
             {
-                // Clear it out
-                memset(device_config.server_url, 0, MAX_SERVER_URL_LENGTH);
+                do
+                {
+                    // First try lowering the sampling width, then the number of
+                    // channels, then the sampling rate
+                    if (device_config.audio_sampling_width >
+                        BITS_PER_AUDIO_SAMPLE_16)
+                    {
+                        LOG_MSG_WITH_ARGS(TraceFile::W_HAL_GSM_CPP,
+                                          "Baud requirement %d at %d "
+                                          "bits per sample is not supported."
+                                          " Lowering to %d bits per sample\n",
+                                          baud_requirement,
+                                          device_config.audio_sampling_width,
+                                          BITS_PER_AUDIO_SAMPLE_16);
+
+                        device_config.audio_sampling_width =
+                            BITS_PER_AUDIO_SAMPLE_16;
+
+                        data_bit_rate =
+                            DeviceConfig::get_data_bit_rate(device_config);
+
+                        baud_requirement =
+                            (data_bit_rate * BAUD_MARGIN_FACTOR) /
+                            BAUD_MARGIN_DIVISOR;
+
+                        if (baud_requirement <= BAUD_RATE)
+                        {
+                            break;
+                        }
+                    }
+
+                    if (device_config.num_audio_channels > 1)
+                    {
+                        LOG_MSG_WITH_ARGS(TraceFile::W_HAL_GSM_CPP,
+                                          "Baud requirement %d at "
+                                          "%d channels is not supported. "
+                                          "Lowering to 1 channel\n",
+                                          baud_requirement,
+                                          device_config.num_audio_channels);
+
+                        device_config.num_audio_channels = 1;
+
+                        data_bit_rate =
+                            DeviceConfig::get_data_bit_rate(device_config);
+
+                        baud_requirement =
+                            (data_bit_rate * BAUD_MARGIN_FACTOR) /
+                            BAUD_MARGIN_DIVISOR;
+
+                        if (baud_requirement <= BAUD_RATE)
+                        {
+                            break;
+                        }
+                    }
+
+                    if (device_config.sampling_rate > AUDIO_SAMPLE_RATE_16KHz)
+                    {
+                        LOG_MSG_WITH_ARGS(TraceFile::W_HAL_GSM_CPP,
+                                          "Baud requirement %d at %d Hz "
+                                          "is not supported. "
+                                          "Lowering to %d Hz\n",
+                                          baud_requirement,
+                                          device_config.sampling_rate,
+                                          AUDIO_SAMPLE_RATE_16KHz);
+
+                        device_config.sampling_rate = AUDIO_SAMPLE_RATE_16KHz;
+
+                        data_bit_rate =
+                            DeviceConfig::get_data_bit_rate(device_config);
+
+                        baud_requirement =
+                            (data_bit_rate * BAUD_MARGIN_FACTOR) /
+                            BAUD_MARGIN_DIVISOR;
+
+                        if (baud_requirement <= BAUD_RATE)
+                        {
+                            break;
+                        }
+                    }
+
+                    return wHalErrorCode::GSM_INVALID_CONFIG;
+
+                } while (false);
+            }
+            else
+            {
+                LOG_MSG_WITH_ARGS(TraceFile::W_HAL_GSM_CPP,
+                                  "Baud requirement %d at "
+                                  "%d bits per sample, %d "
+                                  "channels, and %d Hz is not supported.\n",
+                                  baud_requirement,
+                                  device_config.audio_sampling_width,
+                                  device_config.num_audio_channels,
+                                  device_config.sampling_rate);
+
+                return wHalErrorCode::GSM_INVALID_CONFIG;
+            }
+        }
+
+        // Validate the server URL
+        const uint32_t url_length = strlen(device_config.server_url);
+        if (url_length > 0)
+        {
+            int match_index;
+            int match_length = 0;
+
+            match_index      = re_match("[a-zA-Z0-9_\\.\\-]+",
+                                   device_config.server_url,
+                                   sizeof(device_config.server_url),
+                                   &match_length);
+
+            if ((match_index == RE_NO_MATCH_INDEX) || (match_index != 0) ||
+                (static_cast<uint32_t>(match_length) != url_length))
+            {
+                // Something is wrong with the URL
+                if (fix)
+                {
+                    // Clear it out
+                    memset(device_config.server_url, 0, MAX_SERVER_URL_LENGTH);
+                }
+                else
+                {
+                    LOG_MSG_WITH_ARGS(
+                        TraceFile::W_HAL_GSM_CPP,
+                        "Server URL %s is not valid. It must exclude http:// "
+                        "or https:// and must end with a domain name (e.g. "
+                        ".com) "
+                        "with no spaces.\n",
+                        device_config.server_url);
+
+                    return wHalErrorCode::GSM_INVALID_CONFIG;
+                }
+            }
+        }
+
+        // Validate post api route
+        const uint32_t post_api_route_length =
+            strlen(device_config.server_post_route);
+        if (post_api_route_length > 0)
+        {
+            int match_index;
+            int match_length = 0;
+
+            match_index      = re_match("[a-zA-Z0-9_\\.\\-\\/]+",
+                                   device_config.server_post_route,
+                                   sizeof(device_config.server_post_route),
+                                   &match_length);
+
+            if ((match_index == RE_NO_MATCH_INDEX) || (match_index != 0) ||
+                (static_cast<uint32_t>(match_length) != post_api_route_length))
+            {
+                // Something is wrong with the URL
+                if (fix)
+                {
+                    // Clear it out
+                    memset(device_config.server_post_route,
+                           0,
+                           MAX_SERVER_POST_ROUTE_LENGTH);
+                }
+                else
+                {
+                    LOG_MSG_WITH_ARGS(TraceFile::W_HAL_GSM_CPP,
+                                      "Post API route %s is not valid.\n",
+                                      device_config.server_post_route);
+
+                    return wHalErrorCode::GSM_INVALID_CONFIG;
+                }
+            }
+        }
+
+        // Validate http content type
+        if ((device_config.http_content_type !=
+             http_content_type_t::MULTIPART_FORM_DATA) &&
+            (device_config.http_content_type !=
+             http_content_type_t::OCTET_STREAM))
+        {
+            if (fix)
+            {
+                device_config.http_content_type =
+                    http_content_type_t::OCTET_STREAM;
             }
             else
             {
                 LOG_MSG_WITH_ARGS(
                     TraceFile::W_HAL_GSM_CPP,
-                    "Server URL %s is not valid. It must exclude http:// "
-                    "or https:// and must end with a domain name (e.g. .com) "
-                    "with no spaces.\n",
-                    device_config.server_url);
+                    "HTTP content type %d is not valid. It must be "
+                    "either multipart/form-data or application/octet-stream.\n",
+                    device_config.http_content_type);
 
                 return wHalErrorCode::GSM_INVALID_CONFIG;
             }
-        }
-    }
-
-    // Validate post api route
-    const uint32_t post_api_route_length =
-        strlen(device_config.server_post_route);
-    if (post_api_route_length > 0)
-    {
-        int match_index;
-        int match_length = 0;
-
-        match_index      = re_match("[a-zA-Z0-9_\\.\\-\\/]+",
-                               device_config.server_post_route,
-                               sizeof(device_config.server_post_route),
-                               &match_length);
-
-        if ((match_index == RE_NO_MATCH_INDEX) || (match_index != 0) ||
-            (static_cast<uint32_t>(match_length) != post_api_route_length))
-        {
-            // Something is wrong with the URL
-            if (fix)
-            {
-                // Clear it out
-                memset(device_config.server_post_route,
-                       0,
-                       MAX_SERVER_POST_ROUTE_LENGTH);
-            }
-            else
-            {
-                LOG_MSG_WITH_ARGS(TraceFile::W_HAL_GSM_CPP,
-                                  "Post API route %s is not valid.\n",
-                                  device_config.server_post_route);
-
-                return wHalErrorCode::GSM_INVALID_CONFIG;
-            }
-        }
-    }
-
-    // Validate http content type
-    if ((device_config.http_content_type !=
-         http_content_type_t::MULTIPART_FORM_DATA) &&
-        (device_config.http_content_type != http_content_type_t::OCTET_STREAM))
-    {
-        if (fix)
-        {
-            device_config.http_content_type = http_content_type_t::OCTET_STREAM;
-        }
-        else
-        {
-            LOG_MSG_WITH_ARGS(
-                TraceFile::W_HAL_GSM_CPP,
-                "HTTP content type %d is not valid. It must be "
-                "either multipart/form-data or application/octet-stream.\n",
-                device_config.http_content_type);
-
-            return wHalErrorCode::GSM_INVALID_CONFIG;
         }
     }
 

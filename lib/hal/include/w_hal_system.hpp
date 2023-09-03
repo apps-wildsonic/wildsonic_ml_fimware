@@ -12,6 +12,14 @@
 #define DEVICE_CFG    __attribute__((section(".device_cfg")))
 
 /**
+ * @brief Reset the system
+ *
+ * @return wHalErrorCode wHalErrorCode error code if failure, NO_ERROR if
+ * successful
+ */
+wHalErrorCode w_hal_system_reset();
+
+/**
  * @brief
  * General system-wide initialization
  *

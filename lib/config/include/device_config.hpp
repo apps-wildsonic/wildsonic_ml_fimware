@@ -158,6 +158,18 @@ class DeviceConfig
     // Get file size.
     static uint64_t get_file_size();
 
+    // Get start and end date in string format
+    static void     get_start_end_date(char *p_string, uint32_t size);
+
+    // Get start and end time of day in string format
+    static void     get_start_end_time_of_day(char *p_string, uint32_t size);
+
+    // Get days of week in string format
+    static void     get_days_of_week(char *p_string, uint32_t size);
+
+    // Get detector in string format
+    static void     get_detector(char *p_string, uint32_t size);
+
     // Initialize test server setting as device configuration.
     static void     initialize_test_server_setting();
 

@@ -37,6 +37,37 @@ wHalErrorCode w_hal_gsm_init(DeviceConfig::config_page_st &device_config);
 time_t        w_hal_gsm_get_init_time();
 
 /**
+ * @brief Issue request to modem to check and read oldest SMS
+ *
+ * @param p_sms SMS buffer to hold content
+ * @param sms_size SMS buffer size
+ * @return wHalErrorCode GSM_SMS_NOT_ENABLED if not enabled,
+ * BUSY if SMS read request is not open, NO_ERROR otherwise
+ */
+wHalErrorCode w_hal_gsm_read_sms_request(char *p_sms, uint32_t sms_size);
+
+/**
+ * @brief Check if SMS read is done
+ *
+ * @param sms_size[out] characters in received SMS
+ * @return wHalErrorCode  GSM_SMS_NOT_ENABLED if not enabled,
+ * GSM_SMS_READ_NOT_OPEN if SMS read request is not open,
+ * BUSY if SMS read request is not open, NO_ERROR
+ * otherwise.
+ */
+wHalErrorCode w_hal_gsm_check_sms_read_done(uint32_t &sms_size);
+
+/**
+ * @brief Clear SMS read done flag
+ *
+ * @return wHalErrorCode  GSM_SMS_NOT_ENABLED if not enabled,
+ * GSM_SMS_READ_NOT_OPEN if SMS read request is not open,
+ * BUSY if SMS read request is not open, NO_ERROR
+ * otherwise.
+ */
+wHalErrorCode w_hal_gsm_clear_sms_read_done();
+
+/**
  * @brief Open a handle to a SMS request
  *
  * @param sms_size remaining characters in SMS request
@@ -50,7 +81,7 @@ wHalErrorCode w_hal_gsm_write_sms_request(uint32_t &sms_size);
  *
  * @param p_text the text to add to SMS content
  * @param size number of characters in p_text
- * @param sms_size remaining characters in SMS request
+ * @param remaining_size[out] remaining characters in SMS request
  * @return wHalErrorCode BUSY if hal is busy, GSM_SMS_REQUEST_NOT_OPEN if SMS
  * request is not open, GSM_SMS_REQUEST_ALREADY_CLOSING if SMS request is
  * already closing, GSM_SMS_REQUEST_TOO_LONG if SMS request is too long,
@@ -58,7 +89,7 @@ wHalErrorCode w_hal_gsm_write_sms_request(uint32_t &sms_size);
  */
 wHalErrorCode w_hal_gsm_add_sms_content(const char *p_text,
                                         uint32_t    size,
-                                        uint32_t &  sms_size);
+                                        uint32_t &  remaining_size);
 
 /**
  * @brief Check if sms content for active handle is still uploading

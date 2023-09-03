@@ -55,6 +55,24 @@ extern "C" void __attribute__((interrupt("machine"))) DMA3_IRQHandler(void)
 #endif
 
 /**
+ * @brief Reset the system
+ *
+ * @return wHalErrorCode wHalErrorCode error code if failure, NO_ERROR if
+ * successful
+ */
+wHalErrorCode w_hal_system_reset()
+{
+#if __CORE__ == CORE_0
+    MXC_GCR->pclkdis1 |= MXC_F_GCR_PCLKDIS1_CPU1; // Enable RISC-V clock
+#endif
+    __disable_irq();
+
+    NVIC_SystemReset();
+
+    return wHalErrorCode::NO_ERROR;
+}
+
+/**
  * @brief
  * General system-wide initialization
  *
