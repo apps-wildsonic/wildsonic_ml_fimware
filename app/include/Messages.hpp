@@ -349,10 +349,11 @@ using CommHpRequestMsg  = RequestMsg;
  */
 struct queues_info_t
 {
-    DetectFifoQueue   detect_request_queue;  // From audio to detect task
-    StorageFifoQueue  storage_request_queue; // From audio to storage task
-    CommFifoQueue     comm_request_queue;    // From audio to comm task
-    OCMFifoQueue      ocm_request_queue;     // From audio to ocm task
+    DetectFifoQueue   detect_request_queue;    // From audio to detect task
+    StorageFifoQueue  storage_request_queue;   // From audio to storage task
+    CommFifoQueue     comm_request_queue;      // From audio to comm task
+    OCMFifoQueue      ocm_read_request_queue;  // From audio to ocm task
+    OCMFifoQueue      ocm_write_request_queue; // From audio to ocm task
 
     DetectFifoQueue   detect_response_queue;  // From detect to audio task
     StorageFifoQueue  storage_response_queue; // From storage to audio task

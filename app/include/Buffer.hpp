@@ -7,14 +7,14 @@
 using buffer_id_t                 = uint8_t;
 
 // Number of buffers and buffer id's available
-constexpr uint32_t    NUM_BUFFERS = 5;
+constexpr uint32_t    NUM_BUFFERS = 10;
 
 // Invalid buffer id
 constexpr buffer_id_t INVALID_BUFFER_ID =
     (1 << sizeof(buffer_id_t) * CHAR_BIT) - 1;
 
 // Number of bits to describe size of buffer
-constexpr uint32_t BUFFER_SIZE_LOG2 = 13;
+constexpr uint32_t BUFFER_SIZE_LOG2 = 12;
 // Size of buffer in bytes
 constexpr uint32_t BUFFER_SIZE      = (1 << BUFFER_SIZE_LOG2);
 

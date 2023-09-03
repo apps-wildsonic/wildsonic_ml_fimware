@@ -109,7 +109,8 @@ static void initialize()
     shared_glbl.queues_info.detect_request_queue.initialize();
     shared_glbl.queues_info.storage_request_queue.initialize();
     shared_glbl.queues_info.comm_request_queue.initialize();
-    shared_glbl.queues_info.ocm_request_queue.initialize();
+    shared_glbl.queues_info.ocm_read_request_queue.initialize();
+    shared_glbl.queues_info.ocm_write_request_queue.initialize();
 
     shared_glbl.queues_info.detect_response_queue.initialize();
     shared_glbl.queues_info.storage_response_queue.initialize();

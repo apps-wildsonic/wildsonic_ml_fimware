@@ -1,4 +1,5 @@
-#if __CORE__ == CORE_0
+#if (__CORE__ == OFF_CHIP_MEMORY_CORE) || (__CORE__ == STORAGE_CORE) ||        \
+    (__CORE__ == CORE_0)
 
 #include "w_hal_spi.hpp"
 
@@ -427,4 +428,5 @@ wHalErrorCode w_hal_spi_teardown(uint8_t channel)
     return wHalErrorCode::NO_ERROR;
 }
 
-#endif // __CORE__ == CORE_0
+#endif // (__CORE__ == OFF_CHIP_MEMORY_CORE) || (__CORE__ == STORAGE_CORE) ||
+       // (__CORE__ == CORE_0)

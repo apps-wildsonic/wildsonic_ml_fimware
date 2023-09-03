@@ -29,7 +29,7 @@
 static const uint32_t MAX_I2S_BUFFERS            = 2;
 static const uint32_t INVALID_BUFFER_STATE_INDEX = MAX_I2S_BUFFERS;
 
-static const uint32_t RESERVE_BUFFER_SIZE_BYTES  = 256;
+static const uint32_t RESERVE_BUFFER_SIZE_BYTES  = 200;
 
 /**
  * @brief I2S Buffer information
@@ -301,102 +301,133 @@ static void w_hal_i2s_get_buffer_to_fill(uint8_t *&p_buffer, uint32_t &size)
 
 extern "C" void __attribute__((interrupt("machine"))) I2S_IRQHandler(void)
 {
-    /* Clear I2S interrupt flag */
-    MXC_I2S_ClearFlags(MXC_F_I2S_INTFL_RX_THD_CH0);
+    // Get flags and clear them
+    uint32_t flags = MXC_I2S->intfl;
+    MXC_I2S_ClearFlags(flags);
+
     NVIC_ClearPendingIRQ(I2S_IRQn);
 #ifdef __riscv
     NVIC_ClearPendingEVENT(I2S_IRQn);
 #endif
 
-    bool buffer_filled;
-
-    do
+    // Check if there are any samples to discard
+    if (flags & MXC_F_I2S_INTFL_RX_OV_CH0)
     {
-        buffer_filled = false;
+        // Flush the FIFO
+        MXC_I2S->ctrl0ch0 |= MXC_F_I2S_CTRL0CH0_FLUSH;
 
-        uint8_t *p_buffer;
-        uint32_t size;
+        const int samples_per_fifo_entry = 4 >> i2s_instance.wordSize;
 
-        w_hal_i2s_get_buffer_to_fill(p_buffer, size);
-        SYSTEM_ASSERT_LT(current_buffer_offset, size);
+        // Number of samples dropped is at least the number of samples in the
+        // FIFO plus one
+        const int samples_dropped =
+            ((MXC_I2S->dmach0 >> MXC_F_I2S_DMACH0_RX_LVL_POS) + 1) *
+            samples_per_fifo_entry;
 
-        // read samples from buffer
-        uint32_t samples_read;
-        uint32_t bytes_read =
-            w_hal_i2s_get_audio_sample(p_buffer + current_buffer_offset,
-                                       size - current_buffer_offset,
-                                       samples_read);
+        dropped_samples += samples_dropped;
+        dropped_samples_for_print += samples_dropped;
+    }
 
-        if (current_buffer_state_index != INVALID_BUFFER_STATE_INDEX)
+    // Check if there are any samples to fill in the current buffer
+    if (flags & MXC_F_I2S_INTFL_RX_THD_CH0)
+    {
+        bool buffer_filled;
+
+        do
         {
-            current_buffer_offset += bytes_read;
+            buffer_filled = false;
 
-            if (current_buffer_offset == size)
+            uint8_t *p_buffer;
+            uint32_t size;
+
+            w_hal_i2s_get_buffer_to_fill(p_buffer, size);
+            SYSTEM_ASSERT_LT(current_buffer_offset, size);
+
+            // read samples from buffer
+            uint32_t samples_read;
+            uint32_t bytes_read =
+                w_hal_i2s_get_audio_sample(p_buffer + current_buffer_offset,
+                                           size - current_buffer_offset,
+                                           samples_read);
+
+            if (current_buffer_state_index != INVALID_BUFFER_STATE_INDEX)
             {
-                // Move buffer to buffer filled queue
-                bool result =
-                    filled_index_queue.push(current_buffer_state_index);
-                SYSTEM_ASSERT_TRUE(result);
+                current_buffer_offset += bytes_read;
 
-                current_buffer_state_index = INVALID_BUFFER_STATE_INDEX;
-                current_buffer_offset      = 0;
-
-                // Repeat again to see if there any more samples to fill in
-                // the next buffer
-                buffer_filled              = true;
-            }
-        }
-        else
-        {
-            if ((bytes_read > 0) &&
-                ((p_buffer >= reserve_buffer) &&
-                 (p_buffer < (reserve_buffer + RESERVE_BUFFER_SIZE_BYTES))))
-            {
-                // Increment the head pointer of the reserve buffer
-                uint32_t reserve_dropped_bytes;
-                increment_reserve_head(bytes_read, reserve_dropped_bytes);
-
-                if (reserve_dropped_bytes > 0)
+                if (current_buffer_offset == size)
                 {
-                    uint32_t reserve_dropped_samples = 0;
+                    // Move buffer to buffer filled queue
+                    bool result =
+                        filled_index_queue.push(current_buffer_state_index);
+                    SYSTEM_ASSERT_TRUE(result);
 
-                    switch (bits_per_audio_sample)
-                    {
-                        case BITS_PER_AUDIO_SAMPLE_8:
-                        {
-                            reserve_dropped_samples = reserve_dropped_bytes;
-                            break;
-                        }
-                        case BITS_PER_AUDIO_SAMPLE_16:
-                        {
-                            reserve_dropped_samples = reserve_dropped_bytes / 2;
-                            break;
-                        }
-                        case BITS_PER_AUDIO_SAMPLE_24:
-                        {
-                            reserve_dropped_samples = reserve_dropped_bytes / 3;
-                            break;
-                        }
-                        case BITS_PER_AUDIO_SAMPLE_32:
-                        {
-                            reserve_dropped_samples = reserve_dropped_bytes / 4;
-                            break;
-                        }
-                        default:
-                        {
-                            SYSTEM_ASSERT_TRUE(false);
-                            break;
-                        }
-                    }
+                    current_buffer_state_index = INVALID_BUFFER_STATE_INDEX;
+                    current_buffer_offset      = 0;
 
-                    dropped_samples += reserve_dropped_samples;
-                    dropped_samples_for_print += reserve_dropped_samples;
+                    // Repeat again to see if there any more samples to fill in
+                    // the next buffer
+                    buffer_filled              = true;
                 }
             }
-        }
+            else
+            {
+                if ((bytes_read > 0) &&
+                    ((p_buffer >= reserve_buffer) &&
+                     (p_buffer < (reserve_buffer + RESERVE_BUFFER_SIZE_BYTES))))
+                {
+                    // Increment the head pointer of the reserve buffer
+                    uint32_t reserve_dropped_bytes;
+                    increment_reserve_head(bytes_read, reserve_dropped_bytes);
 
-    } while (buffer_filled); // Repeat again to see if there any more samples to
-                             // fill in the next buffer
+                    if (reserve_dropped_bytes > 0)
+                    {
+                        uint32_t reserve_dropped_samples = 0;
+
+                        switch (bits_per_audio_sample)
+                        {
+                            case BITS_PER_AUDIO_SAMPLE_8:
+                            {
+                                reserve_dropped_samples = reserve_dropped_bytes;
+                                break;
+                            }
+                            case BITS_PER_AUDIO_SAMPLE_16:
+                            {
+                                reserve_dropped_samples =
+                                    reserve_dropped_bytes / 2;
+                                break;
+                            }
+                            case BITS_PER_AUDIO_SAMPLE_24:
+                            {
+                                reserve_dropped_samples =
+                                    reserve_dropped_bytes / 3;
+                                break;
+                            }
+                            case BITS_PER_AUDIO_SAMPLE_32:
+                            {
+                                reserve_dropped_samples =
+                                    reserve_dropped_bytes / 4;
+                                break;
+                            }
+                            default:
+                            {
+                                SYSTEM_ASSERT_TRUE(false);
+                                break;
+                            }
+                        }
+
+                        dropped_samples += reserve_dropped_samples;
+                        dropped_samples_for_print += reserve_dropped_samples;
+                    }
+
+                    // Repeat again to see if there any more samples to fill in
+                    // the next buffer
+                    buffer_filled = true;
+                }
+            }
+
+        } while (buffer_filled); // Repeat again to see if there any more
+                                 // samples to fill in the next buffer
+    }
 }
 
 /**
@@ -612,8 +643,8 @@ wHalErrorCode w_hal_i2s_init(DeviceConfig::config_page_st &device_config)
     NVIC_EnableEVENT(I2S_IRQn);
 #endif
 
-    // Enable RX FIFO Threshold Interrupt
-    MXC_I2S_EnableInt(MXC_F_I2S_INTEN_RX_THD_CH0);
+    // Enable RX FIFO Overrun and Threshold Interrupts
+    MXC_I2S_EnableInt(MXC_F_I2S_INTEN_RX_OV_CH0 | MXC_F_I2S_INTEN_RX_THD_CH0);
     // Enable Receive mode
     MXC_I2S_RXEnable();
     __enable_irq();

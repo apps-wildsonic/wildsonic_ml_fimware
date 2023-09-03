@@ -45,11 +45,18 @@ class OffChipMemoryTask :
                                      // ocm request
     };
 
+    bool               m_read_write; // Indicates whether
+                                     // to process read
+                                     // or write request next
+
     request_tracker_st m_request_tracker; // Request tracker
 
     OCMRequestMsg *    m_p_ocm_msgs; // Array of OCM request messages
 
-    OCMFifoQueue *     m_p_ocm_request_queue; // request queue from audio task
+    OCMFifoQueue *     m_p_ocm_read_request_queue;  // read request queue
+                                                    // from audio task
+    OCMFifoQueue *     m_p_ocm_write_request_queue; // write request queue
+                                                    // from audio task
 
     OCMFifoQueue *     m_p_ocm_response_queue; // response queue from
                                                // audio task

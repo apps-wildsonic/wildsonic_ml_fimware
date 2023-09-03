@@ -43,7 +43,12 @@ class AudioTask :
     static const ocm_pointer_t OCM_POINTER_WRAP_BIT_MASK =
         1ull << OCM_POINTER_WRAP_BIT;
 
-    static const uint32_t MAX_BUFFERS_IN_HAL = 2;
+    static const uint32_t MAX_BUFFERS_IN_HAL           = 3;
+    static const uint32_t MAX_ACTIVE_OCM_READ_BUFFERS  = 2;
+    static const uint32_t MAX_ACTIVE_OCM_WRITE_BUFFERS = 2;
+    static const uint32_t MAX_ACTIVE_COMM_REQUESTS     = 3;
+
+    static const uint32_t OCM_LOW_SPACE_THRESHOLD      = 4 * BUFFER_SIZE;
 
     /**
      * @brief Audio processing routine state machine state
@@ -51,13 +56,12 @@ class AudioTask :
     enum class audio_process_state_t : uint8_t
     {
         FIRST,
-        ACQUIRE = FIRST,      // Acquire buffer
-        FILL,                 // Fill buffer with audio samples
-        SEND_DETECT_REQUEST,  // Send request for data transfer to detect module
-        SEND_OCM_REQUEST,     // Send request to OCM for write
-        SEND_COMM_REQUEST,    // Send request to CommTask for transfer
-        SEND_STORAGE_REQUEST, // Send request to StorageTask for write
-        FINISH                // Wrap-up buffer handling
+        ACQUIRE = FIRST,        // Acquire buffer
+        FILL,                   // Fill buffer with audio samples
+        SEND_DETECT_REQUEST,    // Send request for data transfer
+                                // to detect module
+        SEND_OCM_WRITE_REQUEST, // Send request to OCM for write
+        FINISH                  // Wrap-up buffer handling
     };
 
     /**
@@ -81,6 +85,11 @@ class AudioTask :
     // Compare pointers to check full condition
     bool     ocm_pointers_check_full_condition(ocm_pointer_t pointer1,
                                                ocm_pointer_t pointer2);
+
+    // Compare pointers to check almost full condition
+    bool     ocm_pointers_check_almost_full_condition(ocm_pointer_t pointer1,
+                                                      ocm_pointer_t pointer2,
+                                                      uint32_t low_space_threshold);
 
     // Compute difference to see how much data is between two pointers
     uint32_t ocm_pointer_difference(ocm_pointer_t pointer1,
@@ -135,13 +144,14 @@ class AudioTask :
 
     using BufferPool = BitwisePool<buffer_id_t, NUM_BUFFERS>;
     using DetectRequestPool =
-        FifoQueue<detect_request_id_t, NUM_DETECT_REQUEST_MSGS>;
+        BitwisePool<detect_request_id_t, NUM_DETECT_REQUEST_MSGS>;
     using StorageRequestPool =
-        FifoQueue<storage_request_id_t, NUM_STORAGE_REQUEST_MSGS>;
-    using CommRequestPool = FifoQueue<comm_request_id_t, NUM_COMM_REQUEST_MSGS>;
-    using OCMRequestPool  = FifoQueue<ocm_request_id_t, NUM_OCM_REQUEST_MSGS>;
+        BitwisePool<storage_request_id_t, NUM_STORAGE_REQUEST_MSGS>;
+    using CommRequestPool =
+        BitwisePool<comm_request_id_t, NUM_COMM_REQUEST_MSGS>;
+    using OCMRequestPool = BitwisePool<ocm_request_id_t, NUM_OCM_REQUEST_MSGS>;
     using CommHpRequestPool =
-        FifoQueue<comm_request_id_t, NUM_COMM_HP_REQUEST_MSGS>;
+        BitwisePool<comm_request_id_t, NUM_COMM_HP_REQUEST_MSGS>;
 
     BufferPool         m_buffer_pool;          // Pool of buffer id's
     DetectRequestPool  m_detect_request_pool;  // Pool of detect request id's
@@ -157,11 +167,11 @@ class AudioTask :
     w_hal_rtc_time_st       m_fill_start_time; // Buffer fill start time
     w_hal_rtc_time_st       m_store_time;      // Time to use when sending
                                                // next storage or comm request
-    uint32_t                m_store_sample_counter; // Store sample counter for
-                                                    // incrementing store time
-    w_hal_rtc_time_st       m_led_toggle_time;   // Time to toggle activity led
-    w_hal_rtc_time_delta_st m_buffer_time_delta; // Expected time elapsed since
-                                                 // buffer fill start time
+    uint32_t                m_led_sample_counter; // LED sample counter for
+                                                  // changing LED state
+    w_hal_rtc_time_st       m_led_toggle_time;    // Time to toggle activity led
+    w_hal_rtc_time_delta_st m_buffer_time_delta;  // Expected time elapsed since
+                                                  // buffer fill start time
 
     uint32_t                m_sample_rate;        // Sample rate of
                                                   // audio samples
@@ -176,22 +186,24 @@ class AudioTask :
                                                  // buffer
 
     bool     m_activity_led;        // State of activity led
-    bool     m_first_buffer_filled; // Flag to indicate first buffer is filled
+    bool     m_capture_rtc_on_fill; // Flag to indicate first buffer is filled
 
     buffer_tracker_st  m_buffer_tracker; // Tracker information
                                          // for managing a buffer
 
-    DetectFifoQueue *  m_p_detect_request_queue;  // request queue to
-                                                  // detect task
-    StorageFifoQueue * m_p_storage_request_queue; // request queue to
-                                                  // storage task
-    CommFifoQueue *    m_p_comm_request_queue;    // request queue to
-                                                  // comm task
-    OCMFifoQueue *     m_p_ocm_request_queue;     // request queue to
-                                                  // OCM task
-    CommHpFifoQueue *  m_p_comm_hp_request_queue; // high priority
-                                                  // request queue to
-                                                  // comm task
+    DetectFifoQueue *  m_p_detect_request_queue;    // request queue to
+                                                    // detect task
+    StorageFifoQueue * m_p_storage_request_queue;   // request queue to
+                                                    // storage task
+    CommFifoQueue *    m_p_comm_request_queue;      // request queue to
+                                                    // comm task
+    OCMFifoQueue *     m_p_ocm_read_request_queue;  // read request queue
+                                                    // to OCM task
+    OCMFifoQueue *     m_p_ocm_write_request_queue; // write request queue
+                                                    // to OCM task
+    CommHpFifoQueue *  m_p_comm_hp_request_queue;   // high priority
+                                                    // request queue to
+                                                    // comm task
 
     DetectFifoQueue *  m_p_detect_response_queue;  // response queue from
                                                    // detect task
@@ -232,13 +244,17 @@ class AudioTask :
                                                           // to Comm and Storage
                                                           // Tasks
 
+    uint32_t      m_num_active_ocm_read_buffers;  // Number of active OCM read
+                                                  // buffers
+    uint32_t      m_num_active_ocm_write_buffers; // Number of active OCM write
+                                                  // buffers
+    uint32_t      m_num_active_comm_requests;     // Number of active
+                                                  // comm requests
+
     uint32_t      m_ocm_size; // Size of Off-chip memory
 
     uint32_t m_max_connected_comm_requests; // Max comm requests to make that
                                             // are related to each other
-    uint32_t m_num_buffers_to_send;         // Number of buffers to
-                                            // send after positive
-                                            // detection
 
     bool     m_stall_detect_requests; // Stall OCM and detect
                                       // requests while waiting
@@ -265,7 +281,6 @@ AudioTask::increment_ocm_pointer(ocm_pointer_t pointer)
 {
     SYSTEM_ASSERT_NOT_EQUAL(m_ocm_size, 0);
 
-    pointer += BUFFER_SIZE;
     if ((pointer & ~OCM_POINTER_WRAP_BIT_MASK) + BUFFER_SIZE >= m_ocm_size)
     {
         if (pointer & OCM_POINTER_WRAP_BIT_MASK)
@@ -276,6 +291,10 @@ AudioTask::increment_ocm_pointer(ocm_pointer_t pointer)
         {
             pointer = OCM_POINTER_WRAP_BIT_MASK;
         }
+    }
+    else
+    {
+        pointer += BUFFER_SIZE;
     }
 
     return pointer;
@@ -324,18 +343,46 @@ inline uint32_t AudioTask::ocm_pointer_difference(ocm_pointer_t pointer1,
 {
     SYSTEM_ASSERT_NOT_EQUAL(m_ocm_size, 0);
 
-    uint32_t result = (pointer2 & ~OCM_POINTER_WRAP_BIT_MASK) -
-                      (pointer1 & ~OCM_POINTER_WRAP_BIT_MASK);
+    uint32_t result;
+
+    uint32_t pointer1_not_wrapped = pointer1 & ~OCM_POINTER_WRAP_BIT_MASK;
+    uint32_t pointer2_not_wrapped = pointer2 & ~OCM_POINTER_WRAP_BIT_MASK;
 
     if ((pointer1 & OCM_POINTER_WRAP_BIT_MASK) !=
         (pointer2 & OCM_POINTER_WRAP_BIT_MASK))
     {
-        // pointer2 is lower than pointer1, so add size of buffer for
-        // wrap-around
-        result += ((m_ocm_size >> BUFFER_SIZE_LOG2) << BUFFER_SIZE_LOG2);
+        // If pointer2 has passed pointer1, then overflow has occurred
+        SYSTEM_ASSERT_GTEQ(pointer1_not_wrapped, pointer2_not_wrapped);
+
+        result = pointer2_not_wrapped + (m_ocm_size - pointer1_not_wrapped);
+        SYSTEM_ASSERT_LTEQ(result, m_ocm_size);
+    }
+    else
+    {
+        SYSTEM_ASSERT_LTEQ(pointer1_not_wrapped, pointer2_not_wrapped);
+        result = pointer2_not_wrapped - pointer1_not_wrapped;
     }
 
     return result;
+}
+
+/**
+ * @brief Calculate if almost full condition has been reached
+ *
+ * @param pointer1 trailing pointer
+ * @param pointer2 head pointer
+ * @param low_space_threshold threshold in bytes to determine if almost full
+ * @return bool true if almost full, false otherwise
+ */
+inline bool AudioTask::ocm_pointers_check_almost_full_condition(
+    ocm_pointer_t pointer1,
+    ocm_pointer_t pointer2,
+    uint32_t      low_space_threshold)
+{
+    uint32_t empty_space =
+        m_ocm_size - ocm_pointer_difference(pointer1, pointer2);
+
+    return (empty_space <= low_space_threshold);
 }
 
 #endif // _AUDIO_TASK_HPP

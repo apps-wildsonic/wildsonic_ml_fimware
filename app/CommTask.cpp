@@ -744,10 +744,8 @@ uint32_t CommTask::compute_bson_document_size()
         m_bson_document_size += field_size;
     }
 
-    // Add end of document field
-    m_bson_document_size += bson_encode::get_end_of_document_field_size();
-
-    // Ensure the bson document is aligned to 4-byte boundary
+    // Ensure the bson document (minus end-of-document field) is aligned to
+    // 4-byte boundary
     if (m_bson_document_size & DUMMY_ALIGN_MASK)
     {
         uint32_t pad_align =
@@ -758,6 +756,9 @@ uint32_t CommTask::compute_bson_document_size()
             data_section_t::DUMMY_ALIGN)] += pad_align;
         m_bson_document_size += pad_align;
     }
+
+    // Add end of document field
+    m_bson_document_size += bson_encode::get_end_of_document_field_size();
 
     return m_bson_document_size;
 }
@@ -874,7 +875,18 @@ uint32_t CommTask::prepare_data_header()
         sizeof(m_wav_header) + wav_data_size;
 
     // Compute bson document size for bson header
-    return compute_bson_document_size();
+    uint32_t binary_size = compute_bson_document_size();
+
+    // Ensure the binary data is aligned to 4-byte boundary
+    if (binary_size & DUMMY_ALIGN_MASK)
+    {
+        // Pad end of document field to 4-byte boundary
+        uint32_t pad_align =
+            DUMMY_ALIGN_SIZE - (binary_size & DUMMY_ALIGN_MASK);
+        binary_size += pad_align;
+    }
+
+    return binary_size;
 }
 
 /**
@@ -893,6 +905,15 @@ void CommTask::populate_end_of_document_field()
 
     m_bson_buffer_bytes_populated =
         bson_encode::get_end_of_document_field_size();
+
+    if (m_bson_buffer_bytes_populated & DUMMY_ALIGN_MASK)
+    {
+        // Pad end of document field to 4-byte boundary
+        uint32_t pad_align = DUMMY_ALIGN_SIZE -
+                             (m_bson_buffer_bytes_populated & DUMMY_ALIGN_MASK);
+        memset(&m_bson_buffer[m_bson_buffer_bytes_populated], 0, pad_align);
+        m_bson_buffer_bytes_populated += pad_align;
+    }
 }
 
 /**

@@ -8416,6 +8416,8 @@ wHalErrorCode w_hal_gsm_upload(const uint8_t *    p_buffer,
         return wHalErrorCode::GSM_INVALID_HANDLE;
     }
 
+    // Make sure size is multiple of 4
+    SYSTEM_ASSERT_EQUAL(size % sizeof(uint32_t), 0);
     request_tracker.upload_index              = tracker_index;
     request_tracker.p_upload_buffer           = const_cast<uint8_t *>(p_buffer);
     request_tracker.upload_buffer_size        = size;

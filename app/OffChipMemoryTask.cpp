@@ -13,12 +13,15 @@ void OffChipMemoryTask::initialize(queues_info_t &queues_info)
 {
     Task::initialize();
 
+    m_read_write                 = true;
+
     m_request_tracker.state      = State::WAIT_FOR_REQUEST;
     m_request_tracker.request_id = INVALID_OCM_MSG_ID;
 
     m_p_ocm_msgs                 = queues_info.ocm_msgs;
 
-    m_p_ocm_request_queue        = &queues_info.ocm_request_queue;
+    m_p_ocm_read_request_queue   = &queues_info.ocm_read_request_queue;
+    m_p_ocm_write_request_queue  = &queues_info.ocm_write_request_queue;
     m_p_ocm_response_queue       = &queues_info.ocm_response_queue;
 }
 
@@ -54,7 +57,30 @@ TaskErrorCode OffChipMemoryTask::run()
             SYSTEM_ASSERT_EQUAL(m_request_tracker.request_id,
                                 INVALID_OCM_MSG_ID);
 
-            m_p_ocm_request_queue->pop(m_request_tracker.request_id);
+            if (m_read_write)
+            {
+                // Pop from write queue first
+                m_p_ocm_write_request_queue->pop(m_request_tracker.request_id);
+
+                if (m_request_tracker.request_id == INVALID_OCM_MSG_ID)
+                {
+                    // Try read queue
+                    m_p_ocm_read_request_queue->pop(
+                        m_request_tracker.request_id);
+                }
+            }
+            else
+            {
+                // Pop from read queue first
+                m_p_ocm_read_request_queue->pop(m_request_tracker.request_id);
+
+                if (m_request_tracker.request_id == INVALID_OCM_MSG_ID)
+                {
+                    // Try write queue
+                    m_p_ocm_write_request_queue->pop(
+                        m_request_tracker.request_id);
+                }
+            }
 
             if (m_request_tracker.request_id == INVALID_OCM_MSG_ID)
             {
@@ -81,6 +107,9 @@ TaskErrorCode OffChipMemoryTask::run()
                                              BUFFER_SIZE);
                 SYSTEM_ASSERT_EQUAL(error,
                                     wHalErrorCode::OCM_WRITE_IN_PROGRESS);
+
+                // Toggle read
+                m_read_write = false;
             }
             else
             {
@@ -88,6 +117,9 @@ TaskErrorCode OffChipMemoryTask::run()
                                             p_buffer,
                                             BUFFER_SIZE);
                 SYSTEM_ASSERT_EQUAL(error, wHalErrorCode::OCM_READ_IN_PROGRESS);
+
+                // Toggle write
+                m_read_write = true;
             }
 
             m_request_tracker.state = State::WAIT_FOR_COMPLETION;

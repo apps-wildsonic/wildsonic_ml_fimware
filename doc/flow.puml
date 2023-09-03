@@ -154,7 +154,7 @@ alt audio buffer is fully populated
     detect -> detectQ : Enqueue response
     audio <- detectQ : Dequeue SOI detection result
 
-    alt SOI detected
+    alt soi_detected
         audio -> commQ : Request to transfer audio buffer
         commQ -> comm : Dequeue request to transfer audio data
         alt post request not open
