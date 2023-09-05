@@ -48,9 +48,6 @@ static const char     ASCII_MAX          = 127;    // Maximum ASCII
 
 static const int      GSM_COMMAND_TIMEOUT_SECONDS = 120; // Timeout time for
                                                          // GSM commands
-static const int      TCP_LINGER_TIMER_SECONDS    = 120; // Time to wait for
-                                                         // TCP socket to close
-                                                         // before closing it
 
 static const int MAX_REGISTRATION_TIME_SECONDS    = 20; // Timeout time for GSM
                                                         // registration
@@ -1296,14 +1293,6 @@ static const ublox_command_info_st init_sequence[] = {
      "1",
      &enable_signalling_connection_status,
      &handle_generic_response},
-    // Route SMS indication to the DTE using +CMTI URC
-    {"+CNMI",
-     sizeof("+CNMI") - 1,
-     at_command_type_t::SET,
-     {S3_CHARACTER, S4_CHARACTER},
-     "2,1",
-     &generic_send_command,
-     &handle_generic_response},
     // Get Extended signal quality information
     {"+CESQ",
      sizeof("+CESQ") - 1,
@@ -1565,6 +1554,14 @@ static const ublox_command_info_st get_sim_info_sequence[] = {
      "",
      &generic_send_command,
      &handle_ccid_response},
+    // Route SMS indication to the DTE using +CMTI URC
+    {"+CNMI",
+     sizeof("+CNMI") - 1,
+     at_command_type_t::SET,
+     {S3_CHARACTER, S4_CHARACTER},
+     "2,1",
+     &generic_send_command,
+     &handle_generic_response},
 };
 
 /**
@@ -2058,7 +2055,7 @@ static const ublox_command_info_st http_init_profile_sequence[] = {
      sizeof("+UHTTP") - 1,
      at_command_type_t::SET,
      {S3_CHARACTER, S4_CHARACTER},
-     "1,7,%d,%d",
+     "1,7,%d",
      &set_http_timeout,
      &handle_generic_response},
     // Set no username/password authentication
@@ -6700,8 +6697,7 @@ static wHalErrorCode set_http_timeout(char *   p_command_buffer,
                         p_info->command_length,
                         p_info->type,
                         p_info->p_set_value,
-                        GSM_COMMAND_TIMEOUT_SECONDS,
-                        TCP_LINGER_TIMER_SECONDS);
+                        GSM_COMMAND_TIMEOUT_SECONDS);
 }
 
 /**

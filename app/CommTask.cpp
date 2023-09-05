@@ -1430,25 +1430,15 @@ void CommTask::prepare_data_buffer()
 
     if (m_bson_header_populated == false)
     {
-        // If buffer is too small, we will try again next time
-        if (error == bson_encode::error_t::BUFFER_TOO_SMALL)
-        {
-            return;
-        }
-        else
-        {
-            SYSTEM_ASSERT_EQUAL(error, bson_encode::error_t::NO_ERROR);
+        // Setup header
+        error = bson_encode::setup_header(m_bson_buffer,
+                                          BSON_BUFFER_SIZE,
+                                          m_bson_document_size);
+        SYSTEM_ASSERT_EQUAL(error, bson_encode::error_t::NO_ERROR);
 
-            // Setup header
-            bson_encode::setup_header(m_bson_buffer,
-                                      BSON_BUFFER_SIZE,
-                                      m_bson_document_size);
-
-            m_bson_header_populated       = true;
-            m_section_index               = 0;
-            m_bson_buffer_bytes_populated = offset =
-                bson_encode::get_header_size();
-        }
+        m_bson_header_populated       = true;
+        m_section_index               = 0;
+        m_bson_buffer_bytes_populated = offset = bson_encode::get_header_size();
     }
 
     uint32_t field_index;
