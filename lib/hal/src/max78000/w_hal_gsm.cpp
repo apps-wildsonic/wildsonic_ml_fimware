@@ -2,30 +2,35 @@
 
 #include "w_hal_gsm.hpp"
 #include "w_hal_error_code.hpp" //Header file to enum of errors
+#include "w_hal_gsm_internal.hpp"
 
 #include "constants.hpp"
 #include "trace.hpp"
 
 #include "re.h"
 
-static const uint32_t BAUD_RATE           = 3000000; // Baud rate to the
-                                                     // ublox module
-static const uint32_t BAUD_MARGIN_FACTOR  = 9;       // Factor specifying
-                                                     // how much margin is
-                                                     // needed to keep up
-                                                     // with rate of data
-                                                     // that needs to be
-                                                     // transferred.
-static const uint32_t BAUD_MARGIN_DIVISOR = 5;       // Divisor specifying
-                                                     // how much margin is
-                                                     // needed to keep up
-                                                     // with rate of data
-                                                     // that needs to be
-                                                     // transferred.
+#if (SIMCOM)
+static const uint32_t BAUD_RATE = 460800; // Baud rate to the
+                                          // SIMCOM module
+#else
+static const uint32_t BAUD_RATE = 3000000; // Baud rate to the
+                                           // ublox module
+#endif
+static const uint32_t BAUD_MARGIN_FACTOR  = 9; // Factor specifying
+                                               // how much margin is
+                                               // needed to keep up
+                                               // with rate of data
+                                               // that needs to be
+                                               // transferred.
+static const uint32_t BAUD_MARGIN_DIVISOR = 5; // Divisor specifying
+                                               // how much margin is
+                                               // needed to keep up
+                                               // with rate of data
+                                               // that needs to be
+                                               // transferred.
 
 #if __CORE__ == COMM_CORE
 
-#include "w_hal_gsm_internal.hpp"
 #include "w_hal_rtc.hpp"
 #include "w_hal_system.hpp"
 #include "w_hal_uart.hpp"
@@ -37,8 +42,8 @@ static const uint32_t BAUD_MARGIN_DIVISOR = 5;       // Divisor specifying
 #include <string.h>
 #include <time.h>
 
-static const uint32_t INITIAL_BAUD_RATE  = 115200; // Baud rate to the
-                                                   // ublox module
+static const uint32_t INITIAL_BAUD_RATE  = 115200; // Initial Baud rate to the
+                                                   // GSM module
 static const uint32_t SARA_MAX_BAUD_RATE = 921600; // Baud rate to use only
                                                    // for SARA ublox module
 static const char     ASCII_MIN          = 1;      // Minimum ASCII
@@ -120,8 +125,9 @@ static const uint32_t LAC_LENGTH = 4; // Buffer size for
                                       // location area code string
 static const uint32_t CI_LENGTH  = 8; // Buffer size for Cell ID code string
 
-static const char     COMMAND_PREFIX[]  = "AT"; // Command prefix for all
-                                           // commands sent to the ublox module
+static const char     COMMAND_PREFIX[]  = "AT";   // Command prefix for all
+                                                  // commands sent to
+                                                  // the gsm module
 static const char     AT_COMMAND[]      = "AT\r"; // No-op Command
 
 static const char     SET_CHARACTER     = '=';  // Used for Set Command Type
@@ -188,6 +194,11 @@ static const int init_bauds_rates_to_try[]    = {INITIAL_BAUD_RATE,
 // Number of baud rates to try and see if modem responds
 static const int NUM_INIT_BAUD_RATES_TO_TRY =
     sizeof(init_bauds_rates_to_try) / sizeof(init_bauds_rates_to_try[0]);
+
+static const uint32_t SMS_RECEIVE_CHECK_TIMEOUT_SECONDS = 10; // Timeout for
+                                                              // checking
+                                                              // for SMS
+                                                              // messages
 
 /**
  * @brief activation error code enum
@@ -401,7 +412,7 @@ enum class ublox_http_content_type_t : uint8_t
  */
 enum class at_command_type_t : uint8_t
 {
-    ACTION, // Forces the ublox module to print information text or execute a
+    ACTION, // Forces the gsm module to print information text or execute a
             // specific action for the command
     SET,    // Configures the preferred settings for the specified command
     SET_NO_EQUAL, // Configures the preferred settings for the specified
@@ -413,16 +424,33 @@ enum class at_command_type_t : uint8_t
     IRC   // Intermediate Result Code
 };
 
+/**
+ * @brief Check for specific response terminator characters
+ */
+struct at_response_terminator_flags_t
+{
+    uint8_t byte;
+    struct
+    {
+        uint8_t s3              : 1; // S3 character
+        uint8_t s4              : 1; // S4 character
+        uint8_t download_prompt : 1; // Download prompt character
+        uint8_t space           : 1; // Space character
+        uint8_t ignore          : 1; // Ignore character
+        uint8_t rsvd            : 5;
+    } bit;
+};
+
 enum class command_state_t : uint8_t
 {
     NOT_ACTIVE,           // No active command
-    SEND_COMMAND,         // Send command to ublox
-    WAITING_FOR_RESPONSE, // Wait for command response from ublox
+    SEND_COMMAND,         // Send command to module
+    WAITING_FOR_RESPONSE, // Wait for command response from module
 };
 
 /**
  * @brief Operator enum.
- * This is not defined by ublox
+ * This is not defined by any of the gsm modules
  */
 enum class operator_t : uint16_t
 {
@@ -502,29 +530,31 @@ static_assert(sizeof(OPERATOR_SUPPORTED_LTE_BANDS) /
  */
 struct command_tracker_st
 {
-    command_state_t command_state;
-    at_result_code_format_t
-         result_code_format; // Result code format on response
-    char response_terminator[NUM_RESPONSE_TERMINATORS]; // Response terminating
-                                                        // character
-    bool received_response;                             // indicates if proper
-                                                        // response received
-                                                        // for command
-    wHalErrorCode     response_error;                   // response code for
-                                                        // when response
-                                                        // received
-    uint32_t          command_buffer_length;            // Number of bytes
-                                                        // populated in
-                                                        // command buffer
-    uint32_t          response_processed_index;         // Indicates number
-                                                        // of bytes in
-                                                        // response buffer
-                                                        // that has been
-                                                        // processed
-    uint32_t          response_scan_index;              // Next byte in response
+    command_state_t                command_state;
+    at_result_code_format_t        result_code_format;        // Result code
+                                                              // format on
+                                                              // response
+    at_response_terminator_flags_t response_terminator_flags; // Response
+                                                              // terminator
+                                                              // flags
+    bool                           received_response;     // indicates if proper
+                                                          // response received
+                                                          // for command
+    wHalErrorCode                  response_error;        // response code for
+                                                          // when response
+                                                          // received
+    uint32_t                       command_buffer_length; // Number of bytes
+                                                          // populated in
+                                                          // command buffer
+    uint32_t                       response_processed_index; // Indicates number
+                                                             // of bytes in
+                                                             // response buffer
+                                                             // that has been
+                                                             // processed
+    uint32_t                       response_scan_index; // Next byte in response
                                                         // buffer to scan
                                                         // for S3/S4 or NULL
-    w_hal_rtc_time_st last_response_time;               // Time of last command
+    w_hal_rtc_time_st              last_response_time;  // Time of last command
                                                         // response received
 };
 
@@ -588,15 +618,16 @@ using ublox_response_func_t = wHalErrorCode (*)(char *,
 
 /**
  * @brief Command information needed to issue command to and process response
- * from the ublox module
+ * from the gsm module
  */
 struct ublox_command_info_st
 {
     const char *      p_command; // Command string (not including AT prefix)
     uint8_t           command_length; // Length of command string
     at_command_type_t type;           // AT command operating type
-    char response_terminator[NUM_RESPONSE_TERMINATORS]; // Response terminator
-                                                        // characters
+    at_response_terminator_flags_t response_terminator_flags; // Response
+                                                              // terminator
+                                                              // flags
     const char *              p_set_value; // Used only for SET command type
     ublox_command_send_func_t command_send_func; // Used for preparing and
                                                  // sending the command
@@ -632,38 +663,35 @@ struct ublox_info_st
     char fw_version[IDENTIFIER_LENGTH + 1];        // Firmware version,
                                                    // include one
                                                    // entry for null char
-    char modem_application_version[IDENTIFIER_LENGTH + 1]; // Modem and
-                                                           // application
-                                                           // version
-    char imei[MAX_IMEI_LENGTH + 1];                        // IMEI, include one
-                                                           // entry for null
-                                                           // char
-    char imsi[MAX_IMSI_LENGTH + 1];                        // IMSI, include one
-                                                           // entry for null
-                                                           // char
-    char iccid[MAX_ICCID_LENGTH + 1];                      // ICCID, include one
-                                                           // entry for null
-                                                           // char
-    char pdp_address[MAX_PDP_ADDRESS_LENGTH + 1];          // PDP address,
-                                                           // include one
-                                                           // entry for
-                                                           // null char
-    char operator_name[IDENTIFIER_LENGTH + 1];             // Operator name,
-                                                           // include one
-                                                           // entry for null
-                                                           // char
-    char phone_number[MAX_PHONE_NUMBER_LENGTH];            // buffer to hold
-                                                           // device phone
-                                                           // number.
-    operator_mode_t        operator_mode;                  // operator mode
-    operator_format_t      operator_format;                // operator format
-    gprs_attachment_t      gprs_attachment;    // GPRS attachment state
-    ublox_network_st       network;            // Network information
-    ublox_network_st       gprs_network;       // GPRS network info
-    ublox_network_st       eps_network;        // EPS network info
-    signal_quality_t       signal_quality;     // Signal quality
-    power_saving_mode_t    power_saving_mode;  // Power saving mode
-    facility_lock_status_t sim_lock_status;    // SIM status
+    char imei[MAX_IMEI_LENGTH + 1];                // IMEI, include one
+                                                   // entry for null
+                                                   // char
+    char imsi[MAX_IMSI_LENGTH + 1];                // IMSI, include one
+                                                   // entry for null
+                                                   // char
+    char iccid[MAX_ICCID_LENGTH + 1];              // ICCID, include one
+                                                   // entry for null
+                                                   // char
+    char pdp_address[MAX_PDP_ADDRESS_LENGTH + 1];  // PDP address,
+                                                   // include one
+                                                   // entry for
+                                                   // null char
+    char operator_name[IDENTIFIER_LENGTH + 1];     // Operator name,
+                                                   // include one
+                                                   // entry for null
+                                                   // char
+    char phone_number[MAX_PHONE_NUMBER_LENGTH];    // buffer to hold
+                                                   // device phone
+                                                   // number.
+    operator_mode_t        operator_mode;          // operator mode
+    operator_format_t      operator_format;        // operator format
+    gprs_attachment_t      gprs_attachment;        // GPRS attachment state
+    ublox_network_st       network;                // Network information
+    ublox_network_st       gprs_network;           // GPRS network info
+    ublox_network_st       eps_network;            // EPS network info
+    signal_quality_t       signal_quality;         // Signal quality
+    power_saving_mode_t    power_saving_mode;      // Power saving mode
+    facility_lock_status_t sim_lock_status;        // SIM status
     uint32_t               temperature;        // Temperature in units of 0.1
                                                // degrees Celsius
     time_t                 init_time_value;    // Time observed during
@@ -733,35 +761,37 @@ struct handle_tracker_st
  */
 struct sms_tracker_st
 {
-    bool     is_open;                  // Indicates if
-                                       // SMS is open.
-    bool     read_write;               // Is current SMS
-                                       // activity related
-                                       // to reading
-                                       // or sending?
-    bool     read_completed;           // Indicates if
-                                       // SMS read is
-                                       // completed
-    uint8_t  request_chars_remaining;  // Indicates
-                                       // the available
-                                       // number of characters
-                                       // for SMS.
-    uint8_t  transfer_chars_remaining; // Indicates
-                                       // the available
-                                       // number of characters
-                                       // for SMS transfer.
-    bool     terminator_sent;          // Indicates if
-                                       // terminating
-                                       // character has
-                                       // been sent
-    bool     is_terminated;            // Indicates if
-                                       // SMS is terminated
-    bool     is_closing;               // Indicates if
-                                       // SMS is closing
-    char *   p_sms_buffer;             // SMS buffer
-    uint32_t sms_buffer_size;          // SMS buffer size
-    uint16_t read_buffer_fill_index;   // SMS buffer fill
-                                       // index for SMS reads
+    bool              is_open;                  // Indicates if
+                                                // SMS is open.
+    bool              read_write;               // Is current SMS
+                                                // activity related
+                                                // to reading
+                                                // or sending?
+    bool              read_completed;           // Indicates if
+                                                // SMS read is
+                                                // completed
+    uint8_t           request_chars_remaining;  // Indicates
+                                                // the available
+                                                // number of characters
+                                                // for SMS.
+    uint8_t           transfer_chars_remaining; // Indicates
+                                                // the available
+                                                // number of characters
+                                                // for SMS transfer.
+    bool              terminator_sent;          // Indicates if
+                                                // terminating
+                                                // character has
+                                                // been sent
+    bool              is_terminated;            // Indicates if
+                                                // SMS is terminated
+    bool              is_closing;               // Indicates if
+                                                // SMS is closing
+    char *            p_sms_buffer;             // SMS buffer
+    uint32_t          sms_buffer_size;          // SMS buffer size
+    uint16_t          read_buffer_fill_index;   // SMS buffer fill
+                                                // index for SMS reads
+    w_hal_rtc_time_st last_received_time;       // Time of last SMS
+                                                // received
 };
 
 /**
@@ -878,10 +908,31 @@ static bool          is_lara_R6_module();
 
 static bool          is_lara_R2_module();
 
-static wHalErrorCode generic_send_command(char *   p_command_buffer,
+static bool          is_sim800l_module();
+
+static bool          is_sim7600ei_module();
+
+static wHalErrorCode send_cereg_command(char *   p_command_buffer,
+                                        uint32_t buffer_size,
+                                        const ublox_command_info_st *p_info);
+
+#if (SIMCOM)
+
+static wHalErrorCode handle_cgpaddr_read_response(char *   p_command_buffer,
+                                                  uint32_t command_length,
+                                                  char *   p_response_buffer,
+                                                  uint32_t response_length);
+
+static wHalErrorCode send_cgpaddr_command(char *   p_command_buffer,
                                           uint32_t buffer_size,
                                           const ublox_command_info_st *p_info);
+#endif
 
+static wHalErrorCode get_local_time(char *   p_command_buffer,
+                                    uint32_t buffer_size,
+                                    const ublox_command_info_st *p_info);
+
+#if !(SIMCOM)
 static wHalErrorCode
 disable_message_waiting_urc(char *                       p_command_buffer,
                             uint32_t                     buffer_size,
@@ -893,22 +944,9 @@ enable_signalling_connection_status(char *   p_command_buffer,
                                     const ublox_command_info_st *p_info);
 
 static wHalErrorCode
-                     send_uart_parity_setup(char *                       p_command_buffer,
-                                            uint32_t                     buffer_size,
-                                            const ublox_command_info_st *p_info);
-
-static wHalErrorCode send_uart_baud_setup(char *   p_command_buffer,
-                                          uint32_t buffer_size,
-                                          const ublox_command_info_st *p_info);
-
-static wHalErrorCode get_temperature(char *   p_command_buffer,
-                                     uint32_t buffer_size,
-                                     const ublox_command_info_st *p_info);
-
-static wHalErrorCode
-get_extended_signal_quality(char *                       p_command_buffer,
-                            uint32_t                     buffer_size,
-                            const ublox_command_info_st *p_info);
+send_uart_parity_setup(char *                       p_command_buffer,
+                       uint32_t                     buffer_size,
+                       const ublox_command_info_st *p_info);
 
 static wHalErrorCode
 send_uband_mask_read_command(char *                       p_command_buffer,
@@ -919,10 +957,6 @@ static wHalErrorCode
                      send_uband_mask_write_command(char *                       p_command_buffer,
                                                    uint32_t                     buffer_size,
                                                    const ublox_command_info_st *p_info);
-
-static wHalErrorCode set_apn_name(char *                       p_command_buffer,
-                                  uint32_t                     buffer_size,
-                                  const ublox_command_info_st *p_info);
 
 static wHalErrorCode set_http_server_name(char *   p_command_buffer,
                                           uint32_t buffer_size,
@@ -935,6 +969,59 @@ static wHalErrorCode set_http_server_port(char *   p_command_buffer,
 static wHalErrorCode set_http_timeout(char *   p_command_buffer,
                                       uint32_t buffer_size,
                                       const ublox_command_info_st *p_info);
+
+static wHalErrorCode handle_uart_frame_setup_response(char *   p_command_buffer,
+                                                      uint32_t command_length,
+                                                      char *p_response_buffer,
+                                                      uint32_t response_length);
+
+static wHalErrorCode handle_cgdcont_read_response(char *   p_command_buffer,
+                                                  uint32_t command_length,
+                                                  char *   p_response_buffer,
+                                                  uint32_t response_length);
+
+static wHalErrorCode handle_uband_mask_read_response(char *   p_command_buffer,
+                                                     uint32_t command_length,
+                                                     char *   p_response_buffer,
+                                                     uint32_t response_length);
+
+static wHalErrorCode handle_power_saving_response(char *   p_command_buffer,
+                                                  uint32_t command_length,
+                                                  char *   p_response_buffer,
+                                                  uint32_t response_length);
+
+static wHalErrorCode
+handle_init_list_files_for_delete_response(char *   p_command_buffer,
+                                           uint32_t command_length,
+                                           char *   p_response_buffer,
+                                           uint32_t response_length);
+
+static wHalErrorCode handle_delete_file_response(char *   p_command_buffer,
+                                                 uint32_t command_length,
+                                                 char *   p_response_buffer,
+                                                 uint32_t response_length);
+#endif // !(SIMCOM)
+
+static wHalErrorCode generic_send_command(char *   p_command_buffer,
+                                          uint32_t buffer_size,
+                                          const ublox_command_info_st *p_info);
+
+static wHalErrorCode send_uart_baud_setup(char *   p_command_buffer,
+                                          uint32_t buffer_size,
+                                          const ublox_command_info_st *p_info);
+
+static wHalErrorCode get_temperature(char *   p_command_buffer,
+                                     uint32_t buffer_size,
+                                     const ublox_command_info_st *p_info);
+
+static wHalErrorCode
+                     get_extended_signal_quality(char *                       p_command_buffer,
+                                                 uint32_t                     buffer_size,
+                                                 const ublox_command_info_st *p_info);
+
+static wHalErrorCode set_apn_name(char *                       p_command_buffer,
+                                  uint32_t                     buffer_size,
+                                  const ublox_command_info_st *p_info);
 
 static wHalErrorCode start_sms(char *                       p_command_buffer,
                                uint32_t                     buffer_size,
@@ -995,11 +1082,6 @@ static wHalErrorCode handle_generic_response(char *   p_command_buffer,
                                              char *   p_response_buffer,
                                              uint32_t response_length);
 
-static wHalErrorCode handle_uart_frame_setup_response(char *   p_command_buffer,
-                                                      uint32_t command_length,
-                                                      char *p_response_buffer,
-                                                      uint32_t response_length);
-
 static wHalErrorCode handle_uart_baud_setup_response(char *   p_command_buffer,
                                                      uint32_t command_length,
                                                      char *   p_response_buffer,
@@ -1021,12 +1103,6 @@ static wHalErrorCode handle_cgmm_response(char *   p_command_buffer,
                                           uint32_t response_length);
 
 static wHalErrorCode handle_cgmr_response(char *   p_command_buffer,
-                                          uint32_t command_length,
-                                          char *   p_response_buffer,
-                                          uint32_t response_length);
-
-static wHalErrorCode
-handle_modem_application_version_response(char *   p_command_buffer,
                                           uint32_t command_length,
                                           char *   p_response_buffer,
                                           uint32_t response_length);
@@ -1061,11 +1137,6 @@ static wHalErrorCode handle_cgact_read_response(char *   p_command_buffer,
                                                 char *   p_response_buffer,
                                                 uint32_t response_length);
 
-static wHalErrorCode handle_cgdcont_read_response(char *   p_command_buffer,
-                                                  uint32_t command_length,
-                                                  char *   p_response_buffer,
-                                                  uint32_t response_length);
-
 static wHalErrorCode handle_reattach_response(char *   p_command_buffer,
                                               uint32_t command_length,
                                               char *   p_response_buffer,
@@ -1080,11 +1151,6 @@ static wHalErrorCode handle_cusd_response(char *   p_command_buffer,
                                           uint32_t command_length,
                                           char *   p_response_buffer,
                                           uint32_t response_length);
-
-static wHalErrorCode handle_uband_mask_read_response(char *   p_command_buffer,
-                                                     uint32_t command_length,
-                                                     char *   p_response_buffer,
-                                                     uint32_t response_length);
 
 static wHalErrorCode
 handle_extended_signal_quality_response(char *   p_command_buffer,
@@ -1102,11 +1168,6 @@ static wHalErrorCode handle_temperature_response(char *   p_command_buffer,
                                                  char *   p_response_buffer,
                                                  uint32_t response_length);
 
-static wHalErrorCode handle_power_saving_response(char *   p_command_buffer,
-                                                  uint32_t command_length,
-                                                  char *   p_response_buffer,
-                                                  uint32_t response_length);
-
 static wHalErrorCode handle_facility_lock_response(char *   p_command_buffer,
                                                    uint32_t command_length,
                                                    char *   p_response_buffer,
@@ -1121,12 +1182,6 @@ static wHalErrorCode handle_real_time_clock_response(char *   p_command_buffer,
                                                      uint32_t command_length,
                                                      char *   p_response_buffer,
                                                      uint32_t response_length);
-
-static wHalErrorCode
-handle_init_list_files_for_delete_response(char *   p_command_buffer,
-                                           uint32_t command_length,
-                                           char *   p_response_buffer,
-                                           uint32_t response_length);
 
 static wHalErrorCode handle_sms_read_response(char *   p_command_buffer,
                                               uint32_t command_length,
@@ -1153,11 +1208,6 @@ static wHalErrorCode handle_sms_response(char *   p_command_buffer,
                                          char *   p_response_buffer,
                                          uint32_t response_length);
 
-static wHalErrorCode handle_delete_file_response(char *   p_command_buffer,
-                                                 uint32_t command_length,
-                                                 char *   p_response_buffer,
-                                                 uint32_t response_length);
-
 static wHalErrorCode handle_http_error_response(char *   p_command_buffer,
                                                 uint32_t command_length,
                                                 char *   p_response_buffer,
@@ -1168,14 +1218,19 @@ static void          w_hal_gsm_repeat_close_request();
 static const char *  ABORTABLE_COMMANDS[]{"+UPSDA"};
 
 /**
- * @brief Sequence for power-on initialization of the ublox module
+ * @brief Sequence for identification of the gsm module
  */
-static const ublox_command_info_st init_sequence[] = {
+static const ublox_command_info_st id_sequence[] = {
     // No op
     {"",
      sizeof("") - 1,
      at_command_type_t::ACTION,
-     {S3_CHARACTER, S4_CHARACTER},
+     {.bit = {.s3              = 1,
+              .s4              = 1,
+              .download_prompt = 0,
+              .space           = 0,
+              .ignore          = 0,
+              .rsvd            = 0}},
      "",
      &generic_send_command,
      &handle_generic_response},
@@ -1183,15 +1238,25 @@ static const ublox_command_info_st init_sequence[] = {
     {"E",
      sizeof("E") - 1,
      at_command_type_t::SET_NO_EQUAL,
-     {S3_CHARACTER, S4_CHARACTER},
+     {.bit = {.s3              = 1,
+              .s4              = 1,
+              .download_prompt = 0,
+              .space           = 0,
+              .ignore          = 0,
+              .rsvd            = 0}},
      "0",
      &generic_send_command,
      &handle_generic_response},
-    // Get ublox model name
+    // Get the model name
     {"+CGMM",
      sizeof("+CGMM") - 1,
      at_command_type_t::ACTION,
-     {S3_CHARACTER, S4_CHARACTER},
+     {.bit = {.s3              = 1,
+              .s4              = 1,
+              .download_prompt = 0,
+              .space           = 0,
+              .ignore          = 0,
+              .rsvd            = 0}},
      "",
      &generic_send_command,
      &handle_cgmm_response},
@@ -1199,15 +1264,45 @@ static const ublox_command_info_st init_sequence[] = {
     {"+CGMI",
      sizeof("+CGMI") - 1,
      at_command_type_t::ACTION,
-     {S3_CHARACTER, S4_CHARACTER},
+     {.bit = {.s3              = 1,
+              .s4              = 1,
+              .download_prompt = 0,
+              .space           = 0,
+              .ignore          = 0,
+              .rsvd            = 0}},
      "",
      &generic_send_command,
      &handle_cgmi_response},
+    // Get firmware version
+    {"+CGMR",
+     sizeof("+CGMR") - 1,
+     at_command_type_t::ACTION,
+     {.bit = {.s3              = 1,
+              .s4              = 1,
+              .download_prompt = 0,
+              .space           = 0,
+              .ignore          = 0,
+              .rsvd            = 0}},
+     "",
+     &generic_send_command,
+     &handle_cgmr_response},
+};
+
+/**
+ * @brief Sequence for power-on initialization of the gsm module
+ */
+static const ublox_command_info_st init_sequence[] = {
+#if !(SIMCOM)
     // Disable message waiting indicator URC
     {"+UMWI",
      sizeof("+UMWI") - 1,
      at_command_type_t::SET,
-     {S3_CHARACTER, S4_CHARACTER},
+     {.bit = {.s3              = 1,
+              .s4              = 1,
+              .download_prompt = 0,
+              .space           = 0,
+              .ignore          = 0,
+              .rsvd            = 0}},
      "0",
      &disable_message_waiting_urc,
      &handle_generic_response},
@@ -1215,15 +1310,26 @@ static const ublox_command_info_st init_sequence[] = {
     {"+ICF",
      sizeof("+ICF") - 1,
      at_command_type_t::SET,
-     {S4_CHARACTER, IGNORE_CHARACTER},
+     {.bit = {.s3              = 1,
+              .s4              = 1,
+              .download_prompt = 0,
+              .space           = 0,
+              .ignore          = 1,
+              .rsvd            = 0}},
      "2,1",
      &send_uart_parity_setup,
      &handle_uart_frame_setup_response},
+#endif
     // Set target baud rate
     {"+IPR",
      sizeof("+IPR") - 1,
      at_command_type_t::SET,
-     {S4_CHARACTER, IGNORE_CHARACTER},
+     {.bit = {.s3              = 1,
+              .s4              = 1,
+              .download_prompt = 0,
+              .space           = 0,
+              .ignore          = 1,
+              .rsvd            = 0}},
      "%d",
      &send_uart_baud_setup,
      &handle_uart_baud_setup_response},
@@ -1231,31 +1337,29 @@ static const ublox_command_info_st init_sequence[] = {
     {"+CMEE",
      sizeof("+CMEE") - 1,
      at_command_type_t::SET,
-     {S3_CHARACTER, S4_CHARACTER},
+     {.bit = {.s3              = 1,
+              .s4              = 1,
+              .download_prompt = 0,
+              .space           = 0,
+              .ignore          = 0,
+              .rsvd            = 0}},
      "1",
      &generic_send_command,
      &handle_cmee_response},
-    // Get firmware version
-    {"+CGMR",
-     sizeof("+CGMR") - 1,
-     at_command_type_t::ACTION,
-     {S3_CHARACTER, S4_CHARACTER},
-     "",
-     &generic_send_command,
-     &handle_cgmr_response},
-    // Get modem and application versions
-    {"I9",
-     sizeof("I9") - 1,
-     at_command_type_t::ACTION,
-     {S3_CHARACTER, S4_CHARACTER},
-     "",
-     &generic_send_command,
-     &handle_modem_application_version_response},
     // Get IMEI number
     {"+CGSN",
      sizeof("+CGSN") - 1,
+#if (SIMCOM)
+     at_command_type_t::ACTION,
+#else
      at_command_type_t::SET,
-     {S3_CHARACTER, S4_CHARACTER},
+#endif
+     {.bit = {.s3              = 1,
+              .s4              = 1,
+              .download_prompt = 0,
+              .space           = 0,
+              .ignore          = 0,
+              .rsvd            = 0}},
      "0",
      &generic_send_command,
      &handle_imei_response},
@@ -1264,7 +1368,12 @@ static const ublox_command_info_st init_sequence[] = {
     {"+CREG",
      sizeof("+CREG") - 1,
      at_command_type_t::SET,
-     {S3_CHARACTER, S4_CHARACTER},
+     {.bit = {.s3              = 1,
+              .s4              = 1,
+              .download_prompt = 0,
+              .space           = 0,
+              .ignore          = 0,
+              .rsvd            = 0}},
      "2",
      &generic_send_command,
      &handle_generic_response},
@@ -1272,7 +1381,12 @@ static const ublox_command_info_st init_sequence[] = {
     {"+CGREG",
      sizeof("+CGREG") - 1,
      at_command_type_t::SET,
-     {S3_CHARACTER, S4_CHARACTER},
+     {.bit = {.s3              = 1,
+              .s4              = 1,
+              .download_prompt = 0,
+              .space           = 0,
+              .ignore          = 0,
+              .rsvd            = 0}},
      "2",
      &generic_send_command,
      &handle_generic_response},
@@ -1281,23 +1395,53 @@ static const ublox_command_info_st init_sequence[] = {
     {"+CEREG",
      sizeof("+CEREG") - 1,
      at_command_type_t::SET,
-     {S3_CHARACTER, S4_CHARACTER},
+     {.bit = {.s3              = 1,
+              .s4              = 1,
+              .download_prompt = 0,
+              .space           = 0,
+              .ignore          = 0,
+              .rsvd            = 0}},
      "2",
-     &generic_send_command,
+     &send_cereg_command,
      &handle_generic_response},
+#if !(SIMCOM)
     // Enabled Signalling connection status URC
     {"+CSCON",
      sizeof("+CSCON") - 1,
      at_command_type_t::SET,
-     {S3_CHARACTER, S4_CHARACTER},
+     {.bit = {.s3              = 1,
+              .s4              = 1,
+              .download_prompt = 0,
+              .space           = 0,
+              .ignore          = 0,
+              .rsvd            = 0}},
      "1",
      &enable_signalling_connection_status,
+     &handle_generic_response},
+#endif
+    // Route SMS indication to the DTE using +CMTI URC
+    {"+CNMI",
+     sizeof("+CNMI") - 1,
+     at_command_type_t::SET,
+     {.bit = {.s3              = 1,
+              .s4              = 1,
+              .download_prompt = 0,
+              .space           = 0,
+              .ignore          = 0,
+              .rsvd            = 0}},
+     "2,1",
+     &generic_send_command,
      &handle_generic_response},
     // Get Extended signal quality information
     {"+CESQ",
      sizeof("+CESQ") - 1,
      at_command_type_t::ACTION,
-     {S3_CHARACTER, S4_CHARACTER},
+     {.bit = {.s3              = 1,
+              .s4              = 1,
+              .download_prompt = 0,
+              .space           = 0,
+              .ignore          = 0,
+              .rsvd            = 0}},
      "",
      &get_extended_signal_quality,
      &handle_extended_signal_quality_response},
@@ -1305,15 +1449,39 @@ static const ublox_command_info_st init_sequence[] = {
     {"+CSQ",
      sizeof("+CSQ") - 1,
      at_command_type_t::ACTION,
-     {S3_CHARACTER, S4_CHARACTER},
+     {.bit = {.s3              = 1,
+              .s4              = 1,
+              .download_prompt = 0,
+              .space           = 0,
+              .ignore          = 0,
+              .rsvd            = 0}},
      "",
      &generic_send_command,
      &handle_signal_quality_response},
-    // Set modem temperature to be Celsius
+// Set modem temperature to be Celsius
+#if (SIMCOM)
+    {"+CMTE",
+     sizeof("+CMTE") - 1,
+     at_command_type_t::SET,
+     {.bit = {.s3              = 1,
+              .s4              = 1,
+              .download_prompt = 0,
+              .space           = 0,
+              .ignore          = 0,
+              .rsvd            = 0}},
+     "1",
+     &get_temperature,
+     &handle_temperature_response},
+#else
     {"+UTEMP",
      sizeof("+UTEMP") - 1,
      at_command_type_t::SET,
-     {S3_CHARACTER, S4_CHARACTER},
+     {.bit = {.s3 = 1,
+              .s4 = 1,
+              .download_prompt = 0,
+              .space = 0,
+              .ignore = 0,
+              .rsvd = 0}},
      "0",
      &get_temperature,
      &handle_temperature_response},
@@ -1321,32 +1489,81 @@ static const ublox_command_info_st init_sequence[] = {
     {"+UPSV",
      sizeof("+UPSV") - 1,
      at_command_type_t::READ,
-     {S3_CHARACTER, S4_CHARACTER},
+     {.bit = {.s3 = 1,
+              .s4 = 1,
+              .download_prompt = 0,
+              .space = 0,
+              .ignore = 0,
+              .rsvd = 0}},
      "",
      &generic_send_command,
      &handle_power_saving_response},
-    // Get profile information
+#endif
+// Get profile information
+#if (SIMCOM)
+    {"+CGPADDR",
+     sizeof("+CGPADDR") - 1,
+     at_command_type_t::ACTION,
+     {.bit = {.s3              = 1,
+              .s4              = 1,
+              .download_prompt = 0,
+              .space           = 0,
+              .ignore          = 0,
+              .rsvd            = 0}},
+     "",
+     &send_cgpaddr_command,
+     &handle_cgpaddr_read_response},
+#else
     {"+CGDCONT",
      sizeof("+CGDCONT") - 1,
      at_command_type_t::READ,
-     {S3_CHARACTER, S4_CHARACTER},
+     {.bit = {.s3 = 1,
+              .s4 = 1,
+              .download_prompt = 0,
+              .space = 0,
+              .ignore = 0,
+              .rsvd = 0}},
      "",
      &generic_send_command,
      &handle_cgdcont_read_response},
     {"+CPMS",
      sizeof("+CPMS") - 1,
      at_command_type_t::SET,
-     {S3_CHARACTER, S4_CHARACTER},
+     {.bit = {.s3 = 1,
+              .s4 = 1,
+              .download_prompt = 0,
+              .space = 0,
+              .ignore = 0,
+              .rsvd = 0}},
      "\"ME\",\"ME\",\"ME\"",
      &generic_send_command,
      &handle_generic_response},
+#endif
     // Set up text mode as preferred message format
     {"+CMGF",
      sizeof("+CMGF") - 1,
      at_command_type_t::SET,
-     {S3_CHARACTER, S4_CHARACTER},
+     {.bit = {.s3              = 1,
+              .s4              = 1,
+              .download_prompt = 0,
+              .space           = 0,
+              .ignore          = 0,
+              .rsvd            = 0}},
      "1",
      &generic_send_command,
+     &handle_generic_response},
+    // Set ups the local time from network
+    {"+CLTS",
+     sizeof("+CLTS") - 1,
+     at_command_type_t::SET,
+     {.bit = {.s3              = 1,
+              .s4              = 1,
+              .download_prompt = 0,
+              .space           = 0,
+              .ignore          = 0,
+              .rsvd            = 0}},
+     "1",
+     &get_local_time,
      &handle_generic_response},
 };
 
@@ -1359,7 +1576,12 @@ static const ublox_command_info_st get_signal_quality_sequence[] = {
     {"+CESQ",
      sizeof("+CESQ") - 1,
      at_command_type_t::ACTION,
-     {S3_CHARACTER, S4_CHARACTER},
+     {.bit = {.s3              = 1,
+              .s4              = 1,
+              .download_prompt = 0,
+              .space           = 0,
+              .ignore          = 0,
+              .rsvd            = 0}},
      "",
      &get_extended_signal_quality,
      &handle_extended_signal_quality_response},
@@ -1367,7 +1589,12 @@ static const ublox_command_info_st get_signal_quality_sequence[] = {
     {"+CSQ",
      sizeof("+CSQ") - 1,
      at_command_type_t::ACTION,
-     {S3_CHARACTER, S4_CHARACTER},
+     {.bit = {.s3              = 1,
+              .s4              = 1,
+              .download_prompt = 0,
+              .space           = 0,
+              .ignore          = 0,
+              .rsvd            = 0}},
      "",
      &generic_send_command,
      &handle_signal_quality_response},
@@ -1378,14 +1605,34 @@ static const ublox_command_info_st get_signal_quality_sequence[] = {
  * is still attached to the network.
  */
 static const ublox_command_info_st get_temperature_sequence[] = {
-    // Get modem temperature information
-    {"+UTEMP",
-     sizeof("+UTEMP") - 1,
+// Get modem temperature information
+#if (SIMCOM)
+    {"+CMTE",
+     sizeof("+CMTE") - 1,
      at_command_type_t::READ,
-     {S3_CHARACTER, S4_CHARACTER},
+     {.bit = {.s3              = 1,
+              .s4              = 1,
+              .download_prompt = 0,
+              .space           = 0,
+              .ignore          = 0,
+              .rsvd            = 0}},
      "",
      &get_temperature,
      &handle_temperature_response},
+#else
+    {"+UTEMP",
+     sizeof("+UTEMP") - 1,
+     at_command_type_t::READ,
+     {.bit = {.s3 = 1,
+              .s4 = 1,
+              .download_prompt = 0,
+              .space = 0,
+              .ignore = 0,
+              .rsvd = 0}},
+     "",
+     &get_temperature,
+     &handle_temperature_response},
+#endif
 };
 
 /**
@@ -1397,7 +1644,12 @@ static const ublox_command_info_st get_operator_info_sequence[] = {
     {"+COPS",
      sizeof("+COPS") - 1,
      at_command_type_t::READ,
-     {S3_CHARACTER, S4_CHARACTER},
+     {.bit = {.s3              = 1,
+              .s4              = 1,
+              .download_prompt = 0,
+              .space           = 0,
+              .ignore          = 0,
+              .rsvd            = 0}},
      "",
      &generic_send_command,
      &handle_cops_read_response},
@@ -1411,7 +1663,12 @@ static const ublox_command_info_st check_attach_sequence[] = {
     {"+CGATT",
      sizeof("+CGATT") - 1,
      at_command_type_t::READ,
-     {S3_CHARACTER, S4_CHARACTER},
+     {.bit = {.s3              = 1,
+              .s4              = 1,
+              .download_prompt = 0,
+              .space           = 0,
+              .ignore          = 0,
+              .rsvd            = 0}},
      "",
      &generic_send_command,
      &handle_cgatt_read_response},
@@ -1425,7 +1682,12 @@ static const ublox_command_info_st check_activation_sequence[] = {
     {"+CGACT",
      sizeof("+CGACT") - 1,
      at_command_type_t::READ,
-     {S3_CHARACTER, S4_CHARACTER},
+     {.bit = {.s3              = 1,
+              .s4              = 1,
+              .download_prompt = 0,
+              .space           = 0,
+              .ignore          = 0,
+              .rsvd            = 0}},
      "",
      &generic_send_command,
      &handle_cgact_read_response},
@@ -1436,14 +1698,34 @@ static const ublox_command_info_st check_activation_sequence[] = {
  * defined EPS bearers with the APN used and the IP type and addresses.
  */
 static const ublox_command_info_st get_pdp_context_sequence[] = {
-    // Get operator information
+// Get operator information
+#if (SIMCOM)
+    {"+CGPADDR",
+     sizeof("+CGPADDR") - 1,
+     at_command_type_t::ACTION,
+     {.bit = {.s3              = 1,
+              .s4              = 1,
+              .download_prompt = 0,
+              .space           = 0,
+              .ignore          = 0,
+              .rsvd            = 0}},
+     "",
+     &send_cgpaddr_command,
+     &handle_cgpaddr_read_response},
+#else
     {"+CGDCONT",
      sizeof("+CGDCONT") - 1,
      at_command_type_t::READ,
-     {S3_CHARACTER, S4_CHARACTER},
+     {.bit = {.s3 = 1,
+              .s4 = 1,
+              .download_prompt = 0,
+              .space = 0,
+              .ignore = 0,
+              .rsvd = 0}},
      "",
      &generic_send_command,
      &handle_cgdcont_read_response},
+#endif
 };
 
 /**
@@ -1453,28 +1735,48 @@ static const ublox_command_info_st reattach_sequence[] = {
     {"+CGATT",
      sizeof("+CGATT") - 1,
      at_command_type_t::SET,
-     {S3_CHARACTER, S4_CHARACTER},
+     {.bit = {.s3              = 1,
+              .s4              = 1,
+              .download_prompt = 0,
+              .space           = 0,
+              .ignore          = 0,
+              .rsvd            = 0}},
      "0",
      &generic_send_command,
      &handle_generic_response},
     {"+CFUN",
      sizeof("+CFUN") - 1,
      at_command_type_t::SET,
-     {S3_CHARACTER, S4_CHARACTER},
+     {.bit = {.s3              = 1,
+              .s4              = 1,
+              .download_prompt = 0,
+              .space           = 0,
+              .ignore          = 0,
+              .rsvd            = 0}},
      "0",
      &generic_send_command,
      &handle_generic_response},
     {"+CFUN",
      sizeof("+CFUN") - 1,
      at_command_type_t::SET,
-     {S3_CHARACTER, S4_CHARACTER},
+     {.bit = {.s3              = 1,
+              .s4              = 1,
+              .download_prompt = 0,
+              .space           = 0,
+              .ignore          = 0,
+              .rsvd            = 0}},
      "1",
      &generic_send_command,
      &handle_generic_response},
     {"+CGATT",
      sizeof("+CGATT") - 1,
      at_command_type_t::SET,
-     {S3_CHARACTER, S4_CHARACTER},
+     {.bit = {.s3              = 1,
+              .s4              = 1,
+              .download_prompt = 0,
+              .space           = 0,
+              .ignore          = 0,
+              .rsvd            = 0}},
      "1",
      &generic_send_command,
      &handle_reattach_response},
@@ -1488,7 +1790,12 @@ static const ublox_command_info_st check_registration_sequence[] = {
     {"+COPS",
      sizeof("+COPS") - 1,
      at_command_type_t::READ,
-     {S3_CHARACTER, S4_CHARACTER},
+     {.bit = {.s3              = 1,
+              .s4              = 1,
+              .download_prompt = 0,
+              .space           = 0,
+              .ignore          = 0,
+              .rsvd            = 0}},
      "",
      &generic_send_command,
      &handle_cops_read_response},
@@ -1496,23 +1803,40 @@ static const ublox_command_info_st check_registration_sequence[] = {
     {"+CGATT",
      sizeof("+CGATT") - 1,
      at_command_type_t::READ,
-     {S3_CHARACTER, S4_CHARACTER},
+     {.bit = {.s3              = 1,
+              .s4              = 1,
+              .download_prompt = 0,
+              .space           = 0,
+              .ignore          = 0,
+              .rsvd            = 0}},
      "",
      &generic_send_command,
      &handle_cgatt_read_response},
+#if !(SIMCOM)
     // Band selection
     {"+UBANDMASK",
      sizeof("+UBANDMASK") - 1,
      at_command_type_t::READ,
-     {S3_CHARACTER, S4_CHARACTER},
+     {.bit = {.s3              = 1,
+              .s4              = 1,
+              .download_prompt = 0,
+              .space           = 0,
+              .ignore          = 0,
+              .rsvd            = 0}},
      "",
      &send_uband_mask_read_command,
      &handle_uband_mask_read_response},
+#endif
     // Get sim lock status
     {"+CLCK",
      sizeof("+CLCK") - 1,
      at_command_type_t::SET,
-     {S3_CHARACTER, S4_CHARACTER},
+     {.bit = {.s3              = 1,
+              .s4              = 1,
+              .download_prompt = 0,
+              .space           = 0,
+              .ignore          = 0,
+              .rsvd            = 0}},
      "\"SC\",2",
      &generic_send_command,
      &handle_facility_lock_response},
@@ -1520,7 +1844,12 @@ static const ublox_command_info_st check_registration_sequence[] = {
     {"+CPIN",
      sizeof("+CPIN") - 1,
      at_command_type_t::READ,
-     {S3_CHARACTER, S4_CHARACTER},
+     {.bit = {.s3              = 1,
+              .s4              = 1,
+              .download_prompt = 0,
+              .space           = 0,
+              .ignore          = 0,
+              .rsvd            = 0}},
      "",
      &generic_send_command,
      &handle_sim_pin_status},
@@ -1528,7 +1857,12 @@ static const ublox_command_info_st check_registration_sequence[] = {
     {"+CCLK",
      sizeof("+CCLK") - 1,
      at_command_type_t::READ,
-     {S3_CHARACTER, S4_CHARACTER},
+     {.bit = {.s3              = 1,
+              .s4              = 1,
+              .download_prompt = 0,
+              .space           = 0,
+              .ignore          = 0,
+              .rsvd            = 0}},
      "",
      &generic_send_command,
      &handle_real_time_clock_response},
@@ -1542,7 +1876,12 @@ static const ublox_command_info_st get_sim_info_sequence[] = {
     {"+CIMI",
      sizeof("+CIMI") - 1,
      at_command_type_t::ACTION,
-     {S3_CHARACTER, S4_CHARACTER},
+     {.bit = {.s3              = 1,
+              .s4              = 1,
+              .download_prompt = 0,
+              .space           = 0,
+              .ignore          = 0,
+              .rsvd            = 0}},
      "",
      &generic_send_command,
      &handle_cimi_response},
@@ -1550,18 +1889,15 @@ static const ublox_command_info_st get_sim_info_sequence[] = {
     {"+CCID",
      sizeof("+CCID") - 1,
      at_command_type_t::ACTION,
-     {S3_CHARACTER, S4_CHARACTER},
+     {.bit = {.s3              = 1,
+              .s4              = 1,
+              .download_prompt = 0,
+              .space           = 0,
+              .ignore          = 0,
+              .rsvd            = 0}},
      "",
      &generic_send_command,
      &handle_ccid_response},
-    // Route SMS indication to the DTE using +CMTI URC
-    {"+CNMI",
-     sizeof("+CNMI") - 1,
-     at_command_type_t::SET,
-     {S3_CHARACTER, S4_CHARACTER},
-     "2,1",
-     &generic_send_command,
-     &handle_generic_response},
 };
 
 /**
@@ -1572,21 +1908,31 @@ static const ublox_command_info_st get_time_sequence[] = {
     {"+CCLK",
      sizeof("+CCLK") - 1,
      at_command_type_t::READ,
-     {S3_CHARACTER, S4_CHARACTER},
+     {.bit = {.s3              = 1,
+              .s4              = 1,
+              .download_prompt = 0,
+              .space           = 0,
+              .ignore          = 0,
+              .rsvd            = 0}},
      "",
      &generic_send_command,
      &handle_real_time_clock_response},
 };
 
 /**
- * @brief Sequence for removing registration for ublox module
+ * @brief Sequence for removing registration for gsm module
  */
 static const ublox_command_info_st network_deregistration_sequence[] = {
     // Remove registration from network if not already
     {"+COPS",
      sizeof("+COPS") - 1,
      at_command_type_t::SET,
-     {S3_CHARACTER, S4_CHARACTER},
+     {.bit = {.s3              = 1,
+              .s4              = 1,
+              .download_prompt = 0,
+              .space           = 0,
+              .ignore          = 0,
+              .rsvd            = 0}},
      "2",
      &generic_send_command,
      &handle_generic_response},
@@ -1594,37 +1940,67 @@ static const ublox_command_info_st network_deregistration_sequence[] = {
 
 /**
  * @brief Sequence for initialization time registration setup sequence of the
- * ublox module
+ * gsm module
  */
 static const ublox_command_info_st auto_registration_sequence[] = {
+#if !(SIMCOM)
     // Band selection
     {"+UBANDMASK",
      sizeof("+UBANDMASK") - 1,
      at_command_type_t::SET,
-     {S3_CHARACTER, S4_CHARACTER},
+     {.bit = {.s3              = 1,
+              .s4              = 1,
+              .download_prompt = 0,
+              .space           = 0,
+              .ignore          = 0,
+              .rsvd            = 0}},
      "3,%llu,%llu",
      &send_uband_mask_write_command,
      &handle_generic_response},
+#endif
     // Start network registration
     {"+COPS",
      sizeof("+COPS") - 1,
      at_command_type_t::SET,
-     {S3_CHARACTER, S4_CHARACTER},
+     {.bit = {.s3              = 1,
+              .s4              = 1,
+              .download_prompt = 0,
+              .space           = 0,
+              .ignore          = 0,
+              .rsvd            = 0}},
      "0",
      &generic_send_command,
      &handle_generic_response},
+    // Read current time from GSM
+    {"+CCLK",
+     sizeof("+CCLK") - 1,
+     at_command_type_t::READ,
+     {.bit = {.s3              = 1,
+              .s4              = 1,
+              .download_prompt = 0,
+              .space           = 0,
+              .ignore          = 0,
+              .rsvd            = 0}},
+     "",
+     &generic_send_command,
+     &handle_real_time_clock_response},
 };
 
 /**
  * @brief Sequence for deactivation time registration setup sequence of the
- * ublox module
+ * gsm module
  */
 static const ublox_command_info_st external_pdp_deactivation_sequence[] = {
     // Deactivate External PDP Context
     {"+CGACT",
      sizeof("+CGACT") - 1,
      at_command_type_t::SET,
-     {S3_CHARACTER, S4_CHARACTER},
+     {.bit = {.s3              = 1,
+              .s4              = 1,
+              .download_prompt = 0,
+              .space           = 0,
+              .ignore          = 0,
+              .rsvd            = 0}},
      "0",
      &generic_send_command,
      &handle_generic_response},
@@ -1639,14 +2015,19 @@ static const ublox_command_info_st external_pdp_activation_sequence[] = {
     {"+CGACT",
      sizeof("+CGACT") - 1,
      at_command_type_t::SET,
-     {S3_CHARACTER, S4_CHARACTER},
+     {.bit = {.s3              = 1,
+              .s4              = 1,
+              .download_prompt = 0,
+              .space           = 0,
+              .ignore          = 0,
+              .rsvd            = 0}},
      "1,1",
      &generic_send_command,
      &handle_cgact_response},
 };
 
 /**
- * @brief Sequence for initialization time apn setup sequence of the ublox
+ * @brief Sequence for initialization time apn setup sequence of the gsm
  * module for external pdp context
  */
 static const ublox_command_info_st external_pdp_apn_sequence[] = {
@@ -1654,7 +2035,12 @@ static const ublox_command_info_st external_pdp_apn_sequence[] = {
     {"+CGACT",
      sizeof("+CGACT") - 1,
      at_command_type_t::SET,
-     {S3_CHARACTER, S4_CHARACTER},
+     {.bit = {.s3              = 1,
+              .s4              = 1,
+              .download_prompt = 0,
+              .space           = 0,
+              .ignore          = 0,
+              .rsvd            = 0}},
      "0",
      &generic_send_command,
      &handle_generic_response},
@@ -1662,7 +2048,12 @@ static const ublox_command_info_st external_pdp_apn_sequence[] = {
     {"+CGDCONT",
      sizeof("+CGDCONT") - 1,
      at_command_type_t::SET,
-     {S3_CHARACTER, S4_CHARACTER},
+     {.bit = {.s3              = 1,
+              .s4              = 1,
+              .download_prompt = 0,
+              .space           = 0,
+              .ignore          = 0,
+              .rsvd            = 0}},
      "1,\"IPV4V6\",\"%s\"",
      &set_apn_name,
      &handle_generic_response},
@@ -1670,7 +2061,12 @@ static const ublox_command_info_st external_pdp_apn_sequence[] = {
     {"+CGDCONT",
      sizeof("+CGDCONT") - 1,
      at_command_type_t::SET,
-     {S3_CHARACTER, S4_CHARACTER},
+     {.bit = {.s3              = 1,
+              .s4              = 1,
+              .download_prompt = 0,
+              .space           = 0,
+              .ignore          = 0,
+              .rsvd            = 0}},
      "8,\"IP\",\"%s\"",
      &set_apn_name,
      &handle_generic_response},
@@ -1678,7 +2074,12 @@ static const ublox_command_info_st external_pdp_apn_sequence[] = {
     {"+CGACT",
      sizeof("+CGACT") - 1,
      at_command_type_t::SET,
-     {S3_CHARACTER, S4_CHARACTER},
+     {.bit = {.s3              = 1,
+              .s4              = 1,
+              .download_prompt = 0,
+              .space           = 0,
+              .ignore          = 0,
+              .rsvd            = 0}},
      "1,1",
      &generic_send_command,
      &handle_cgact_response},
@@ -1686,14 +2087,19 @@ static const ublox_command_info_st external_pdp_apn_sequence[] = {
 
 /**
  * @brief Sequence for deactivation time registration setup sequence of the
- * ublox module
+ * gsm module
  */
 static const ublox_command_info_st internal_pdp_deactivation_sequence[] = {
     // Deactivate Internal PDP Context
     {"+UPSDA",
      sizeof("+UPSDA") - 1,
      at_command_type_t::SET,
-     {S3_CHARACTER, S4_CHARACTER},
+     {.bit = {.s3              = 1,
+              .s4              = 1,
+              .download_prompt = 0,
+              .space           = 0,
+              .ignore          = 0,
+              .rsvd            = 0}},
      "0,4",
      &generic_send_command,
      &handle_generic_response},
@@ -1708,14 +2114,19 @@ static const ublox_command_info_st internal_pdp_activation_sequence[] = {
     {"+UPSDA",
      sizeof("+UPSDA") - 1,
      at_command_type_t::SET,
-     {S3_CHARACTER, S4_CHARACTER},
+     {.bit = {.s3              = 1,
+              .s4              = 1,
+              .download_prompt = 0,
+              .space           = 0,
+              .ignore          = 0,
+              .rsvd            = 0}},
      "0,3",
      &generic_send_command,
      &handle_generic_response},
 };
 
 /**
- * @brief Sequence for initialization time apn setup sequence of the ublox
+ * @brief Sequence for initialization time apn setup sequence of the gsm
  * module for internal pdp context
  */
 static const ublox_command_info_st internal_pdp_apn_sequence[] = {
@@ -1723,7 +2134,12 @@ static const ublox_command_info_st internal_pdp_apn_sequence[] = {
     {"+UPSDA",
      sizeof("+UPSDA") - 1,
      at_command_type_t::SET,
-     {S3_CHARACTER, S4_CHARACTER},
+     {.bit = {.s3              = 1,
+              .s4              = 1,
+              .download_prompt = 0,
+              .space           = 0,
+              .ignore          = 0,
+              .rsvd            = 0}},
      "0,4",
      &generic_send_command,
      &handle_generic_response},
@@ -1731,7 +2147,12 @@ static const ublox_command_info_st internal_pdp_apn_sequence[] = {
     {"+UPSD",
      sizeof("+UPSD") - 1,
      at_command_type_t::SET,
-     {S3_CHARACTER, S4_CHARACTER},
+     {.bit = {.s3              = 1,
+              .s4              = 1,
+              .download_prompt = 0,
+              .space           = 0,
+              .ignore          = 0,
+              .rsvd            = 0}},
      "0,100,8",
      &generic_send_command,
      &handle_generic_response},
@@ -1739,7 +2160,12 @@ static const ublox_command_info_st internal_pdp_apn_sequence[] = {
     {"+UPSD",
      sizeof("+UPSD") - 1,
      at_command_type_t::SET,
-     {S3_CHARACTER, S4_CHARACTER},
+     {.bit = {.s3              = 1,
+              .s4              = 1,
+              .download_prompt = 0,
+              .space           = 0,
+              .ignore          = 0,
+              .rsvd            = 0}},
      "0,0,2",
      &generic_send_command,
      &handle_generic_response},
@@ -1747,7 +2173,12 @@ static const ublox_command_info_st internal_pdp_apn_sequence[] = {
     {"+UPSD",
      sizeof("+UPSD") - 1,
      at_command_type_t::SET,
-     {S3_CHARACTER, S4_CHARACTER},
+     {.bit = {.s3              = 1,
+              .s4              = 1,
+              .download_prompt = 0,
+              .space           = 0,
+              .ignore          = 0,
+              .rsvd            = 0}},
      "0,1,\"%s\"",
      &set_apn_name,
      &handle_generic_response},
@@ -1755,57 +2186,141 @@ static const ublox_command_info_st internal_pdp_apn_sequence[] = {
     {"+UPSDA",
      sizeof("+UPSDA") - 1,
      at_command_type_t::SET,
-     {S3_CHARACTER, S4_CHARACTER},
+     {.bit = {.s3              = 1,
+              .s4              = 1,
+              .download_prompt = 0,
+              .space           = 0,
+              .ignore          = 0,
+              .rsvd            = 0}},
      "0,3",
      &generic_send_command,
      &handle_generic_response},
 };
 
 /**
- * @brief Sequence for initialization test sequence of the ublox
+ * @brief Sequence for initialization test sequence of the gsm
  * module
  */
 static const ublox_command_info_st test_sequence[] = {
+#if (SIMCOM)
+    {"+HTTPINIT",
+     sizeof("+HTTPINIT") - 1,
+     at_command_type_t::ACTION,
+     {.bit = {.s3              = 1,
+              .s4              = 1,
+              .download_prompt = 0,
+              .space           = 0,
+              .ignore          = 0,
+              .rsvd            = 0}},
+     "",
+     &generic_send_command,
+     &handle_generic_response},
+    {"+HTTPPARA",
+     sizeof("+HTTPPARA") - 1,
+     at_command_type_t::SET,
+     {.bit = {.s3              = 1,
+              .s4              = 1,
+              .download_prompt = 0,
+              .space           = 0,
+              .ignore          = 0,
+              .rsvd            = 0}},
+     "\"URL\",\"http://httpbin.org\"",
+     &generic_send_command,
+     &handle_generic_response},
+    {"+HTTPACTION",
+     sizeof("+HTTPACTION") - 1,
+     at_command_type_t::SET,
+     {.bit = {.s3              = 1,
+              .s4              = 1,
+              .download_prompt = 0,
+              .space           = 0,
+              .ignore          = 0,
+              .rsvd            = 0}},
+     "2",
+     &generic_send_command,
+     &handle_generic_response},
+#else
     {"+UHTTP",
      sizeof("+UHTTP") - 1,
      at_command_type_t::SET,
-     {S3_CHARACTER, S4_CHARACTER},
+     {.bit = {.s3 = 1,
+              .s4 = 1,
+              .download_prompt = 0,
+              .space = 0,
+              .ignore = 0,
+              .rsvd = 0}},
      "0",
      &generic_send_command,
      &handle_generic_response},
     {"+UHTTP",
      sizeof("+UHTTP") - 1,
      at_command_type_t::SET,
-     {S3_CHARACTER, S4_CHARACTER},
+     {.bit = {.s3 = 1,
+              .s4 = 1,
+              .download_prompt = 0,
+              .space = 0,
+              .ignore = 0,
+              .rsvd = 0}},
      "0,1,\"httpbin.org\"",
      &generic_send_command,
      &handle_generic_response},
     {"+UHTTP",
      sizeof("+UHTTP") - 1,
      at_command_type_t::SET,
-     {S3_CHARACTER, S4_CHARACTER},
+     {.bit = {.s3 = 1,
+              .s4 = 1,
+              .download_prompt = 0,
+              .space = 0,
+              .ignore = 0,
+              .rsvd = 0}},
      "0,5,80",
      &generic_send_command,
      &handle_generic_response},
     {"+UHTTPC",
      sizeof("+UHTTPC") - 1,
      at_command_type_t::SET,
-     {S3_CHARACTER, S4_CHARACTER},
+     {.bit = {.s3 = 1,
+              .s4 = 1,
+              .download_prompt = 0,
+              .space = 0,
+              .ignore = 0,
+              .rsvd = 0}},
      "0,0,\"/\",\"head.ffs\"",
      &generic_send_command,
      &handle_generic_response},
+#endif
 };
 
 /**
- * @brief Sequence for initialization time file cleanup sequence of the ublox
+ * @brief Sequence for initialization time file cleanup sequence of the gsm
  * filesystem
  */
 static const ublox_command_info_st init_file_cleanup_sequence[] = {
+#if (SIMCOM)
+    // Delete first file
+    {"+FSDEL",
+     sizeof("+FSDEL") - 1,
+     at_command_type_t::SET,
+     {.bit = {.s3              = 1,
+              .s4              = 1,
+              .download_prompt = 0,
+              .space           = 0,
+              .ignore          = 0,
+              .rsvd            = 0}},
+     "*.*",
+     &send_init_delete_file_command,
+     &handle_generic_response},
+#else
     // List files in file system
     {"+ULSTFILE",
      sizeof("+ULSTFILE") - 1,
      at_command_type_t::SET,
-     {S3_CHARACTER, S4_CHARACTER},
+     {.bit = {.s3 = 1,
+              .s4 = 1,
+              .download_prompt = 0,
+              .space = 0,
+              .ignore = 0,
+              .rsvd = 0}},
      "0",
      &generic_send_command,
      &handle_init_list_files_for_delete_response},
@@ -1813,10 +2328,16 @@ static const ublox_command_info_st init_file_cleanup_sequence[] = {
     {"+UDELFILE",
      sizeof("+UDELFILE") - 1,
      at_command_type_t::SET,
-     {S3_CHARACTER, S4_CHARACTER},
+     {.bit = {.s3 = 1,
+              .s4 = 1,
+              .download_prompt = 0,
+              .space = 0,
+              .ignore = 0,
+              .rsvd = 0}},
      "%s",
      &send_init_delete_file_command,
      &handle_generic_response},
+#endif
 };
 
 /**
@@ -1827,57 +2348,82 @@ static const ublox_command_info_st sms_receive_sequence[] = {
     {"+CMGL",
      sizeof("+CMGL") - 1,
      at_command_type_t::SET,
-     {S3_CHARACTER, S4_CHARACTER},
-     "4",
+     {.bit = {.s3              = 1,
+              .s4              = 1,
+              .download_prompt = 0,
+              .space           = 0,
+              .ignore          = 0,
+              .rsvd            = 0}},
+     "\"ALL\"",
      &generic_send_command,
      &handle_list_sms_message_response},
     // Read targeted SMS from preferred storage
     {"+CMGR",
      sizeof("+CMGR") - 1,
      at_command_type_t::SET,
-     {S3_CHARACTER, S4_CHARACTER},
+     {.bit = {.s3              = 1,
+              .s4              = 1,
+              .download_prompt = 0,
+              .space           = 0,
+              .ignore          = 0,
+              .rsvd            = 0}},
      "%d",
      &send_sms_read_command,
      &handle_sms_read_response},
 };
 
 /**
- * @brief Sequence for sms cleanup of the ublox module
+ * @brief Sequence for sms cleanup of the gsm module
  */
 static const ublox_command_info_st sms_cleanup_after_read_sequence[] = {
     // Delete SMS from preferred storage
     {"+CMGD",
      sizeof("+CMGD") - 1,
      at_command_type_t::SET,
-     {S3_CHARACTER, S4_CHARACTER},
+     {.bit = {.s3              = 1,
+              .s4              = 1,
+              .download_prompt = 0,
+              .space           = 0,
+              .ignore          = 0,
+              .rsvd            = 0}},
      "%d",
      &send_sms_delete_after_read_command,
      &handle_generic_response},
 };
 
 /**
- * @brief Sequence for sms cleanup of the ublox module
+ * @brief Sequence for sms cleanup of the gsm module
  */
 static const ublox_command_info_st sms_cleanup_sequence[] = {
     // Delete SMS from preferred storage
     {"+CMGD",
      sizeof("+CMGD") - 1,
      at_command_type_t::SET,
-     {S3_CHARACTER, S4_CHARACTER},
+     {.bit = {.s3              = 1,
+              .s4              = 1,
+              .download_prompt = 0,
+              .space           = 0,
+              .ignore          = 0,
+              .rsvd            = 0}},
      "%d",
      &send_sms_delete_command,
      &handle_generic_response},
 };
 
 /**
- * @brief Sequence for starting an sms to the ublox module
+ * @brief Sequence for starting an sms to the gsm module
  */
-static const ublox_command_info_st sms_send_first_content_sequence[] = {
+static const ublox_command_info_st sms_send_full_content_sequence[] = {
     // Keep SMS relay protocol link alive
     {"+CMMS",
      sizeof("+CMMS") - 1,
      at_command_type_t::SET,
-     {S3_CHARACTER, S4_CHARACTER},
+     {.bit = {.s3              = 1,
+              .s4              = 1,
+              .download_prompt = 0,
+              .space           = 0,
+              .ignore          = 0,
+              .rsvd            = 0}},
      "1",
      &generic_send_command,
      &handle_generic_response},
@@ -1885,7 +2431,12 @@ static const ublox_command_info_st sms_send_first_content_sequence[] = {
     {"+CMGS",
      sizeof("+CMGS") - 1,
      at_command_type_t::SET,
-     {DOWNLOAD_RESPONSE_CHARACTER, ' '},
+     {.bit = {.s3              = 1,
+              .s4              = 1,
+              .download_prompt = 1,
+              .space           = 1,
+              .ignore          = 0,
+              .rsvd            = 0}},
      "\"%s\"",
      &start_sms,
      &handle_download_prompt},
@@ -1893,36 +2444,12 @@ static const ublox_command_info_st sms_send_first_content_sequence[] = {
     {"",
      sizeof("") - 1,
      at_command_type_t::ACTION,
-     {S3_CHARACTER, S4_CHARACTER},
-     "",
-     &send_sms_data,
-     nullptr},
-};
-
-/**
- * @brief Sequence for sending sms content to the ublox module after opening.
- */
-static const ublox_command_info_st sms_send_content_sequence[] = {
-    // Send characters in sms message content
-    {"",
-     sizeof("") - 1,
-     at_command_type_t::ACTION,
-     {S3_CHARACTER, S4_CHARACTER},
-     "",
-     &send_sms_data,
-     nullptr},
-};
-
-/**
- * @brief Sequence for sending the last sms content to the ublox module for the
- * given message.
- */
-static const ublox_command_info_st sms_send_last_content_sequence[] = {
-    // Send characters in sms message content
-    {"",
-     sizeof("") - 1,
-     at_command_type_t::ACTION,
-     {S3_CHARACTER, S4_CHARACTER},
+     {.bit = {.s3              = 1,
+              .s4              = 1,
+              .download_prompt = 0,
+              .space           = 0,
+              .ignore          = 0,
+              .rsvd            = 0}},
      "",
      &send_sms_data,
      nullptr},
@@ -1930,7 +2457,109 @@ static const ublox_command_info_st sms_send_last_content_sequence[] = {
     {"\x1A",
      sizeof("\x1A") - 1,
      at_command_type_t::ACTION,
-     {S3_CHARACTER, S4_CHARACTER},
+     {.bit = {.s3              = 1,
+              .s4              = 1,
+              .download_prompt = 0,
+              .space           = 0,
+              .ignore          = 0,
+              .rsvd            = 0}},
+     "",
+     &send_sms_terminator,
+     &handle_sms_response},
+};
+
+/**
+ * @brief Sequence for starting an sms to the gsm module
+ */
+static const ublox_command_info_st sms_send_first_content_sequence[] = {
+    // Keep SMS relay protocol link alive
+    {"+CMMS",
+     sizeof("+CMMS") - 1,
+     at_command_type_t::SET,
+     {.bit = {.s3              = 1,
+              .s4              = 1,
+              .download_prompt = 0,
+              .space           = 0,
+              .ignore          = 0,
+              .rsvd            = 0}},
+     "1",
+     &generic_send_command,
+     &handle_generic_response},
+    // Send command to start send sms
+    {"+CMGS",
+     sizeof("+CMGS") - 1,
+     at_command_type_t::SET,
+     {.bit = {.s3              = 1,
+              .s4              = 1,
+              .download_prompt = 1,
+              .space           = 1,
+              .ignore          = 0,
+              .rsvd            = 0}},
+     "\"%s\"",
+     &start_sms,
+     &handle_download_prompt},
+    // Send characters in sms message content
+    {"",
+     sizeof("") - 1,
+     at_command_type_t::ACTION,
+     {.bit = {.s3              = 1,
+              .s4              = 1,
+              .download_prompt = 0,
+              .space           = 0,
+              .ignore          = 0,
+              .rsvd            = 0}},
+     "",
+     &send_sms_data,
+     nullptr},
+};
+
+/**
+ * @brief Sequence for sending sms content to the gsm module after opening.
+ */
+static const ublox_command_info_st sms_send_content_sequence[] = {
+    // Send characters in sms message content
+    {"",
+     sizeof("") - 1,
+     at_command_type_t::ACTION,
+     {.bit = {.s3              = 1,
+              .s4              = 1,
+              .download_prompt = 0,
+              .space           = 0,
+              .ignore          = 0,
+              .rsvd            = 0}},
+     "",
+     &send_sms_data,
+     nullptr},
+};
+
+/**
+ * @brief Sequence for sending the last sms content to the gsm module for the
+ * given message.
+ */
+static const ublox_command_info_st sms_send_last_content_sequence[] = {
+    // Send characters in sms message content
+    {"",
+     sizeof("") - 1,
+     at_command_type_t::ACTION,
+     {.bit = {.s3              = 1,
+              .s4              = 1,
+              .download_prompt = 0,
+              .space           = 0,
+              .ignore          = 0,
+              .rsvd            = 0}},
+     "",
+     &send_sms_data,
+     nullptr},
+    // Send Ctrl-Z
+    {"\x1A",
+     sizeof("\x1A") - 1,
+     at_command_type_t::ACTION,
+     {.bit = {.s3              = 1,
+              .s4              = 1,
+              .download_prompt = 0,
+              .space           = 0,
+              .ignore          = 0,
+              .rsvd            = 0}},
      "",
      &send_sms_terminator,
      &handle_sms_response},
@@ -1944,36 +2573,66 @@ static const ublox_command_info_st sms_send_termination_sequence[] = {
     {"\x1A",
      sizeof("\x1A") - 1,
      at_command_type_t::ACTION,
-     {S3_CHARACTER, S4_CHARACTER},
+     {.bit = {.s3              = 1,
+              .s4              = 1,
+              .download_prompt = 0,
+              .space           = 0,
+              .ignore          = 0,
+              .rsvd            = 0}},
      "",
      &send_sms_terminator,
      &handle_sms_response},
 };
 
 /**
- * @brief Sequence for sending file data to the ublox module
+ * @brief Sequence for sending file data to the gsm module
  */
 static const ublox_command_info_st file_send_sequence[] = {
-    // Send command to download file to file system
+// Send command to download file to file system
+#if (SIMCOM)
+    {"+CFTRANRX",
+     sizeof("+CFTRANRX") - 1,
+     at_command_type_t::SET,
+     {.bit = {.s3              = 1,
+              .s4              = 1,
+              .download_prompt = 1,
+              .space           = 0,
+              .ignore          = 0,
+              .rsvd            = 0}},
+     "\"C:/post_data_%x_%s\",%d",
+     &write_to_ublox_file,
+     &handle_download_prompt},
+#else
     {"+UDWNFILE",
      sizeof("+UDWNFILE") - 1,
      at_command_type_t::SET,
-     {DOWNLOAD_RESPONSE_CHARACTER, S4_CHARACTER},
+     {.bit = {.s3 = 1,
+              .s4 = 1,
+              .download_prompt = 1,
+              .space = 0,
+              .ignore = 0,
+              .rsvd = 0}},
      "\"post_data_%x_%s\",%d",
      &write_to_ublox_file,
      &handle_download_prompt},
+#endif
     // Send data for file download
     {"",
      sizeof("") - 1,
      at_command_type_t::ACTION,
-     {S3_CHARACTER, S4_CHARACTER},
+     {.bit = {.s3              = 1,
+              .s4              = 1,
+              .download_prompt = 0,
+              .space           = 0,
+              .ignore          = 0,
+              .rsvd            = 0}},
      "",
      &send_data_to_ublox_file,
      &handle_download_completion},
 };
 
 /**
- * @brief Sequence for sending file data to the ublox module
+ * @brief Sequence for sending file data to the gsm module
  */
 static const ublox_command_info_st file_portion_send_sequence[] = {
     // Send data for file download
@@ -1987,17 +2646,37 @@ static const ublox_command_info_st file_portion_send_sequence[] = {
 };
 
 /**
- * @brief Sequence for sending file data to the ublox module
+ * @brief Sequence for sending file data to the gsm module
  */
 static const ublox_command_info_st file_first_portion_send_sequence[] = {
-    // Send command to download file to file system
+// Send command to download file to file system
+#if (SIMCOM)
+    {"+CFTRANRX",
+     sizeof("+CFTRANRX") - 1,
+     at_command_type_t::SET,
+     {.bit = {.s3              = 1,
+              .s4              = 1,
+              .download_prompt = 1,
+              .space           = 0,
+              .ignore          = 0,
+              .rsvd            = 0}},
+     "\"C:/post_data_%x_%s\",%d",
+     &write_to_ublox_file,
+     &handle_download_prompt},
+#else
     {"+UDWNFILE",
      sizeof("+UDWNFILE") - 1,
      at_command_type_t::SET,
-     {DOWNLOAD_RESPONSE_CHARACTER, S4_CHARACTER},
+     {.bit = {.s3 = 1,
+              .s4 = 1,
+              .download_prompt = 1,
+              .space = 0,
+              .ignore = 0,
+              .rsvd = 0}},
      "\"post_data_%x_%s\",%d",
      &write_to_ublox_file,
      &handle_download_prompt},
+#endif
     // Send data for file download
     {"",
      sizeof("") - 1,
@@ -2009,28 +2688,66 @@ static const ublox_command_info_st file_first_portion_send_sequence[] = {
 };
 
 /**
- * @brief Sequence for sending file data to the ublox module
+ * @brief Sequence for sending file data to the gsm module
  */
 static const ublox_command_info_st file_last_portion_send_sequence[] = {
     // Send data for file download
     {"",
      sizeof("") - 1,
      at_command_type_t::ACTION,
-     {S3_CHARACTER, S4_CHARACTER},
+     {.bit = {.s3              = 1,
+              .s4              = 1,
+              .download_prompt = 0,
+              .space           = 0,
+              .ignore          = 0,
+              .rsvd            = 0}},
      "",
      &send_data_to_ublox_file,
      &handle_download_completion},
 };
 
 /**
- * @brief Sequence for initialization post sequence of the ublox module
+ * @brief Sequence for initialization post sequence of the gsm module
  */
 static const ublox_command_info_st http_init_profile_sequence[] = {
+#if (SIMCOM)
+    // Reset HTTP profile
+    {"+HTTPINIT",
+     sizeof("+HTTPINIT") - 1,
+     at_command_type_t::SET,
+     {.bit = {.s3              = 1,
+              .s4              = 1,
+              .download_prompt = 0,
+              .space           = 0,
+              .ignore          = 0,
+              .rsvd            = 0}},
+     "",
+     &generic_send_command,
+     &handle_generic_response},
+    // Set HTTP server name
+    {"+HTTPPARA",
+     sizeof("+HTTPPARA") - 1,
+     at_command_type_t::SET,
+     {.bit = {.s3              = 1,
+              .s4              = 1,
+              .download_prompt = 0,
+              .space           = 0,
+              .ignore          = 0,
+              .rsvd            = 0}},
+     "\"URL\",\"http://httpbin.org/:80\"",
+     &generic_send_command,
+     &handle_generic_response},
+#else
     // Reset HTTP profile #1
     {"+UHTTP",
      sizeof("+UHTTP") - 1,
      at_command_type_t::SET,
-     {S3_CHARACTER, S4_CHARACTER},
+     {.bit = {.s3 = 1,
+              .s4 = 1,
+              .download_prompt = 0,
+              .space = 0,
+              .ignore = 0,
+              .rsvd = 0}},
      "1",
      &generic_send_command,
      &handle_generic_response},
@@ -2038,7 +2755,12 @@ static const ublox_command_info_st http_init_profile_sequence[] = {
     {"+UHTTP",
      sizeof("+UHTTP") - 1,
      at_command_type_t::SET,
-     {S3_CHARACTER, S4_CHARACTER},
+     {.bit = {.s3 = 1,
+              .s4 = 1,
+              .download_prompt = 0,
+              .space = 0,
+              .ignore = 0,
+              .rsvd = 0}},
      "1,%d,\"%s\"",
      &set_http_server_name,
      &handle_generic_response},
@@ -2046,7 +2768,12 @@ static const ublox_command_info_st http_init_profile_sequence[] = {
     {"+UHTTP",
      sizeof("+UHTTP") - 1,
      at_command_type_t::SET,
-     {S3_CHARACTER, S4_CHARACTER},
+     {.bit = {.s3 = 1,
+              .s4 = 1,
+              .download_prompt = 0,
+              .space = 0,
+              .ignore = 0,
+              .rsvd = 0}},
      "1,5,%d",
      &set_http_server_port,
      &handle_generic_response},
@@ -2054,32 +2781,63 @@ static const ublox_command_info_st http_init_profile_sequence[] = {
     {"+UHTTP",
      sizeof("+UHTTP") - 1,
      at_command_type_t::SET,
-     {S3_CHARACTER, S4_CHARACTER},
-     "1,7,%d",
+     {.bit = {.s3 = 1,
+              .s4 = 1,
+              .download_prompt = 0,
+              .space = 0,
+              .ignore = 0,
+              .rsvd = 0}},
+     "1,7,%d,%d",
      &set_http_timeout,
      &handle_generic_response},
     // Set no username/password authentication
     {"+UHTTP",
      sizeof("+UHTTP") - 1,
      at_command_type_t::SET,
-     {S3_CHARACTER, S4_CHARACTER},
+     {.bit = {.s3 = 1,
+              .s4 = 1,
+              .download_prompt = 0,
+              .space = 0,
+              .ignore = 0,
+              .rsvd = 0}},
      "1,4,0",
      &generic_send_command,
      &handle_generic_response},
+#endif
 };
 
 /**
- * @brief Sequence for post sequence of the ublox module
+ * @brief Sequence for post sequence of the gsm module
  */
 static const ublox_command_info_st http_post_sequence[] = {
-    // Trigger HTTP command
+// Trigger HTTP command
+#if (SIMCOM)
+    {"+HTTPPOSTFILE",
+     sizeof("+HTTPPOSTFILE") - 1,
+     at_command_type_t::SET,
+     {.bit = {.s3              = 1,
+              .s4              = 1,
+              .download_prompt = 0,
+              .space           = 0,
+              .ignore          = 0,
+              .rsvd            = 0}},
+     "\"post.ffs\",1,0",
+     &send_post_command,
+     &handle_generic_response},
+#else
     {"+UHTTPC",
      sizeof("+UHTTPC") - 1,
      at_command_type_t::SET,
-     {S3_CHARACTER, S4_CHARACTER},
+     {.bit = {.s3 = 1,
+              .s4 = 1,
+              .download_prompt = 0,
+              .space = 0,
+              .ignore = 0,
+              .rsvd = 0}},
      "1,4,\"%s\",\"post.ffs\",\"post_data_%x_%s\",%d",
      &send_post_command,
      &handle_generic_response},
+#endif
 };
 
 /**
@@ -2090,35 +2848,65 @@ static const ublox_command_info_st http_protocol_error_sequence[] = {
     {"+UHTTPER",
      sizeof("+UHTTPER") - 1,
      at_command_type_t::SET,
-     {S3_CHARACTER, S4_CHARACTER},
+     {.bit = {.s3              = 1,
+              .s4              = 1,
+              .download_prompt = 0,
+              .space           = 0,
+              .ignore          = 0,
+              .rsvd            = 0}},
      "1",
      &generic_send_command,
      &handle_http_error_response},
 };
 
 /**
- * @brief Sequence for file cleanup of posted file in the ublox module
+ * @brief Sequence for file cleanup of posted file in the gsm module
  */
 static const ublox_command_info_st file_cleanup_sequence[] = {
-    // Delete file from filesystem
+// Delete file from filesystem
+#if (SIMCOM)
+    {"+FSDEL",
+     sizeof("+FSDEL") - 1,
+     at_command_type_t::SET,
+     {.bit = {.s3              = 1,
+              .s4              = 1,
+              .download_prompt = 0,
+              .space           = 0,
+              .ignore          = 0,
+              .rsvd            = 0}},
+     "\"post_data_%x_%s\"",
+     &send_delete_file_command,
+     &handle_generic_response},
+#else
     {"+UDELFILE",
      sizeof("+UDELFILE") - 1,
      at_command_type_t::SET,
-     {S3_CHARACTER, S4_CHARACTER},
+     {.bit = {.s3 = 1,
+              .s4 = 1,
+              .download_prompt = 0,
+              .space = 0,
+              .ignore = 0,
+              .rsvd = 0}},
      "\"post_data_%x_%s\"",
      &send_delete_file_command,
      &handle_delete_file_response},
+#endif
 };
 
 /**
- * @brief Sequence for shutdown the ublox module
+ * @brief Sequence for shutdown the gsm module
  */
 static const ublox_command_info_st shutdown_sequence[] = {
     // Shutdown and reset command
     {"+CFUN",
      sizeof("+CFUN") - 1,
      at_command_type_t::SET,
-     {S3_CHARACTER, S4_CHARACTER},
+     {.bit = {.s3              = 1,
+              .s4              = 1,
+              .download_prompt = 0,
+              .space           = 0,
+              .ignore          = 0,
+              .rsvd            = 0}},
      "10,0",
      &generic_send_command,
      &handle_generic_response},
@@ -2132,7 +2920,12 @@ static const ublox_command_info_st get_phone_number_sequence[] = {
     {"+CUSD",
      sizeof("+CUSD") - 1,
      at_command_type_t::SET,
-     {S3_CHARACTER, S4_CHARACTER},
+     {.bit = {.s3              = 1,
+              .s4              = 1,
+              .download_prompt = 0,
+              .space           = 0,
+              .ignore          = 0,
+              .rsvd            = 0}},
      "%s",
      &send_phone_number_enquiry_command,
      &handle_cusd_response},
@@ -2182,7 +2975,7 @@ static command_sequence_tracker_st
                                                         // for background
                                                         // operations
 
-static ublox_info_st ublox_info; // Static data retrieved from ublox module
+static ublox_info_st ublox_info; // Static data retrieved from gsm module
 
 static char          command_buffer[BUFF_SIZE];       // Used to populate entire
                                                       // command in buffer
@@ -2266,7 +3059,7 @@ static int skip_comma_spaces(char *&p_string_buffer, uint32_t &string_length)
 }
 
 /**
- * @brief Parse the time string from the ublox module
+ * @brief Parse the time string from the gsm module
  *
  * @param p_time_buffer string buffer containing time
  * @param time_length length of time buffer
@@ -2330,7 +3123,7 @@ static time_t parse_ublox_time_string(char *p_time_buffer, uint32_t time_length)
 /**
  * @brief Check if response terminates with S3/S4 characters
  *
- * @param p_response_buffer the response from the ublox module
+ * @param p_response_buffer the response from the gsm module
  * @param response_length the length of the response string
  * @return true if response terminates with S3/S4 characters
  * @return false otherwise
@@ -2346,7 +3139,7 @@ static bool is_response_S_terminated(char *   p_response_buffer,
 /**
  * @brief Check if response is "OK"
  *
- * @param p_response_buffer the response from the ublox module
+ * @param p_response_buffer the response from the gsm module
  * @param response_length the length of the response string
  * @return true if response matches "OK"
  * @return false otherwise
@@ -2365,7 +3158,7 @@ static bool is_response_OK(char *p_response_buffer, uint32_t response_length)
 /**
  * @brief Check if response is "ERROR"
  *
- * @param p_response_buffer the response from the ublox module
+ * @param p_response_buffer the response from the gsm module
  * @param response_length the length of the response string
  * @return true if response matches "ERROR"
  * @return false otherwise
@@ -2384,7 +3177,7 @@ static bool is_response_ERROR(char *p_response_buffer, uint32_t response_length)
 /**
  * @brief Check if response is "ABORTED"
  *
- * @param p_response_buffer the response from the ublox module
+ * @param p_response_buffer the response from the gsm module
  * @param response_length the length of the response string
  * @return true if response matches "ABORTED"
  * @return false otherwise
@@ -2404,9 +3197,9 @@ static bool is_response_ABORTED(char *   p_response_buffer,
 /**
  * @brief Check if command and response match
  *
- * @param p_command_buffer the command sent to the ublox module
+ * @param p_command_buffer the command sent to the gsm module
  * @param command_length the length of the command string
- * @param p_response_buffer the response from the ublox module
+ * @param p_response_buffer the response from the gsm module
  * @param response_length the length of the response string
  * @return true if command and response match
  * @return false otherwise
@@ -2435,7 +3228,7 @@ static bool is_command_echo(char *   p_command_buffer,
 /**
  * @brief Check if response only has S3, S4 characters
  *
- * @param p_response_buffer the response from the ublox module
+ * @param p_response_buffer the response from the gsm module
  * @param response_length the length of the response string
  * @return true if response is empty
  * @return false otherwise
@@ -2454,7 +3247,7 @@ static bool is_response_empty(char *p_response_buffer, uint32_t response_length)
  * @brief Check if response is a potential URC. Sometimes responses
  * to forward commands start with a plus.
  *
- * @param p_response_buffer the response from the ublox module
+ * @param p_response_buffer the response from the gsm module
  * @param response_length the length of the response string
  * @return true if response is a URC
  * @return false otherwise
@@ -2475,7 +3268,7 @@ static bool is_potential_urc_response(char *   p_response_buffer,
 /**
  * @brief Check if response is +CSCON URC
  *
- * @param p_response_buffer the response from the ublox module
+ * @param p_response_buffer the response from the gsm module
  * @param response_length the length of the response string
  * @return true if response is +CSCON URC
  * @return false otherwise
@@ -2529,7 +3322,7 @@ static bool is_connection_status_response(char *   p_response_buffer,
 /**
  * @brief Check if response is +UMWI URC
  *
- * @param p_response_buffer the response from the ublox module
+ * @param p_response_buffer the response from the gsm module
  * @param response_length the length of the response string
  * @return true if response is +UMWI URC
  * @return false otherwise
@@ -2548,7 +3341,7 @@ static bool is_message_waiting_indicator_response(char *   p_response_buffer,
 /**
  * @brief Check if response is +CREG URC
  *
- * @param p_response_buffer the response from the ublox module
+ * @param p_response_buffer the response from the gsm module
  * @param response_length the length of the response string
  * @return true if response is +CREG URC
  * @return false otherwise
@@ -2684,6 +3477,13 @@ static bool is_network_registration_status_response(char *   p_response_buffer,
                                   response_length,
                                   match_index + match_length);
 
+    // Skip over end quote if it is there
+    if (p_response_buffer[0] == '\"')
+    {
+        p_response_buffer++;
+        response_length--;
+    }
+
     // Skip over spaces and commas
     if (!skip_comma_spaces(p_response_buffer, response_length))
     {
@@ -2693,7 +3493,7 @@ static bool is_network_registration_status_response(char *   p_response_buffer,
     // Parse cell ID. Because of a bug in LARA-R6 where sometimes
     // the opening quote is missing, the regex pattern does not scan for
     // any quote.
-    match_index = re_match("[a-fA-F0-9]",
+    match_index = re_match("[a-fA-F0-9]+",
                            p_response_buffer,
                            response_length,
                            &match_length);
@@ -2712,6 +3512,13 @@ static bool is_network_registration_status_response(char *   p_response_buffer,
     adjust_string_buffer_position(p_response_buffer,
                                   response_length,
                                   match_index + match_length);
+
+    // Skip over end quote if it is there
+    if (p_response_buffer[0] == '\"')
+    {
+        p_response_buffer++;
+        response_length--;
+    }
 
     // Skip over spaces and commas
     if (!skip_comma_spaces(p_response_buffer, response_length))
@@ -2779,7 +3586,7 @@ static bool is_network_registration_status_response(char *   p_response_buffer,
 /**
  * @brief Check if response is +UUPSDD or +UUPSDA URC
  *
- * @param p_response_buffer the response from the ublox module
+ * @param p_response_buffer the response from the gsm module
  * @param response_length the length of the response string
  * @return true if response is +UUPSDD or +UUPSDA URC
  * @return false otherwise
@@ -2858,7 +3665,7 @@ static bool is_psd_activation_response(char *   p_response_buffer,
 /**
  * @brief Check if response is +CMTI URC
  *
- * @param p_response_buffer the response from the ublox module
+ * @param p_response_buffer the response from the gsm module
  * @param response_length the length of the response string
  * @return true if response is +CMTI URC
  * @return false otherwise
@@ -2877,7 +3684,7 @@ static bool is_new_sms_response(char *   p_response_buffer,
 /**
  * @brief Check if response is +CUSD URC
  *
- * @param p_response_buffer the response from the ublox module
+ * @param p_response_buffer the response from the gsm module
  * @param response_length the length of the response string
  * @return true if response is +CUSD URC
  * @return false otherwise
@@ -2920,6 +3727,7 @@ static bool is_cusd_urc_response(char *   p_response_buffer,
     return false;
 }
 
+#if !(SIMCOM)
 /**
  * @brief Parse a pdp type from a string buffer
  *
@@ -2961,6 +3769,7 @@ parse_pdp_type(char *p_string_buffer, uint32_t string_length, int &skip_length)
 
     return pdp_type;
 }
+#endif
 
 /**
  * @brief Parse a pdp address from a string buffer
@@ -3102,17 +3911,22 @@ static void w_hal_gsm_repeat_close_request()
 /**
  * @brief Check if response is +UHTTPC URC
  *
- * @param p_response_buffer the response from the ublox module
+ * @param p_response_buffer the response from the gsm module
  * @param response_length the length of the response string
  * @return true if response is +UHTTPC URC
  * @return false otherwise
  */
 static bool is_http_response(char *p_response_buffer, uint32_t response_length)
 {
+#if (SIMCOM)
+    const char prefix_pattern[] = "\\+HTTPACTION\\s*:\\s*";
+#else
+    const char prefix_pattern[] = "\\+UUHTTPCR\\s*:\\s*";
+#endif
     int prefix_length;
     int prefix_index;
 
-    prefix_index = re_match("\\+UUHTTPCR\\s*:\\s*",
+    prefix_index = re_match(prefix_pattern,
                             p_response_buffer,
                             response_length,
                             &prefix_length);
@@ -3279,10 +4093,52 @@ static bool is_lara_R2_module()
 }
 
 /**
+ * @brief Check if model name is SIMCOM_SIM800L
+ *
+ * @return true if model name is SIMCOM_SIM800L
+ * @return false otherwise
+ */
+static bool is_sim800l_module()
+{
+    int match_index;
+    int match_length;
+
+    SYSTEM_ASSERT_NOT_EQUAL(ublox_info.model_name[0], NULL_TERMINATOR);
+
+    match_index = re_match("SIMCOM_SIM800L",
+                           ublox_info.model_name,
+                           sizeof(ublox_info.model_name),
+                           &match_length);
+
+    return (match_index != RE_NO_MATCH_INDEX);
+}
+
+/**
+ * @brief Check if model name is SIMCOM_SIM7600EI
+ *
+ * @return true if model name is SIMCOM_SIM7600EI
+ * @return false otherwise
+ */
+static bool is_sim7600ei_module()
+{
+    int match_index;
+    int match_length;
+
+    SYSTEM_ASSERT_NOT_EQUAL(ublox_info.model_name[0], NULL_TERMINATOR);
+
+    match_index = re_match("SIMCOM_SIM7600EI",
+                           ublox_info.model_name,
+                           sizeof(ublox_info.model_name),
+                           &match_length);
+
+    return (match_index != RE_NO_MATCH_INDEX);
+}
+
+/**
  * @brief Perform preliminary checks on response buffer. This may generate
  * an error code if applicable
  *
- * @param p_response_buffer the response from the ublox module
+ * @param p_response_buffer the response from the gsm module
  * @param response_length the length of the response string
  * @param error_code [out] : if done, then this is the error code to be
  * returned
@@ -3320,15 +4176,19 @@ static bool response_precheck(char *         p_response_buffer,
             // buffer where it can be null-terminated
 
             const uint32_t TEMP_BUFFER_SIZE = 32;
-            char           temp_buffer[TEMP_BUFFER_SIZE + 1];
+            char           temp_cmd_buffer[TEMP_BUFFER_SIZE + 1];
+            char           temp_resp_buffer[TEMP_BUFFER_SIZE + 1];
+
+            strncpy(temp_cmd_buffer, command_buffer, TEMP_BUFFER_SIZE);
 
             uint32_t copy_length = std::min(TEMP_BUFFER_SIZE, response_length);
-            memcpy(temp_buffer, p_response_buffer, copy_length);
-            temp_buffer[copy_length] = NULL_TERMINATOR;
+            memcpy(temp_resp_buffer, p_response_buffer, copy_length);
+            temp_resp_buffer[copy_length] = NULL_TERMINATOR;
 
             LOG_MSG_WITH_ARGS(TraceFile::W_HAL_GSM_CPP,
-                              "%s\n",
-                              &temp_buffer[0]);
+                              "%s\nOn CMD:%s\n",
+                              &temp_resp_buffer[0],
+                              &temp_cmd_buffer[0]);
 
             error_code       = wHalErrorCode::GSM_ERROR;
             error_code_valid = true;
@@ -3380,9 +4240,9 @@ static bool response_precheck(char *         p_response_buffer,
 /**
  * @brief Handler for non-specific command processing
  *
- * @param p_command_buffer the command sent to the ublox module
+ * @param p_command_buffer the command sent to the gsm module
  * @param command_length the length of the command string
- * @param p_response_buffer the response from the ublox module
+ * @param p_response_buffer the response from the gsm module
  * @param response_length the length of the response string
  * @return wHalErrorCode BUSY if nothing to do, NO_ERROR if successful
  * response received, GSM_ERROR if error response received,
@@ -3419,12 +4279,13 @@ static wHalErrorCode handle_generic_response(char *   p_command_buffer,
     return wHalErrorCode::GSM_UNEXPECTED_RESPONSE;
 }
 
+#if !(SIMCOM)
 /**
  * @brief Handler for +ICF command response processing
  *
- * @param p_command_buffer the command sent to ublox module
+ * @param p_command_buffer the command sent to gsm module
  * @param command_length the length of the command string
- * @param p_response_buffer the response from the ublox module
+ * @param p_response_buffer the response from the gsm module
  * @param response_length the length of the response string
  * @return wHalErrorCode BUSY if nothing to do, NO_ERROR if successful
  * response received, GSM_ERROR if error response received,
@@ -3456,13 +4317,14 @@ static wHalErrorCode handle_uart_frame_setup_response(char *   p_command_buffer,
 
     return error;
 }
+#endif
 
 /**
  * @brief Handler for +IPR command response processing
  *
- * @param p_command_buffer the command sent to ublox module
+ * @param p_command_buffer the command sent to gsm module
  * @param command_length the length of the command string
- * @param p_response_buffer the response from the ublox module
+ * @param p_response_buffer the response from the gsm module
  * @param response_length the length of the response string
  * @return wHalErrorCode BUSY if nothing to do, NO_ERROR if successful
  * response received, GSM_ERROR if error response received,
@@ -3502,9 +4364,9 @@ static wHalErrorCode handle_uart_baud_setup_response(char *   p_command_buffer,
 /**
  * @brief Handler for +CMEE command response processing
  *
- * @param p_command_buffer the command sent to ublox module
+ * @param p_command_buffer the command sent to gsm module
  * @param command_length the length of the command string
- * @param p_response_buffer the response from the ublox module
+ * @param p_response_buffer the response from the gsm module
  * @param response_length the length of the response string
  * @return wHalErrorCode BUSY if nothing to do, NO_ERROR if successful
  * response received, GSM_ERROR if error response received,
@@ -3535,9 +4397,9 @@ static wHalErrorCode handle_cmee_response(char *   p_command_buffer,
  *
  * @param p_store_buffer permanent storage response buffer
  * @param store_buffer_size size of response storage buffer
- * @param p_command_buffer the command sent to the ublox module
+ * @param p_command_buffer the command sent to the gsm module
  * @param command_length the length of the command string
- * @param p_response_buffer the response from the ublox module
+ * @param p_response_buffer the response from the gsm module
  * @param response_length the length of the response string
  * @param p_skip_prefix prefix to skip over
  * @return wHalErrorCode BUSY if command not complete yet, NO_ERROR if
@@ -3602,9 +4464,9 @@ static wHalErrorCode handle_store_response(char *      p_store_buffer,
 /**
  * @brief Handler for +CGMI command response processing
  *
- * @param p_command_buffer the command sent to the ublox module
+ * @param p_command_buffer the command sent to the gsm module
  * @param command_length the length of the command string
- * @param p_response_buffer the response from the ublox module
+ * @param p_response_buffer the response from the gsm module
  * @param response_length the length of the response string
  * @return wHalErrorCode BUSY if command not complete yet, NO_ERROR if
  * successful response received, GSM_ERROR if error response received,
@@ -3626,9 +4488,9 @@ static wHalErrorCode handle_cgmi_response(char *   p_command_buffer,
 /**
  * @brief Handler for +CGMM command response processing
  *
- * @param p_command_buffer the command sent to the ublox module
+ * @param p_command_buffer the command sent to the gsm module
  * @param command_length the length of the command string
- * @param p_response_buffer the response from the ublox module
+ * @param p_response_buffer the response from the gsm module
  * @param response_length the length of the response string
  * @return wHalErrorCode BUSY if command not complete yet, NO_ERROR if
  * successful response received, GSM_ERROR if error response received,
@@ -3650,9 +4512,9 @@ static wHalErrorCode handle_cgmm_response(char *   p_command_buffer,
 /**
  * @brief Handler for +CGMR command response processing
  *
- * @param p_command_buffer the command sent to the ublox module
+ * @param p_command_buffer the command sent to the gsm module
  * @param command_length the length of the command string
- * @param p_response_buffer the response from the ublox module
+ * @param p_response_buffer the response from the gsm module
  * @param response_length the length of the response string
  * @return wHalErrorCode BUSY if command not complete yet, NO_ERROR if
  * successful response received, GSM_ERROR if error response received,
@@ -3663,46 +4525,30 @@ static wHalErrorCode handle_cgmr_response(char *   p_command_buffer,
                                           char *   p_response_buffer,
                                           uint32_t response_length)
 {
+    const char *p_prefix_pattern;
+    if (is_sim800l_module())
+    {
+        p_prefix_pattern = "\\Revision\\s*:\\s*";
+    }
+    else
+    {
+        p_prefix_pattern = "\\+CGMR\\s*:\\s*";
+    }
     return handle_store_response(ublox_info.fw_version,
                                  sizeof(ublox_info.fw_version),
                                  p_command_buffer,
                                  command_length,
                                  p_response_buffer,
-                                 response_length);
-}
-
-/**
- * @brief Handler for command response processing for modem and application
- * version request
- *
- * @param p_command_buffer the command sent to the ublox module
- * @param command_length the length of the command string
- * @param p_response_buffer the response from the ublox module
- * @param response_length the length of the response string
- * @return wHalErrorCode BUSY if command not complete yet, NO_ERROR if
- * successful response received, GSM_ERROR if error response received,
- * GSM_UNEXPECTED_RESPONSE if unknown response received
- */
-static wHalErrorCode
-handle_modem_application_version_response(char *   p_command_buffer,
-                                          uint32_t command_length,
-                                          char *   p_response_buffer,
-                                          uint32_t response_length)
-{
-    return handle_store_response(ublox_info.modem_application_version,
-                                 sizeof(ublox_info.modem_application_version),
-                                 p_command_buffer,
-                                 command_length,
-                                 p_response_buffer,
-                                 response_length);
+                                 response_length,
+                                 p_prefix_pattern);
 }
 
 /**
  * @brief Handler for command response processing for IMEI number request
  *
- * @param p_command_buffer the command sent to the ublox module
+ * @param p_command_buffer the command sent to the gsm module
  * @param command_length the length of the command string
- * @param p_response_buffer the response from the ublox module
+ * @param p_response_buffer the response from the gsm module
  * @param response_length the length of the response string
  * @return wHalErrorCode BUSY if command not complete yet, NO_ERROR if
  * successful response received, GSM_ERROR if error response received,
@@ -3724,9 +4570,9 @@ static wHalErrorCode handle_imei_response(char *   p_command_buffer,
 /**
  * @brief Handler for command response processing for IMSI number request
  *
- * @param p_command_buffer the command sent to the ublox module
+ * @param p_command_buffer the command sent to the gsm module
  * @param command_length the length of the command string
- * @param p_response_buffer the response from the ublox module
+ * @param p_response_buffer the response from the gsm module
  * @param response_length the length of the response string
  * @return wHalErrorCode BUSY if command not complete yet, NO_ERROR if
  * successful response received, GSM_ERROR if error response received,
@@ -3748,9 +4594,9 @@ static wHalErrorCode handle_cimi_response(char *   p_command_buffer,
 /**
  * @brief Handler for command response processing for ICCID number request
  *
- * @param p_command_buffer the command sent to the ublox module
+ * @param p_command_buffer the command sent to the gsm module
  * @param command_length the length of the command string
- * @param p_response_buffer the response from the ublox module
+ * @param p_response_buffer the response from the gsm module
  * @param response_length the length of the response string
  * @return wHalErrorCode BUSY if command not complete yet, NO_ERROR if
  * successful response received, GSM_ERROR if error response received,
@@ -3774,9 +4620,9 @@ static wHalErrorCode handle_ccid_response(char *   p_command_buffer,
 /**
  * @brief Handler for +COPS command response processing
  *
- * @param p_command_buffer the command sent to the ublox module
+ * @param p_command_buffer the command sent to the gsm module
  * @param command_length the length of the command string
- * @param p_response_buffer the response from the ublox module
+ * @param p_response_buffer the response from the gsm module
  * @param response_length the length of the response string
  * @return wHalErrorCode BUSY if command not complete yet, NO_ERROR if
  * successful response received, GSM_ERROR if error response received,
@@ -3914,9 +4760,9 @@ static wHalErrorCode handle_cops_read_response(char *   p_command_buffer,
 /**
  * @brief Handler for +CGATT command response processing
  *
- * @param p_command_buffer the command sent to the ublox module
+ * @param p_command_buffer the command sent to the gsm module
  * @param command_length the length of the command string
- * @param p_response_buffer the response from the ublox module
+ * @param p_response_buffer the response from the gsm module
  * @param response_length the length of the response string
  * @return wHalErrorCode BUSY if command not complete yet, NO_ERROR if
  * successful response received, GSM_ERROR if error response received,
@@ -4000,9 +4846,9 @@ static wHalErrorCode handle_cgatt_read_response(char *   p_command_buffer,
 /**
  * @brief Handler for +CGACT command response processing
  *
- * @param p_command_buffer the command sent to the ublox module
+ * @param p_command_buffer the command sent to the gsm module
  * @param command_length the length of the command string
- * @param p_response_buffer the response from the ublox module
+ * @param p_response_buffer the response from the gsm module
  * @param response_length the length of the response string
  * @return wHalErrorCode BUSY if command not complete yet, NO_ERROR if
  * successful response received, GSM_ERROR if error response received,
@@ -4107,12 +4953,13 @@ static wHalErrorCode handle_cgact_read_response(char *   p_command_buffer,
     return error_code;
 }
 
+#if !(SIMCOM)
 /**
  * @brief Handler for +CGDCONT command response processing
  *
- * @param p_command_buffer the command sent to the ublox module
+ * @param p_command_buffer the command sent to the gsm module
  * @param command_length the length of the command string
- * @param p_response_buffer the response from the ublox module
+ * @param p_response_buffer the response from the gsm module
  * @param response_length the length of the response string
  * @return wHalErrorCode BUSY if command not complete yet, NO_ERROR if
  * successful response received, GSM_ERROR if error response received,
@@ -4257,13 +5104,127 @@ static wHalErrorCode handle_cgdcont_read_response(char *   p_command_buffer,
 
     return error_code;
 }
+#else
+/**
+ * @brief Handler for +CGPADDR command response processing
+ *
+ * @param p_command_buffer the command sent to the gsm module
+ * @param command_length the length of the command string
+ * @param p_response_buffer the response from the gsm module
+ * @param response_length the length of the response string
+ * @return wHalErrorCode BUSY if command not complete yet, NO_ERROR if
+ * successful response received, GSM_ERROR if error response received,
+ * GSM_UNEXPECTED_RESPONSE if unknown response received
+ * @return wHalErrorCode
+ */
+static wHalErrorCode handle_cgpaddr_read_response(char *p_command_buffer,
+                                                  uint32_t command_length,
+                                                  char *p_response_buffer,
+                                                  uint32_t response_length)
+{
+    wHalErrorCode error_code = wHalErrorCode::GSM_UNEXPECTED_RESPONSE;
+    bool error_code_valid;
+
+    if (response_precheck(p_response_buffer,
+                          response_length,
+                          error_code,
+                          error_code_valid))
+    {
+        if (error_code_valid)
+        {
+            return error_code;
+        }
+        else
+        {
+            do
+            {
+                const char prefix_pattern[] = "\\+CGPADDR\\s*:\\s*";
+                int match_length;
+                int match_index;
+
+                // Check if expected prefix has shown up
+                match_index = re_match(prefix_pattern,
+                                       p_response_buffer,
+                                       response_length,
+                                       &match_length);
+
+                if (match_index == RE_NO_MATCH_INDEX)
+                {
+                    break;
+                }
+
+                // Skip over prefix
+                adjust_string_buffer_position(p_response_buffer,
+                                              response_length,
+                                              match_index + match_length);
+
+                // Get PDP context ID
+                pdp_context_id_t cid = parse_pdp_context_id(p_response_buffer,
+                                                            response_length,
+                                                            match_length);
+
+                // If we could not parse the pdp context id or it is not the
+                // pdp context that was configured earlier, then break
+                if ((cid == INVALID_PDP_CONTEXT_ID) ||
+                    (cid != DEFAULT_PDP_CONTEXT_ID))
+                {
+                    break;
+                }
+
+                // Skip over PDP context ID
+                adjust_string_buffer_position(p_response_buffer,
+                                              response_length,
+                                              match_length);
+
+                // Skip over spaces and commas
+                skip_comma_spaces(p_response_buffer, response_length);
+
+                match_index = parse_pdp_address(p_response_buffer,
+                                                response_length,
+                                                match_length);
+
+                if (match_index == RE_NO_MATCH_INDEX)
+                {
+                    break;
+                }
+
+                // An invalid ip address is unexpected
+                // If the ip address is invalid, then we need to reconfigure
+                // the pdp context
+                if (!check_pdp_address_valid(p_response_buffer + match_index,
+                                             match_length))
+                {
+                    init_tracker.deactivation_needed = true;
+                    init_tracker.activation_needed = true;
+                }
+
+                // Don't include quotes in pdp address parsing
+                SYSTEM_ASSERT_GT(match_length, 2);
+                match_index += 1;
+                match_length -= 2;
+
+                // Copy over pdp address
+                memcpy(ublox_info.pdp_address,
+                       p_response_buffer + match_index,
+                       match_length);
+                ublox_info.pdp_address[match_length] = NULL_TERMINATOR;
+
+                // Wait for OK response
+                error_code = wHalErrorCode::BUSY;
+            } while (false);
+        }
+    }
+
+    return error_code;
+}
+#endif
 
 /**
  * @brief Handler for +CFUN command response processing
  *
- * @param p_command_buffer the command sent to the ublox module
+ * @param p_command_buffer the command sent to the gsm module
  * @param command_length the length of the command string
- * @param p_response_buffer the response from the ublox module
+ * @param p_response_buffer the response from the gsm module
  * @param response_length the length of the response string
  * @return wHalErrorCode BUSY if command not complete yet, NO_ERROR if
  * successful response received, GSM_ERROR if error response received,
@@ -4297,9 +5258,9 @@ static wHalErrorCode handle_reattach_response(char *   p_command_buffer,
 /**
  * @brief Handler for +CGACT command response processing
  *
- * @param p_command_buffer the command sent to the ublox module
+ * @param p_command_buffer the command sent to the gsm module
  * @param command_length the length of the command string
- * @param p_response_buffer the response from the ublox module
+ * @param p_response_buffer the response from the gsm module
  * @param response_length the length of the response string
  * @return wHalErrorCode BUSY if command not complete yet, NO_ERROR if
  * successful response received, GSM_ERROR if error response received,
@@ -4337,12 +5298,13 @@ static wHalErrorCode handle_cgact_response(char *   p_command_buffer,
     return error;
 }
 
+#if !(SIMCOM)
 /**
  * @brief Handler for +UBANDMASK command response processing
  *
- * @param p_command_buffer the command sent to the ublox module
+ * @param p_command_buffer the command sent to the gsm module
  * @param command_length the length of the command string
- * @param p_response_buffer the response from the ublox module
+ * @param p_response_buffer the response from the gsm module
  * @param response_length the length of the response string
  * @return wHalErrorCode BUSY if command not complete yet, NO_ERROR if
  * successful response received, GSM_ERROR if error response received,
@@ -4482,13 +5444,14 @@ static wHalErrorCode handle_uband_mask_read_response(char *   p_command_buffer,
 
     return error;
 }
+#endif
 
 /**
  * @brief Handler for +CUSD command response processing
  *
- * @param p_command_buffer the command sent to the ublox module
+ * @param p_command_buffer the command sent to the gsm module
  * @param command_length the length of the command string
- * @param p_response_buffer the response from the ublox module
+ * @param p_response_buffer the response from the gsm module
  * @param response_length the length of the response string
  * @return wHalErrorCode BUSY if command not complete yet, NO_ERROR if
  * successful response received, GSM_ERROR if error response received,
@@ -4518,9 +5481,9 @@ static wHalErrorCode handle_cusd_response(char *   p_command_buffer,
 /**
  * @brief Handler for +CSQ command response processing
  *
- * @param p_command_buffer the command sent to the ublox module
+ * @param p_command_buffer the command sent to the gsm module
  * @param command_length the length of the command string
- * @param p_response_buffer the response from the ublox module
+ * @param p_response_buffer the response from the gsm module
  * @param response_length the length of the response string
  * @return wHalErrorCode BUSY if command not complete yet, NO_ERROR if
  * successful response received, GSM_ERROR if error response received,
@@ -4676,9 +5639,9 @@ static wHalErrorCode handle_signal_quality_response(char *   p_command_buffer,
 /**
  * @brief Handler for +CESQ command response processing
  *
- * @param p_command_buffer the command sent to the ublox module
+ * @param p_command_buffer the command sent to the gsm module
  * @param command_length the length of the command string
- * @param p_response_buffer the response from the ublox module
+ * @param p_response_buffer the response from the gsm module
  * @param response_length the length of the response string
  * @return wHalErrorCode BUSY if command not complete yet, NO_ERROR if
  * successful response received, GSM_ERROR if error response received,
@@ -4771,9 +5734,9 @@ handle_extended_signal_quality_response(char *   p_command_buffer,
 /**
  * @brief Handler for +UTEMP command response processing
  *
- * @param p_command_buffer the command sent to the ublox module
+ * @param p_command_buffer the command sent to the gsm module
  * @param command_length the length of the command string
- * @param p_response_buffer the response from the ublox module
+ * @param p_response_buffer the response from the gsm module
  * @param response_length the length of the response string
  * @return wHalErrorCode BUSY if command not complete yet, NO_ERROR if
  * successful response received, GSM_ERROR if error response received,
@@ -4800,10 +5763,14 @@ static wHalErrorCode handle_temperature_response(char *   p_command_buffer,
         {
             do
             {
+#if (SIMCOM)
+                const char prefix_pattern[] = "\\+CMTE\\s*:\\s*";
+#else
                 const char prefix_pattern[] = "\\+UTEMP\\s*:\\s*";
+#endif
 
-                int        match_length;
-                int        match_index;
+                int match_length;
+                int match_index;
 
                 // Check if expected prefix has shown up
                 match_index = re_match(prefix_pattern,
@@ -4826,7 +5793,37 @@ static wHalErrorCode handle_temperature_response(char *   p_command_buffer,
                                        p_response_buffer,
                                        response_length,
                                        &match_length);
+#if (SIMCOM)
+                // skip over
+                adjust_string_buffer_position(p_response_buffer,
+                                              response_length,
+                                              match_index + match_length);
 
+                match_index = re_match("-?\\d+\\.?\\d?",
+                                       p_response_buffer,
+                                       response_length,
+                                       &match_length);
+
+                if (match_index != RE_NO_MATCH_INDEX)
+                {
+                    ublox_info.temperature =
+                        10 * atoi(&p_response_buffer[match_index]);
+
+                    // See if there are any digits after the decimal point
+                    match_index = re_match("\\.\\d",
+                                           p_response_buffer,
+                                           response_length,
+                                           &match_length);
+
+                    if (match_index != RE_NO_MATCH_INDEX)
+                    {
+                        // convert char to int
+                        ublox_info.temperature +=
+                            p_response_buffer[match_index + 1] - '0';
+                    }
+                }
+
+#else
                 if (match_index == RE_NO_MATCH_INDEX)
                 {
                     break;
@@ -4834,9 +5831,10 @@ static wHalErrorCode handle_temperature_response(char *   p_command_buffer,
 
                 // Get field
                 ublox_info.temperature = atoi(&p_response_buffer[match_index]);
+#endif
 
                 // Wait for OK response
-                error                  = wHalErrorCode::BUSY;
+                error = wHalErrorCode::BUSY;
 
             } while (false);
         }
@@ -4845,12 +5843,13 @@ static wHalErrorCode handle_temperature_response(char *   p_command_buffer,
     return error;
 }
 
+#if !(SIMCOM)
 /**
  * @brief Handler for +UPSV command response processing
  *
- * @param p_command_buffer the command sent to the ublox module
+ * @param p_command_buffer the command sent to the gsm module
  * @param command_length the length of the command string
- * @param p_response_buffer the response from the ublox module
+ * @param p_response_buffer the response from the gsm module
  * @param response_length the length of the response string
  * @return wHalErrorCode BUSY if command not complete yet, NO_ERROR if
  * successful response received, GSM_ERROR if error response received,
@@ -4924,13 +5923,14 @@ static wHalErrorCode handle_power_saving_response(char *   p_command_buffer,
 
     return error;
 }
+#endif
 
 /**
  * @brief Handler for +CLCK command response processing
  *
- * @param p_command_buffer the command sent to the ublox module
+ * @param p_command_buffer the command sent to the gsm module
  * @param command_length the length of the command string
- * @param p_response_buffer the response from the ublox module
+ * @param p_response_buffer the response from the gsm module
  * @param response_length the length of the response string
  * @return wHalErrorCode BUSY if command not complete yet, NO_ERROR if
  * successful response received, GSM_ERROR if error response received,
@@ -5009,9 +6009,9 @@ static wHalErrorCode handle_facility_lock_response(char *   p_command_buffer,
 /**
  * @brief Handler for +CPIN command response processing
  *
- * @param p_command_buffer the command sent to the ublox module
+ * @param p_command_buffer the command sent to the gsm module
  * @param command_length the length of the command string
- * @param p_response_buffer the response from the ublox module
+ * @param p_response_buffer the response from the gsm module
  * @param response_length the length of the response string
  * @return wHalErrorCode BUSY if command not complete yet, NO_ERROR if
  * successful response received, GSM_ERROR if error response received,
@@ -5063,9 +6063,9 @@ static wHalErrorCode handle_sim_pin_status(char *   p_command_buffer,
 /**
  * @brief Handler for +CCLK command response processing
  *
- * @param p_command_buffer the command sent to the ublox module
+ * @param p_command_buffer the command sent to the gsm module
  * @param command_length the length of the command string
- * @param p_response_buffer the response from the ublox module
+ * @param p_response_buffer the response from the gsm module
  * @param response_length the length of the response string
  * @return wHalErrorCode BUSY if command not complete yet, NO_ERROR if
  * successful response received, GSM_ERROR if error response received,
@@ -5137,13 +6137,14 @@ static wHalErrorCode handle_real_time_clock_response(char *   p_command_buffer,
     return error;
 }
 
+#if !(SIMCOM)
 /**
  * @brief Handler for +ULSTFILE on initialization time command response
  * processing
  *
- * @param p_command_buffer the command sent to the ublox module
+ * @param p_command_buffer the command sent to the gsm module
  * @param command_length the length of the command string
- * @param p_response_buffer the response from the ublox module
+ * @param p_response_buffer the response from the gsm module
  * @param response_length the length of the response string
  * @return wHalErrorCode BUSY if command not complete yet, NO_ERROR if
  * successful response received, GSM_ERROR if error response received,
@@ -5240,6 +6241,7 @@ handle_init_list_files_for_delete_response(char *   p_command_buffer,
 
     return error;
 }
+#endif
 
 /**
  * @brief Check that the SMS tracker is in the expected state for a
@@ -5263,9 +6265,9 @@ static void assert_sms_read_response_state(void)
 /**
  * @brief Handler for +CMGR command response
  *
- * @param p_command_buffer the command sent to the ublox module
+ * @param p_command_buffer the command sent to the gsm module
  * @param command_length the length of the command string
- * @param p_response_buffer the response from the ublox module
+ * @param p_response_buffer the response from the gsm module
  * @param response_length the length of the response string
  * @return wHalErrorCode BUSY if command not complete yet, NO_ERROR if
  * successful response received, GSM_ERROR if error response received,
@@ -5357,9 +6359,9 @@ static wHalErrorCode handle_sms_read_response(char *   p_command_buffer,
 /**
  * @brief Handler for +CMGL command response
  *
- * @param p_command_buffer the command sent to the ublox module
+ * @param p_command_buffer the command sent to the gsm module
  * @param command_length the length of the command string
- * @param p_response_buffer the response from the ublox module
+ * @param p_response_buffer the response from the gsm module
  * @param response_length the length of the response string
  * @return wHalErrorCode BUSY if command not complete yet, NO_ERROR if
  * successful response received, GSM_ERROR if error response received,
@@ -5516,9 +6518,9 @@ static wHalErrorCode handle_list_sms_message_response(char *   p_command_buffer,
 /**
  * @brief Handler for +UDWNFILE command response prompt
  *
- * @param p_command_buffer the command sent to the ublox module
+ * @param p_command_buffer the command sent to the gsm module
  * @param command_length the length of the command string
- * @param p_response_buffer the response from the ublox module
+ * @param p_response_buffer the response from the gsm module
  * @param response_length the length of the response string
  * @return wHalErrorCode BUSY if command not complete yet, NO_ERROR if
  * successful response received, GSM_ERROR if error response received,
@@ -5561,35 +6563,18 @@ static void write_transfer_completion(void)
         request_tracker.sms_tracker.read_write)
     {
         SYSTEM_ASSERT_FALSE(request_tracker.sms_tracker.is_terminated);
-        if (!request_tracker.sms_tracker.is_closing)
-        {
-            SYSTEM_ASSERT_GT(request_tracker.sms_tracker.sms_buffer_size, 0);
-        }
+        SYSTEM_ASSERT_GT(request_tracker.sms_tracker.sms_buffer_size, 0);
         SYSTEM_ASSERT_GTEQ(request_tracker.sms_tracker.transfer_chars_remaining,
                            request_tracker.sms_tracker.sms_buffer_size);
         request_tracker.sms_tracker.transfer_chars_remaining -=
             request_tracker.sms_tracker.sms_buffer_size;
 
+        SYSTEM_ASSERT_EQUAL(
+            request_tracker.sms_tracker.request_chars_remaining,
+            request_tracker.sms_tracker.transfer_chars_remaining);
+
         request_tracker.sms_tracker.p_sms_buffer    = nullptr;
         request_tracker.sms_tracker.sms_buffer_size = 0;
-
-        if (request_tracker.sms_tracker.transfer_chars_remaining == 0)
-        {
-            SYSTEM_ASSERT_TRUE(request_tracker.sms_tracker.terminator_sent);
-            SYSTEM_ASSERT_EQUAL(
-                request_tracker.sms_tracker.request_chars_remaining,
-                0);
-            request_tracker.sms_tracker.is_terminated = true;
-
-            if (request_tracker.sms_tracker.is_closing)
-            {
-                // Reset tracker
-                request_tracker.sms_tracker.terminator_sent = false;
-                request_tracker.sms_tracker.is_terminated   = false;
-                request_tracker.sms_tracker.is_closing      = false;
-                request_tracker.sms_tracker.is_open         = false;
-            }
-        }
     }
     else if (request_tracker.upload_buffer_size > 0)
     {
@@ -5623,9 +6608,9 @@ static void write_transfer_completion(void)
 /**
  * @brief Handler for completion of sending data for +UDWNFILE command
  *
- * @param p_command_buffer the command sent to the ublox module
+ * @param p_command_buffer the command sent to the gsm module
  * @param command_length the length of the command string
- * @param p_response_buffer the response from the ublox module
+ * @param p_response_buffer the response from the gsm module
  * @param response_length the length of the response string
  * @return wHalErrorCode BUSY if command not complete yet, NO_ERROR if
  * successful response received, GSM_ERROR if error response received,
@@ -5651,11 +6636,22 @@ static wHalErrorCode handle_download_completion(char *   p_command_buffer,
 }
 
 /**
+ * @brief Reset SMS send tracker
+ */
+static void reset_sms_send_tracker()
+{
+    request_tracker.sms_tracker.terminator_sent = false;
+    request_tracker.sms_tracker.is_terminated   = false;
+    request_tracker.sms_tracker.is_closing      = false;
+    request_tracker.sms_tracker.is_open         = false;
+}
+
+/**
  * @brief Handler for completion of sending data for +CMGS command
  *
- * @param p_command_buffer the command sent to the ublox module
+ * @param p_command_buffer the command sent to the gsm module
  * @param command_length the length of the command string
- * @param p_response_buffer the response from the ublox module
+ * @param p_response_buffer the response from the gsm module
  * @param response_length the length of the response string
  * @return wHalErrorCode BUSY if command not complete yet, NO_ERROR if
  * successful response received, GSM_ERROR if error response received,
@@ -5666,26 +6662,83 @@ static wHalErrorCode handle_sms_response(char *   p_command_buffer,
                                          char *   p_response_buffer,
                                          uint32_t response_length)
 {
-    wHalErrorCode error = handle_generic_response(p_command_buffer,
-                                                  command_length,
-                                                  p_response_buffer,
-                                                  response_length);
 
-    if ((error == wHalErrorCode::NO_ERROR) ||
-        (error == wHalErrorCode::GSM_ERROR))
+    wHalErrorCode error_code = wHalErrorCode::GSM_UNEXPECTED_RESPONSE;
+    bool          error_code_valid;
+
+    if (response_precheck(p_response_buffer,
+                          response_length,
+                          error_code,
+                          error_code_valid))
     {
-        write_transfer_completion();
+        if (error_code_valid)
+        {
+            if (error_code == wHalErrorCode::GSM_ERROR)
+            {
+                // For now, just ignore errors and continue
+                SYSTEM_ASSERT_TRUE(request_tracker.sms_tracker.terminator_sent);
+                SYSTEM_ASSERT_FALSE(request_tracker.sms_tracker.is_terminated);
+                request_tracker.sms_tracker.is_terminated = true;
+
+                if (request_tracker.sms_tracker.is_closing)
+                {
+                    // Reset tracker
+                    reset_sms_send_tracker();
+                }
+            }
+
+            return error_code;
+        }
+        else
+        {
+            const char *prefix_pattern = "\\+CMGS\\s*:\\s*";
+
+            int         match_length;
+            int         match_index = re_match(prefix_pattern,
+                                       p_response_buffer,
+                                       response_length,
+                                       &match_length);
+
+            if (match_index != RE_NO_MATCH_INDEX)
+            {
+                SYSTEM_ASSERT_TRUE(request_tracker.sms_tracker.is_open);
+                SYSTEM_ASSERT_TRUE(request_tracker.sms_tracker.terminator_sent);
+                SYSTEM_ASSERT_EQUAL(request_tracker.sms_tracker.sms_buffer_size,
+                                    0);
+                SYSTEM_ASSERT_EQUAL(
+                    request_tracker.sms_tracker.transfer_chars_remaining,
+                    0);
+                SYSTEM_ASSERT_EQUAL(
+                    request_tracker.sms_tracker.request_chars_remaining,
+                    0);
+                SYSTEM_ASSERT_EQUAL(request_tracker.sms_tracker.sms_buffer_size,
+                                    0);
+
+                SYSTEM_ASSERT_FALSE(request_tracker.sms_tracker.is_terminated);
+                request_tracker.sms_tracker.is_terminated = true;
+
+                if (request_tracker.sms_tracker.is_closing)
+                {
+                    // Reset tracker
+                    reset_sms_send_tracker();
+                }
+
+                // Wait for OK response
+                error_code = wHalErrorCode::BUSY;
+            }
+        }
     }
 
-    return error;
+    return error_code;
 }
 
+#if !(SIMCOM)
 /**
- * @brief Handler for completion of deleting file on ublox filesystem
+ * @brief Handler for completion of deleting file on gsm filesystem
  *
- * @param p_command_buffer the command sent to the ublox module
+ * @param p_command_buffer the command sent to the gsm module
  * @param command_length the length of the command string
- * @param p_response_buffer the response from the ublox module
+ * @param p_response_buffer the response from the gsm module
  * @param response_length the length of the response string
  * @return wHalErrorCode BUSY if command not complete yet, NO_ERROR if
  * successful response received, GSM_ERROR if error response received,
@@ -5718,13 +6771,14 @@ static wHalErrorCode handle_delete_file_response(char *   p_command_buffer,
 
     return error;
 }
+#endif
 
 /**
  * @brief Handler for parsing +UHTTPER response
  *
- * @param p_command_buffer the command sent to the ublox module
+ * @param p_command_buffer the command sent to the gsm module
  * @param command_length the length of the command string
- * @param p_response_buffer the response from the ublox module
+ * @param p_response_buffer the response from the gsm module
  * @param response_length the length of the response string
  * @return wHalErrorCode BUSY if command not complete yet, NO_ERROR if
  * successful response received, GSM_ERROR if error response received,
@@ -5998,18 +7052,31 @@ static wHalErrorCode check_for_response(ublox_response_func_t response_handler)
             break;
         }
 
-        // Check if character matches any of the possible accepted response
-        // terminators
-        for (uint32_t terminator_index = 0;
-             terminator_index < NUM_RESPONSE_TERMINATORS;
-             terminator_index++)
+        if (command_tracker.response_terminator_flags.bit.s3 &&
+            (response_char == S3_CHARACTER))
         {
-            if (response_char ==
-                command_tracker.response_terminator[terminator_index])
-            {
-                found_response_terminator = true;
-                break;
-            }
+            found_response_terminator = true;
+        }
+        else if (command_tracker.response_terminator_flags.bit.s4 &&
+                 (response_char == S4_CHARACTER))
+        {
+            found_response_terminator = true;
+        }
+        else if (command_tracker.response_terminator_flags.bit
+                     .download_prompt &&
+                 (response_char == DOWNLOAD_RESPONSE_CHARACTER))
+        {
+            found_response_terminator = true;
+        }
+        else if (command_tracker.response_terminator_flags.bit.space &&
+                 (response_char == ' '))
+        {
+            found_response_terminator = true;
+        }
+        else if (command_tracker.response_terminator_flags.bit.ignore &&
+                 (response_char == IGNORE_CHARACTER))
+        {
+            found_response_terminator = true;
         }
     }
 
@@ -6198,7 +7265,7 @@ static wHalErrorCode check_for_response(ublox_response_func_t response_handler)
 }
 
 /**
- * @brief Send command to the ublox module over UART
+ * @brief Send command to the gsm module over UART
  *
  * @tparam Args typename for array of set value args
  * @param p_command_buffer command write buffer
@@ -6299,7 +7366,7 @@ wHalErrorCode send_command(char *            p_command_buffer,
 }
 
 /**
- * @brief Send command to the ublox module over UART
+ * @brief Send command to the gsm module over UART
  *
  * @param p_command_buffer command write buffer
  * @param buffer_size size of command buffer in bytes
@@ -6320,6 +7387,88 @@ static wHalErrorCode generic_send_command(char *   p_command_buffer,
                         p_info->p_set_value);
 }
 
+/**
+ * @brief Send command to the gsm module over UART
+ *
+ * @param p_command_buffer command write buffer
+ * @param buffer_size size of command buffer in bytes
+ * @param p_info command information to prepare into write buffer
+ * @return wHalErrorCode UART_WRITE_FAILED if failed to write, BUSY if
+ * another write is occurring, UART_WRITE_COMPLETE if write completed,
+ * NO_ERROR otherwise
+ */
+static wHalErrorCode send_cereg_command(char *   p_command_buffer,
+                                        uint32_t buffer_size,
+                                        const ublox_command_info_st *p_info)
+{
+    if (!interface_params.data_enabled)
+    {
+        return wHalErrorCode::GSM_SKIP_COMMAND;
+    }
+    return send_command(p_command_buffer,
+                        buffer_size,
+                        p_info->p_command,
+                        p_info->command_length,
+                        p_info->type,
+                        p_info->p_set_value);
+}
+
+#if (SIMCOM)
+/**
+ * @brief Send command to the gsm module over UART
+ *
+ * @param p_command_buffer command write buffer
+ * @param buffer_size size of command buffer in bytes
+ * @param p_info command information to prepare into write buffer
+ * @return wHalErrorCode UART_WRITE_FAILED if failed to write, BUSY if
+ * another write is occurring, UART_WRITE_COMPLETE if write completed,
+ * NO_ERROR otherwise
+ */
+static wHalErrorCode send_cgpaddr_command(char *   p_command_buffer,
+                                          uint32_t buffer_size,
+                                          const ublox_command_info_st *p_info)
+{
+    if (!interface_params.data_enabled)
+    {
+        return wHalErrorCode::GSM_SKIP_COMMAND;
+    }
+    return send_command(p_command_buffer,
+                        buffer_size,
+                        p_info->p_command,
+                        p_info->command_length,
+                        p_info->type,
+                        p_info->p_set_value);
+}
+#endif
+
+/**
+ * @brief Send command to the gsm module over UART
+ *
+ * @param p_command_buffer command write buffer
+ * @param buffer_size size of command buffer in bytes
+ * @param p_info command information to prepare into write buffer
+ * @return wHalErrorCode UART_WRITE_FAILED if failed to write, BUSY if
+ * another write is occurring, UART_WRITE_COMPLETE if write completed,
+ * NO_ERROR otherwise
+ */
+static wHalErrorCode get_local_time(char *   p_command_buffer,
+                                    uint32_t buffer_size,
+                                    const ublox_command_info_st *p_info)
+{
+    if (!is_sim800l_module())
+    {
+        return wHalErrorCode::GSM_SKIP_COMMAND;
+    }
+
+    return send_command(p_command_buffer,
+                        buffer_size,
+                        p_info->p_command,
+                        p_info->command_length,
+                        p_info->type,
+                        p_info->p_set_value);
+}
+
+#if !(SIMCOM)
 /**
  * @brief Send command to disable message waiting indicator URC
  *
@@ -6381,7 +7530,7 @@ enable_signalling_connection_status(char *   p_command_buffer,
 }
 
 /**
- * @brief Send command to the ublox module over UART to setup uart frame
+ * @brief Send command to the gsm module over UART to setup uart frame
  *
  * @param p_command_buffer command write buffer
  * @param buffer_size size of command buffer in bytes
@@ -6408,9 +7557,10 @@ static wHalErrorCode send_uart_parity_setup(char *   p_command_buffer,
                             p_info->p_set_value);
     }
 }
+#endif
 
 /**
- * @brief Send command to the ublox module over UART to set uart baud rate
+ * @brief Send command to the gsm module over UART to set uart baud rate
  *
  * @param p_command_buffer command write buffer
  * @param buffer_size size of command buffer in bytes
@@ -6440,7 +7590,7 @@ static wHalErrorCode send_uart_baud_setup(char *   p_command_buffer,
 }
 
 /**
- * @brief Send command to the ublox module over UART to get temperature
+ * @brief Send command to the gsm module over UART to get temperature
  *
  * @param p_command_buffer command write buffer
  * @param buffer_size size of command buffer in bytes
@@ -6453,11 +7603,21 @@ static wHalErrorCode get_temperature(char *   p_command_buffer,
                                      uint32_t buffer_size,
                                      const ublox_command_info_st *p_info)
 {
-    if (!is_lara_R6_module())
+    if (is_lara_R2_module() || is_sara_module())
     {
         // Workaround for SARA and LARA-R2
         // They do not support AT+UTEMP command, so skip this step
         return wHalErrorCode::GSM_SKIP_COMMAND;
+    }
+    else if (is_sim800l_module())
+    {
+        // Send AT+CMTE command
+        return send_command(p_command_buffer,
+                            buffer_size,
+                            p_info->p_command,
+                            p_info->command_length,
+                            p_info->type,
+                            p_info->p_set_value);
     }
     else
     {
@@ -6472,7 +7632,7 @@ static wHalErrorCode get_temperature(char *   p_command_buffer,
 }
 
 /**
- * @brief Send command to the ublox module over UART to get signal quality
+ * @brief Send command to the gsm module over UART to get signal quality
  *
  * @param p_command_buffer command write buffer
  * @param buffer_size size of command buffer in bytes
@@ -6486,7 +7646,7 @@ get_extended_signal_quality(char *                       p_command_buffer,
                             uint32_t                     buffer_size,
                             const ublox_command_info_st *p_info)
 {
-    if (is_sara_module())
+    if (!interface_params.data_enabled)
     {
         // Workaround for SARA
         // SARA does not support AT+CESQ command, so skip this step
@@ -6504,6 +7664,7 @@ get_extended_signal_quality(char *                       p_command_buffer,
     }
 }
 
+#if !(SIMCOM)
 /**
  * @brief Read the configured bands for this modem
  *
@@ -6592,6 +7753,7 @@ send_uband_mask_write_command(char *                       p_command_buffer,
                             band_mask_2);
     }
 }
+#endif //!(SIMCOM)
 
 /**
  * @brief Set the apn name for the operator
@@ -6618,8 +7780,9 @@ static wHalErrorCode set_apn_name(char *                       p_command_buffer,
         OPERATOR_APNS[static_cast<int>(init_tracker.operator_type)]);
 }
 
+#if !(SIMCOM)
 /**
- * @brief Send command to the ublox module over UART to set http server name
+ * @brief Send command to the gsm module over UART to set http server name
  *
  * @param p_command_buffer command write buffer
  * @param buffer_size size of command buffer in bytes
@@ -6655,7 +7818,7 @@ static wHalErrorCode set_http_server_name(char *   p_command_buffer,
 }
 
 /**
- * @brief Send command to the ublox module over UART to set http server port
+ * @brief Send command to the gsm module over UART to set http server port
  *
  * @param p_command_buffer command write buffer
  * @param buffer_size size of command buffer in bytes
@@ -6678,7 +7841,7 @@ static wHalErrorCode set_http_server_port(char *   p_command_buffer,
 }
 
 /**
- * @brief Send command to the ublox module over UART to set http request_timeout
+ * @brief Send command to the gsm module over UART to set http request_timeout
  *
  * @param p_command_buffer command write buffer
  * @param buffer_size size of command buffer in bytes
@@ -6699,9 +7862,10 @@ static wHalErrorCode set_http_timeout(char *   p_command_buffer,
                         p_info->p_set_value,
                         GSM_COMMAND_TIMEOUT_SECONDS);
 }
+#endif // !(SIMCOM)
 
 /**
- * @brief Send +CMGS command to the ublox module over UART to send SMS message
+ * @brief Send +CMGS command to the gsm module over UART to send SMS message
  *
  * @param p_command_buffer command write buffer
  * @param buffer_size size of command buffer in bytes
@@ -6727,7 +7891,7 @@ static wHalErrorCode start_sms(char *                       p_command_buffer,
 }
 
 /**
- * @brief Send SMS data to the ublox module over UART to send SMS message
+ * @brief Send SMS data to the gsm module over UART to send SMS message
  *
  * @param p_command_buffer command write buffer
  * @param buffer_size size of command buffer in bytes
@@ -6751,7 +7915,7 @@ static wHalErrorCode send_sms_data(char *   p_command_buffer,
 }
 
 /**
- * @brief Send SMS terminator to the ublox module over UART to send SMS message
+ * @brief Send SMS terminator to the gsm module over UART to send SMS message
  *
  * @param p_command_buffer command write buffer
  * @param buffer_size size of command buffer in bytes
@@ -6774,8 +7938,8 @@ static wHalErrorCode send_sms_terminator(char *   p_command_buffer,
 }
 
 /**
- * @brief Send command to the ublox module over UART to write data to the
- * ublox filesystem
+ * @brief Send command to the gsm module over UART to write data to the
+ * gsm filesystem
  *
  * @param p_command_buffer command write buffer
  * @param buffer_size size of command buffer in bytes
@@ -6814,7 +7978,7 @@ static wHalErrorCode write_to_ublox_file(char *   p_command_buffer,
 }
 
 /**
- * @brief Send write data to the ublox filesystem
+ * @brief Send write data to the gsm filesystem
  *
  * @param p_command_buffer command write buffer
  * @param buffer_size size of command buffer in bytes
@@ -6837,7 +8001,7 @@ send_data_to_ublox_file(char *                       p_command_buffer,
 }
 
 /**
- * @brief Send post command data to the ublox filesystem
+ * @brief Send post command data to the gsm module
  *
  * @param p_command_buffer command write buffer
  * @param buffer_size size of command buffer in bytes
@@ -6901,7 +8065,7 @@ static wHalErrorCode send_post_command(char *   p_command_buffer,
 }
 
 /**
- * @brief Send delete file command data to the ublox filesystem
+ * @brief Send delete file command data to the gsm filesystem
  *
  * @param p_command_buffer command write buffer
  * @param buffer_size size of command buffer in bytes
@@ -6921,13 +8085,28 @@ send_init_delete_file_command(char *                       p_command_buffer,
         LOG_MSG_WITH_ARGS(TraceFile::W_HAL_GSM_CPP,
                           "Deleting file %s\n",
                           scratch_buffer);
-        return send_command(p_command_buffer,
-                            buffer_size,
-                            p_info->p_command,
-                            p_info->command_length,
-                            p_info->type,
-                            p_info->p_set_value,
-                            scratch_buffer);
+
+        if (is_sim7600ei_module())
+        {
+            // All files will be deleted in one command
+            init_tracker.has_files_to_delete = false;
+            return send_command(p_command_buffer,
+                                buffer_size,
+                                p_info->p_command,
+                                p_info->command_length,
+                                p_info->type,
+                                p_info->p_set_value);
+        }
+        else
+        {
+            return send_command(p_command_buffer,
+                                buffer_size,
+                                p_info->p_command,
+                                p_info->command_length,
+                                p_info->type,
+                                p_info->p_set_value,
+                                scratch_buffer);
+        }
     }
     else
     {
@@ -6937,7 +8116,7 @@ send_init_delete_file_command(char *                       p_command_buffer,
 }
 
 /**
- * @brief Send delete file command data to the ublox filesystem
+ * @brief Send delete file command data to the gsm filesystem
  *
  * @param p_command_buffer command write buffer
  * @param buffer_size size of command buffer in bytes
@@ -6974,7 +8153,7 @@ send_delete_file_command(char *                       p_command_buffer,
 }
 
 /**
- * @brief Send read SMS command data to the ublox filesystem
+ * @brief Send read SMS command data to the gsm module
  *
  * @param p_command_buffer command write buffer
  * @param buffer_size size of command buffer in bytes
@@ -6987,6 +8166,9 @@ static wHalErrorCode send_sms_read_command(char *   p_command_buffer,
                                            uint32_t buffer_size,
                                            const ublox_command_info_st *p_info)
 {
+    // Update last received time
+    w_hal_rtc_get_time(request_tracker.sms_tracker.last_received_time);
+
     if (init_tracker.oldest_valid_sms_index == INVALID_SMS_INDEX)
     {
         SYSTEM_ASSERT_FALSE(request_tracker.sms_tracker.read_completed);
@@ -7005,7 +8187,7 @@ static wHalErrorCode send_sms_read_command(char *   p_command_buffer,
 }
 
 /**
- * @brief Send delete sms command data to the ublox filesystem
+ * @brief Send delete sms command data to the gsm module
  *
  * @param p_command_buffer command write buffer
  * @param buffer_size size of command buffer in bytes
@@ -7039,7 +8221,7 @@ send_sms_delete_after_read_command(char *   p_command_buffer,
 }
 
 /**
- * @brief Send delete sms command data to the ublox filesystem
+ * @brief Send delete sms command data to the gsm module
  *
  * @param p_command_buffer command write buffer
  * @param buffer_size size of command buffer in bytes
@@ -7073,7 +8255,7 @@ send_sms_delete_command(char *                       p_command_buffer,
 }
 
 /**
- * @brief Send command sequence serially to the ublox module and
+ * @brief Send command sequence serially to the gsm module and
  * handle response after each command
  *
  * @param command_sequence_tracker Command sequence tracker
@@ -7192,9 +8374,8 @@ static void send_sequence(command_sequence_tracker_st &command_sequence_tracker,
                                      sizeof(valid_errors) /
                                          sizeof(wHalErrorCode));
 
-                memcpy(command_tracker.response_terminator,
-                       p_sequence[index].response_terminator,
-                       sizeof(p_sequence[index].response_terminator));
+                command_tracker.response_terminator_flags =
+                    p_sequence[index].response_terminator_flags;
                 command_tracker.command_state =
                     command_state_t::WAITING_FOR_RESPONSE;
                 // FALL-THROUGH
@@ -7361,16 +8542,16 @@ static void
 w_hal_gsm_get_deactivation_sequence(const ublox_command_info_st *&p_sequence,
                                     uint32_t &num_commands_in_sequence)
 {
-    if (is_lara_R6_module())
+    if (is_lara_R2_module() || is_sara_module())
     {
-        p_sequence               = external_pdp_deactivation_sequence;
-        num_commands_in_sequence = sizeof(external_pdp_deactivation_sequence) /
+        p_sequence               = internal_pdp_deactivation_sequence;
+        num_commands_in_sequence = sizeof(internal_pdp_deactivation_sequence) /
                                    sizeof(ublox_command_info_st);
     }
     else
     {
-        p_sequence               = internal_pdp_deactivation_sequence;
-        num_commands_in_sequence = sizeof(internal_pdp_deactivation_sequence) /
+        p_sequence               = external_pdp_deactivation_sequence;
+        num_commands_in_sequence = sizeof(external_pdp_deactivation_sequence) /
                                    sizeof(ublox_command_info_st);
     }
 }
@@ -7386,17 +8567,17 @@ static void
 w_hal_gsm_get_apn_sequence(const ublox_command_info_st *&p_apn_sequence,
                            uint32_t &num_commands_in_apn_sequence)
 {
-    if (is_lara_R6_module())
-    {
-        p_apn_sequence = external_pdp_apn_sequence;
-        num_commands_in_apn_sequence =
-            sizeof(external_pdp_apn_sequence) / sizeof(ublox_command_info_st);
-    }
-    else
+    if (is_lara_R2_module() || is_sara_module())
     {
         p_apn_sequence = internal_pdp_apn_sequence;
         num_commands_in_apn_sequence =
             sizeof(internal_pdp_apn_sequence) / sizeof(ublox_command_info_st);
+    }
+    else
+    {
+        p_apn_sequence = external_pdp_apn_sequence;
+        num_commands_in_apn_sequence =
+            sizeof(external_pdp_apn_sequence) / sizeof(ublox_command_info_st);
     }
 }
 
@@ -7534,6 +8715,7 @@ static wHalErrorCode w_hal_gsm_wait_for_modem_ready()
     w_hal_system_delay(1);
 
     // Wait for CTS to clear before issuing AT commands
+#if !(SIMCOM)
     int cts_value = 1;
     while (cts_value)
     {
@@ -7545,6 +8727,7 @@ static wHalErrorCode w_hal_gsm_wait_for_modem_ready()
     error = w_hal_uart_set_flow_control(GSM_UART_CHANNEL, true);
     SYSTEM_ASSERT_EQUAL(error, wHalErrorCode::NO_ERROR);
 #endif
+#endif // !(SIMCOM)
 
     error = w_hal_uart_read_data(GSM_UART_CHANNEL,
                                  reinterpret_cast<uint8_t *>(response_buffer),
@@ -7719,6 +8902,7 @@ wHalErrorCode w_hal_gsm_init(DeviceConfig::config_page_st &device_config)
     request_tracker.sms_tracker.p_sms_buffer             = nullptr;
     request_tracker.sms_tracker.sms_buffer_size          = 0;
     request_tracker.sms_tracker.read_buffer_fill_index   = 0;
+    request_tracker.sms_tracker.last_received_time.clear();
 
     for (uint32_t index = 0; index < MAX_HANDLE_TRACKERS; index++)
     {
@@ -7801,7 +8985,7 @@ wHalErrorCode w_hal_gsm_init(DeviceConfig::config_page_st &device_config)
     error =
         w_hal_uart_set_parity_bits(GSM_UART_CHANNEL, whal_uart_parity::NONE);
     SYSTEM_ASSERT_EQUAL(error, wHalErrorCode::NO_ERROR);
-    error = w_hal_uart_set_flow_control(GSM_UART_CHANNEL, true);
+    error = w_hal_uart_set_flow_control(GSM_UART_CHANNEL, SIMCOM == 0);
     SYSTEM_ASSERT_EQUAL(error, wHalErrorCode::NO_ERROR);
 
     // Select Voltage according to board used
@@ -7814,11 +8998,27 @@ wHalErrorCode w_hal_gsm_init(DeviceConfig::config_page_st &device_config)
     error = w_hal_uart_flush(GSM_UART_CHANNEL);
     SYSTEM_ASSERT_EQUAL(error, wHalErrorCode::NO_ERROR);
 
-    // Reset the ublox module
+    // Reset the gsm module
     w_hal_gsm_reset();
 
     // Wait for gsm ready
     w_hal_gsm_wait_for_modem_ready();
+
+    // Setup sequence tracker
+    w_hal_gsm_setup_internal_sequence(id_sequence,
+                                      sizeof(id_sequence) /
+                                          sizeof(ublox_command_info_st));
+
+    w_hal_gsm_send_internal_sequence(true);
+
+    // Checking whether the module is sim800l or not to configure for
+    // transmission mode
+    if (is_sim800l_module())
+    {
+        device_config.transmission_mode =
+            DeviceConfig::transmission_mode_t::MODE_2G;
+        interface_params.data_enabled = false;
+    }
 
     // Setup sequence tracker
     w_hal_gsm_setup_internal_sequence(init_sequence,
@@ -8208,14 +9408,33 @@ static void w_hal_gsm_check_send_sms()
         return;
     }
 
+    SYSTEM_ASSERT_FALSE(request_tracker.sms_tracker.is_terminated);
+
     if (request_tracker.sms_tracker.transfer_chars_remaining == MAX_SMS_LENGTH)
     {
-        // Send command and first portion of data.
-        // No response is expected.
-        w_hal_gsm_setup_foreground_sequence(
-            sms_send_first_content_sequence,
-            sizeof(sms_send_first_content_sequence) /
-                sizeof(ublox_command_info_st));
+        if (request_tracker.sms_tracker.sms_buffer_size == MAX_SMS_LENGTH)
+        {
+            // Send command and all data
+            // Response is expected.
+            w_hal_gsm_setup_foreground_sequence(
+                sms_send_full_content_sequence,
+                sizeof(sms_send_full_content_sequence) /
+                    sizeof(ublox_command_info_st));
+
+            SYSTEM_ASSERT_FALSE(request_tracker.sms_tracker.terminator_sent);
+            request_tracker.sms_tracker.terminator_sent = true;
+        }
+        else
+        {
+            SYSTEM_ASSERT_FALSE(request_tracker.sms_tracker.terminator_sent);
+
+            // Send command and first portion of data.
+            // No response is expected.
+            w_hal_gsm_setup_foreground_sequence(
+                sms_send_first_content_sequence,
+                sizeof(sms_send_first_content_sequence) /
+                    sizeof(ublox_command_info_st));
+        }
     }
     else if (!request_tracker.sms_tracker.terminator_sent)
     {
@@ -8239,6 +9458,8 @@ static void w_hal_gsm_check_send_sms()
         }
         else
         {
+            SYSTEM_ASSERT_FALSE(request_tracker.sms_tracker.terminator_sent);
+
             w_hal_gsm_setup_foreground_sequence(
                 sms_send_content_sequence,
                 sizeof(sms_send_content_sequence) /
@@ -8257,6 +9478,11 @@ static void w_hal_gsm_check_send_sms()
  */
 static void w_hal_gsm_check_file_upload()
 {
+    if (!interface_params.data_enabled)
+    {
+        return;
+    }
+
     if ((foreground_command_sequence_tracker.p_sequence != nullptr) ||
         (internal_command_sequence_tracker.p_sequence != nullptr))
     {
@@ -8375,6 +9601,11 @@ static void w_hal_gsm_check_file_upload()
  */
 static bool w_hal_gsm_check_file_cleanup()
 {
+    if (!interface_params.data_enabled)
+    {
+        return false;
+    }
+
     if (internal_command_sequence_tracker.p_sequence != nullptr)
     {
         // Current sequence is active
@@ -8498,6 +9729,10 @@ static bool w_hal_gsm_check_sms_cleanup()
  */
 static bool w_hal_gsm_check_http_error_reason()
 {
+    if ((is_sim800l_module()) || (is_sim7600ei_module()))
+    {
+        return false;
+    }
     if (internal_command_sequence_tracker.p_sequence != nullptr)
     {
         // Current sequence is active
@@ -8542,6 +9777,11 @@ static bool w_hal_gsm_check_http_error_reason()
  */
 static bool w_hal_gsm_check_reactivation()
 {
+    if (!interface_params.data_enabled)
+    {
+        return false;
+    }
+
     if (internal_command_sequence_tracker.p_sequence != nullptr)
     {
         // Current sequence is active
@@ -8612,6 +9852,11 @@ static bool w_hal_gsm_check_reactivation()
  */
 static void w_hal_gsm_check_handle_close()
 {
+    if (!interface_params.data_enabled)
+    {
+        return;
+    }
+
     if ((internal_command_sequence_tracker.p_sequence != nullptr) ||
         (foreground_command_sequence_tracker.p_sequence != nullptr))
     {
@@ -8923,9 +10168,15 @@ wHalErrorCode w_hal_gsm_add_sms_content(const char *p_text,
     }
 
     // Can't add more content than what is available
-    if (size >= request_tracker.sms_tracker.request_chars_remaining)
+    if (size > request_tracker.sms_tracker.request_chars_remaining)
     {
         return wHalErrorCode::GSM_SMS_REQUEST_TOO_LONG;
+    }
+
+    // Size must be greater than 0
+    if (size == 0)
+    {
+        return wHalErrorCode::GSM_INVALID_SIZE;
     }
 
     // Can't add content if HAL is working on previous transferring of content
@@ -9008,6 +10259,7 @@ wHalErrorCode w_hal_gsm_close_sms_write_request()
 
     if (request_tracker.sms_tracker.is_terminated)
     {
+        SYSTEM_ASSERT_TRUE(request_tracker.sms_tracker.terminator_sent);
         SYSTEM_ASSERT_EQUAL(
             request_tracker.sms_tracker.transfer_chars_remaining,
             0);
@@ -9015,7 +10267,8 @@ wHalErrorCode w_hal_gsm_close_sms_write_request()
                             0);
 
         // SMS is already terminated and sent. Done with SMS request.
-        request_tracker.sms_tracker.is_open = false;
+        // Reset tracker
+        reset_sms_send_tracker();
     }
     else
     {
@@ -9169,6 +10422,12 @@ wHalErrorCode w_hal_gsm_upload(const uint8_t *    p_buffer,
         return wHalErrorCode::BUSY;
     }
 
+    // Size must be greater than 0
+    if (size == 0)
+    {
+        return wHalErrorCode::GSM_INVALID_SIZE;
+    }
+
     // None of the handles match argument handle?
     uint8_t tracker_index = w_hal_gsm_get_tracker_index(handle);
     if (tracker_index == INVALID_HANDLE_TRACKER_INDEX)
@@ -9320,6 +10579,11 @@ bool w_hal_gsm_check_post_request_closed(wGsmTransferHandle handle)
  */
 bool w_hal_gsm_background_health_poll()
 {
+    if (!interface_params.data_enabled)
+    {
+        return false;
+    }
+
     // If we already have a sequence running, we should not start
     // another one
     if (internal_command_sequence_tracker.p_sequence != nullptr)
@@ -9384,6 +10648,7 @@ bool w_hal_gsm_background_health_poll()
 
     return command_sequence_set;
 }
+
 /**
  * @brief Check if command is abortable
  *
@@ -9851,9 +11116,8 @@ void w_hal_gsm_print_info()
                       ublox_info.manufacturer_name,
                       ublox_info.model_name);
     LOG_MSG_WITH_ARGS(TraceFile::W_HAL_GSM_CPP,
-                      "Modem FW Version: %s, Modem and App Version: %s\n",
-                      ublox_info.fw_version,
-                      ublox_info.modem_application_version);
+                      "Modem FW Version: %s\n",
+                      ublox_info.fw_version);
     LOG_MSG_WITH_ARGS(TraceFile::W_HAL_GSM_CPP,
                       "IMEI: %s, IMSI: %s, ICCID: %s\n",
                       ublox_info.imei,
@@ -9934,7 +11198,7 @@ void w_hal_gsm_teardown()
         error = w_hal_gsm_handler();
     }
 
-    // shutdown setup for ublox
+    // shutdown setup for gsm
     w_hal_gsm_setup_internal_sequence(shutdown_sequence,
                                       sizeof(shutdown_sequence) /
                                           sizeof(ublox_command_info_st));
@@ -9945,6 +11209,51 @@ void w_hal_gsm_teardown()
 
     // UART Teardown function
     w_hal_uart_teardown(GSM_UART_CHANNEL);
+}
+
+/**
+ * @brief To enter to the sleep mode for gsm
+ *
+ * @param sleep flag to set for sleep mode
+ * @return wHalErrorCode wHalErrorCode BUSY if hal is busy, NO_ERROR otherwise
+ */
+wHalErrorCode w_hal_gsm_sleep(bool sleep)
+{
+    wHalErrorCode error = wHalErrorCode::BUSY;
+    error               = w_hal_gsm_handler();
+
+    // Setup GPIO for sleep mode
+    if (error == wHalErrorCode::NO_ERROR)
+    {
+        w_hal_gsm_enter_sleep_mode(sleep);
+    }
+    return error;
+}
+
+/**
+ * @brief to check if gsm receives any SMS
+ *
+ * @return true: SMS received
+ * @return false: SMS not received
+ */
+bool w_hal_gsm_need_to_check_for_receive_sms()
+{
+    if (is_sim800l_module())
+    {
+        return w_hal_gsm_has_ring();
+    }
+    else
+    {
+        // If no ring indicator, we need to poll for SMS
+        w_hal_rtc_time_st       current_time;
+        w_hal_rtc_time_delta_st time_delta;
+
+        w_hal_rtc_get_time(current_time);
+        current_time.subtract(request_tracker.sms_tracker.last_received_time,
+                              time_delta);
+
+        return (time_delta.seconds >= SMS_RECEIVE_CHECK_TIMEOUT_SECONDS);
+    }
 }
 
 #endif // __CORE__ == COMM_CORE
@@ -9984,13 +11293,13 @@ w_hal_gsm_validate_config(DeviceConfig::config_page_st &device_config, bool fix)
             }
             else
             {
-                LOG_MSG_WITH_ARGS(
-                    TraceFile::W_HAL_GSM_CPP,
-                    "Server phone number %s is not "
-                    "valid. It must start with a country code (e.g. +91) "
-                    "followed immediately by phone digits with no "
-                    "spaces.\n",
-                    device_config.server_phone_number);
+                LOG_MSG_WITH_ARGS(TraceFile::W_HAL_GSM_CPP,
+                                  "Server phone number %s is not "
+                                  "valid. It must start with a country "
+                                  "code (e.g. +91) "
+                                  "followed immediately by phone "
+                                  "digits with no spaces.\n",
+                                  device_config.server_phone_number);
 
                 return wHalErrorCode::GSM_INVALID_CONFIG;
             }

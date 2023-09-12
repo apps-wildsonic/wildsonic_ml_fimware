@@ -18,6 +18,9 @@
 // pmos to pull down the reset pin.
 #define RESET_SEQUENCE_LOW_HIGH_LOW (0)
 
+// This option is for SIM800L module
+#define SIMCOM_RESET_SEQUENCE       (SIMCOM)
+
 /* This file contains gsm code that references the MAX78000 platform */
 
 #if defined(BOARD_EVKIT_V1)
@@ -36,7 +39,13 @@ static const mxc_gpio_cfg_t gsm_power_pin_config = {MXC_GPIO1,
                                                     MXC_GPIO_PIN_7,
                                                     MXC_GPIO_FUNC_OUT,
                                                     MXC_GPIO_PAD_NONE,
-                                                    MXC_GPIO_VSSEL_VDDIO};
+#if (SIMCOM)
+                                                    MXC_GPIO_VSSEL_VDDIOH
+#else
+                                                    MXC_GPIO_VSSEL_VDDIO
+#endif
+};
+
 // Use P1_9 for GSM Reset PIN
 static const mxc_gpio_cfg_t gsm_reset_pin_config = {MXC_GPIO1,
                                                     MXC_GPIO_PIN_9,
@@ -52,11 +61,42 @@ static const mxc_gpio_cfg_t gsm_power_pin_config = {MXC_GPIO1,
                                                     MXC_GPIO_VSSEL_VDDIOH};
 #endif
 
+#if (SIMCOM)
+static const mxc_gpio_cfg_t gsm_interrupt_pin_config = {MXC_GPIO1,
+                                                        MXC_GPIO_PIN_8,
+                                                        MXC_GPIO_FUNC_IN,
+                                                        MXC_GPIO_PAD_PULL_UP,
+                                                        MXC_GPIO_VSSEL_VDDIOH};
+
+// interrupt flag for gsm wakeup
+static bool                 gsm_ring_received;
+
+// ISR function for GSM interrupt
+void                        gsm_ring_isr(void *cbdata)
+{
+    gsm_ring_received = true;
+}
+#endif
+
 /**
  * @brief Reset the ublox module
  */
 void w_hal_gsm_reset()
 {
+#if (SIMCOM)
+    gsm_ring_received = false;
+    // GPIO configuration for interrupt for SIMCOM
+    MXC_GPIO_Config(&gsm_interrupt_pin_config);
+    MXC_GPIO_RegisterCallback(&gsm_interrupt_pin_config,
+                              gsm_ring_isr,
+                              &gsm_ring_received);
+    MXC_GPIO_IntConfig(&gsm_interrupt_pin_config, MXC_GPIO_INT_FALLING);
+    MXC_GPIO_EnableInt(gsm_interrupt_pin_config.port,
+                       gsm_interrupt_pin_config.mask);
+    NVIC_EnableIRQ(
+        MXC_GPIO_GET_IRQ(MXC_GPIO_GET_IDX(gsm_interrupt_pin_config.port)));
+#endif
+
 #if defined(BOARD_FTHR_REVA)
     // UART2 does not support HW flow control properly so manually drive RTS low
     w_hal_uart_assert_rts(GSM_UART_CHANNEL);
@@ -66,7 +106,11 @@ void w_hal_gsm_reset()
 #if ENABLE_GSM_RESET_SEQUENCE
     LOG_MSG(TraceFile::W_HAL_GSM_MAXIM_CPP, "Resetting GSM...\n");
 
-#if RESET_SEQUENCE_LOW_HIGH_LOW
+#if SIMCOM_RESET_SEQUENCE
+    MXC_GPIO_OutSet(gsm_power_pin_config.port, gsm_power_pin_config.mask);
+    MXC_Delay(MSEC(5000));
+    MXC_GPIO_OutClr(gsm_power_pin_config.port, gsm_power_pin_config.mask);
+#elif RESET_SEQUENCE_LOW_HIGH_LOW
     MXC_GPIO_OutClr(gsm_power_pin_config.port, gsm_power_pin_config.mask);
     MXC_Delay(MSEC(1));
     MXC_GPIO_OutSet(gsm_power_pin_config.port, gsm_power_pin_config.mask);
@@ -94,11 +138,50 @@ void w_hal_gsm_reset()
  */
 void w_hal_gsm_get_voltage(whal_voltage_select &voltage_select)
 {
-#if defined(BOARD_WS_Rev1)
+#if (SIMCOM)
+    voltage_select = whal_voltage_select::VOLTAGE_3V3;
+#elif defined(BOARD_WS_Rev1)
     voltage_select = whal_voltage_select::VOLTAGE_1V8;
 #else
     voltage_select = whal_voltage_select::VOLTAGE_3V3;
 #endif
+}
+
+/**
+ * @brief Enter to sleep mode
+ *
+ * @param sleep sleep mode setting flag
+ */
+void w_hal_gsm_enter_sleep_mode(bool sleep)
+{
+#if (SIMCOM)
+    if (sleep)
+    {
+        MXC_GPIO_OutSet(gsm_power_pin_config.port, gsm_power_pin_config.mask);
+    }
+    else
+    {
+        MXC_GPIO_OutClr(gsm_power_pin_config.port, gsm_power_pin_config.mask);
+    }
+#endif
+}
+
+/**
+ * @brief To check if it received an ring or not
+ *
+ * @return true if SMS received
+ * @return false if SMS not received
+ */
+bool w_hal_gsm_has_ring()
+{
+    bool ring = false;
+#if (SIMCOM)
+    ring              = gsm_ring_received;
+    gsm_ring_received = false;
+#endif
+
+    // return the status of the interrupt
+    return ring;
 }
 
 #endif // __CORE__ == COMM_CORE

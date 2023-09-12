@@ -339,4 +339,20 @@ void    w_hal_gsm_get_cell_id(const char *&p_cell_id, uint32_t &cell_id_size);
 void    w_hal_gsm_get_phone_number(const char *&p_phone_number,
                                    uint32_t &   phone_number_size);
 
+/**
+ * @brief To enter to the sleep mode for gsm
+ *
+ * @param sleep flag to set for sleep mode
+ * @return wHalErrorCode wHalErrorCode BUSY if hal is busy, NO_ERROR otherwise
+ */
+wHalErrorCode w_hal_gsm_sleep(bool sleep);
+
+/**
+ * @brief to check if gsm receives any SMS
+ *
+ * @return true: SMS received
+ * @return false: SMS not received
+ */
+bool          w_hal_gsm_need_to_check_for_receive_sms();
+
 #endif // LIB_HAL_W_HAL_GSM_HPP

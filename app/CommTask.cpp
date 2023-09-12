@@ -1812,23 +1812,42 @@ TaskErrorCode CommTask::run()
                     w_hal_rtc_time_st current_time;
                     w_hal_rtc_get_time(current_time);
 
-                    w_hal_rtc_time_delta_st delta;
+                    w_hal_rtc_time_delta_st send_delta;
+                    w_hal_rtc_time_delta_st receive_delta;
 
                     // Check if it is time to check if there is an sms to
                     // receive from the server
-                    current_time.subtract(m_last_check_receive_sms_time, delta);
-                    if (delta.seconds >= SMS_RECEIVE_CHECK_TIMEOUT_SECONDS)
+                    if (w_hal_gsm_need_to_check_for_receive_sms())
                     {
+                        // Wake up from sleep mode
+                        w_hal_gsm_sleep(false);
                         m_state = State::CHECK_FOR_RECEIVE_SMS;
                         break;
                     }
 
                     // Check if it is time to send status
-                    current_time.subtract(m_last_send_status_time, delta);
-                    if (delta.seconds >= SMS_SEND_STATUS_TIMEOUT_SECONDS)
+                    current_time.subtract(m_last_send_status_time, send_delta);
+                    if (send_delta.seconds >= SMS_SEND_STATUS_TIMEOUT_SECONDS)
                     {
+                        // Wake up from sleep mode
+                        w_hal_gsm_sleep(false);
                         m_state = State::PREPARE_SMS_SOURCE_DATA;
                         break;
+                    }
+
+                    current_time.subtract(m_last_check_receive_sms_time,
+                                          receive_delta);
+
+                    if ((send_delta.seconds >=
+                         IDLE_STATE_CHECK_TIMEOUT_SECONDS) &&
+                        (receive_delta.seconds >=
+                         IDLE_STATE_CHECK_TIMEOUT_SECONDS))
+                    {
+                        // enter sleep mode
+                        if (w_hal_gsm_sleep(true) == wHalErrorCode::NO_ERROR)
+                        {
+                            break;
+                        }
                     }
                 }
 

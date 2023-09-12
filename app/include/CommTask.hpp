@@ -140,23 +140,23 @@ class CommTask :
                                                                     // section
                                                                     // in SMS
 
-    static const uint8_t          DEVICE_ID_SIZE            = 16; // Size of
-                                                                  // the device
-                                                                  // id
-    static const uint8_t          DEVICE_UNIQUE_ID_SIZE     = 30; // Size of the
-                                                                  // device
-                                                                  // unique id
+    static const uint8_t          DEVICE_ID_SIZE           = 16; // Size of
+                                                                 // the device
+                                                                 // id
+    static const uint8_t          DEVICE_UNIQUE_ID_SIZE    = 30; // Size of the
+                                                                 // device
+                                                                 // unique id
 
-    static const uint32_t SMS_RECEIVE_CHECK_TIMEOUT_SECONDS = 10; // Timeout for
-                                                                  // checking
-                                                                  // for SMS
-                                                                  // messages
+    static const uint32_t IDLE_STATE_CHECK_TIMEOUT_SECONDS = 5; // Timeout for
+                                                                // checking
+                                                                // for SMS
+                                                                // messages
 
-    static const uint32_t SMS_SEND_STATUS_TIMEOUT_SECONDS   = 60; // Timeout
-                                                                  // for
-                                                                  // sending
-                                                                  // status
-                                                                  // over SMS
+    static const uint32_t SMS_SEND_STATUS_TIMEOUT_SECONDS  = 60; // Timeout
+                                                                 // for
+                                                                 // sending
+                                                                 // status
+                                                                 // over SMS
 
     static const uint32_t START_END_DATE_STRING_SIZE  = 22; // Size of start/end
                                                             // date string

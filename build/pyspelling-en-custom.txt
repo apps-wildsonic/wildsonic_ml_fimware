@@ -28,6 +28,7 @@ cgev
 cgmi
 cgmm
 cgmr
+CGPADDR
 cgreg
 ciev
 ciregu
@@ -39,8 +40,10 @@ cmee
 cmgl
 cmgr
 cmgs
+CMTE
 cmti
 cmux
+cnmi
 codec
 coeff
 comparator
@@ -68,6 +71,7 @@ dte
 ecno
 efs
 egprs
+EI
 enum
 enqueue
 eps
@@ -83,6 +87,7 @@ fthr
 func
 fw
 globals
+gpio
 gprs
 gsm
 gsmmode
@@ -111,6 +116,7 @@ jio
 loopback
 lrclk
 lte
+lteq
 mcc
 mclk
 mcu
@@ -170,6 +176,7 @@ SDIO
 sdk
 selectiveness
 sgtl
+SIMCOM
 spi
 smbus
 sms
@@ -225,6 +232,7 @@ vddio
 vodafone
 vsys
 vtable
+wakeup
 wav
 wavfile
 WF
