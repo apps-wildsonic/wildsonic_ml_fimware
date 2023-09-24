@@ -39,16 +39,16 @@ struct tmclk
 /**
  * @brief I2S Buffer information
  */
-struct i2s_buffer_state_st
+struct i2s_buffer_info_st
 {
     void *   p_buffer; // Buffer pointer
     uint32_t size;     // Size of buffer in bytes
     uint32_t filled;   // Number of bytes filled in buffer
 };
 
-static i2s_buffer_state_st i2s_buffer_state;
+static i2s_buffer_info_st i2s_buffer_info;
 
-static const int           samplefreqs[NUMBER_OF_FREQUENCIES] = {8000,
+static const int          samplefreqs[NUMBER_OF_FREQUENCIES] = {8000,
                                                        11025,
                                                        16000,
                                                        22050,
@@ -67,7 +67,7 @@ static const int           samplefreqs[NUMBER_OF_FREQUENCIES] = {8000,
  * @brief : This function sets the I2S sampling frequency
  *
  */
-static wHalErrorCode       w_hal_i2s_set_sample_rate(int freq)
+static wHalErrorCode      w_hal_i2s_set_sample_rate(int freq)
 {
     for (int f = 0; f < NUMBER_OF_FREQUENCIES; f++)
     {
@@ -255,9 +255,9 @@ static wHalErrorCode w_hal_i2s_set_PLLs()
 wHalErrorCode w_hal_i2s_init(DeviceConfig::config_page_st &device_config)
 {
 
-    i2s_buffer_state.p_buffer = nullptr;
-    i2s_buffer_state.size     = 0;
-    i2s_buffer_state.filled   = 0;
+    i2s_buffer_info.p_buffer = nullptr;
+    i2s_buffer_info.size     = 0;
+    i2s_buffer_info.filled   = 0;
 
     AudioMemory(
         AUDIO_QUEUE_SIZE); // Set the maximum queue size to allocate memory
@@ -287,11 +287,11 @@ wHalErrorCode w_hal_i2s_init(DeviceConfig::config_page_st &device_config)
  */
 wHalErrorCode w_hal_i2s_add_rx_buffer(void *p_buffer, uint32_t size)
 {
-    if (i2s_buffer_state.p_buffer == nullptr)
+    if (i2s_buffer_info.p_buffer == nullptr)
     {
-        i2s_buffer_state.p_buffer = p_buffer;
-        i2s_buffer_state.size     = size;
-        i2s_buffer_state.filled   = 0;
+        i2s_buffer_info.p_buffer = p_buffer;
+        i2s_buffer_info.size     = size;
+        i2s_buffer_info.filled   = 0;
 
         return wHalErrorCode::NO_ERROR;
     }
@@ -311,18 +311,18 @@ wHalErrorCode w_hal_i2s_add_rx_buffer(void *p_buffer, uint32_t size)
  */
 wHalErrorCode w_hal_i2s_get_filled_rx_buffer(void *&p_buffer, uint32_t &size)
 {
-    if (i2s_buffer_state.p_buffer == nullptr)
+    if (i2s_buffer_info.p_buffer == nullptr)
     {
         return wHalErrorCode::I2S_NO_BUFFER_AVAILABLE;
     }
     else
     {
-        uint32_t filled      = i2s_buffer_state.filled;
-        uint32_t buffer_size = i2s_buffer_state.size;
+        uint32_t filled      = i2s_buffer_info.filled;
+        uint32_t buffer_size = i2s_buffer_info.size;
 
         while (queue1.available() && (filled < buffer_size))
         {
-            memcpy(static_cast<uint8_t>(i2s_buffer_state.p_buffer) + filled,
+            memcpy(static_cast<uint8_t>(i2s_buffer_info.p_buffer) + filled,
                    queue1.readBuffer(),
                    BYTES_PER_QUEUE_SLOT);
 
@@ -333,16 +333,16 @@ wHalErrorCode w_hal_i2s_get_filled_rx_buffer(void *&p_buffer, uint32_t &size)
             queue1.freeBuffer();
         }
 
-        i2s_buffer_state.filled = filled;
+        i2s_buffer_info.filled = filled;
 
-        if (i2s_buffer_state.filled == i2s_buffer_state.size)
+        if (i2s_buffer_info.filled == i2s_buffer_info.size)
         {
-            p_buffer                  = i2s_buffer_state.p_buffer;
-            size                      = i2s_buffer_state.size;
+            p_buffer                 = i2s_buffer_info.p_buffer;
+            size                     = i2s_buffer_info.size;
 
-            i2s_buffer_state.p_buffer = nullptr;
-            i2s_buffer_state.size     = 0;
-            i2s_buffer_state.filled   = 0;
+            i2s_buffer_info.p_buffer = nullptr;
+            i2s_buffer_info.size     = 0;
+            i2s_buffer_info.filled   = 0;
 
             return wHalErrorCode::NO_ERROR;
         }

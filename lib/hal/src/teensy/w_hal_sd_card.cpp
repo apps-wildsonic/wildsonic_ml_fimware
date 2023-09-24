@@ -474,7 +474,7 @@ wHalErrorCode w_hal_sd_card_handler()
  * @param file_handle : Pointer to file object
  * @return wHalErrorCode : return enum type error code value
  */
-wHalErrorCode w_hal_sd_card_write_to_file(void *      p_buffer,
+wHalErrorCode w_hal_sd_card_write_to_file(const void *p_buffer,
                                           uint32_t    buffer_size,
                                           wFileHandle file_handle)
 {

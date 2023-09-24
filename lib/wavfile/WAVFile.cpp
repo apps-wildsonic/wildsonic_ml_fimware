@@ -52,10 +52,10 @@ void wav_file_init_header(wav_header_t &wav_header,
  * @param bits_per_sample sample size in bits
  * @return true if no error found, false otherwise
  */
-bool wav_file_verify_header(wav_header_t &wav_header,
-                            uint16_t      num_channels,
-                            uint32_t      sample_rate,
-                            uint32_t      bits_per_sample)
+bool wav_file_verify_header(const wav_header_t &wav_header,
+                            uint16_t            num_channels,
+                            uint32_t            sample_rate,
+                            uint32_t            bits_per_sample)
 {
     if (memcmp(wav_header.riff_chunk_descriptor.id,
                WAV_RIFF_CHUNK_ID,
@@ -144,11 +144,12 @@ void wav_file_set_data_size(wav_header_t &wav_header, uint32_t data_size)
  * @brief
  * Verify the total size of the sample data in the wav header
  *
- * @param wav_header [out] - header to populate
+ * @param wav_header - header to verify
  * @param data_size total size of the sample data
  * @return true if no error found, false otherwise
  */
-bool wav_file_verify_data_size(wav_header_t &wav_header, uint32_t data_size)
+bool wav_file_verify_data_size(const wav_header_t &wav_header,
+                               uint32_t            data_size)
 {
     if (wav_header.riff_chunk_descriptor.chunk_size !=
         sizeof(wav_header_t) - sizeof(wav_header.riff_chunk_descriptor.id) -

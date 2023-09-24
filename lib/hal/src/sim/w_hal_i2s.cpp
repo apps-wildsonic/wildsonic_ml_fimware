@@ -3,13 +3,13 @@
 /**
  * @brief I2S Buffer information
  */
-struct i2s_buffer_state_st
+struct i2s_buffer_info_st
 {
     void *   p_buffer; // Buffer pointer
     uint32_t size;     // Size of buffer in bytes
 };
 
-static i2s_buffer_state_st i2s_buffer_state;
+static i2s_buffer_info_st i2s_buffer_info;
 
 /**
  * @brief : Validate the I2S Configuration
@@ -34,8 +34,8 @@ wHalErrorCode w_hal_i2s_init(DeviceConfig::config_page_st &device_config)
 {
     // TODO: Replace with real SIM implementation
 
-    i2s_buffer_state.p_buffer = nullptr;
-    i2s_buffer_state.size     = 0;
+    i2s_buffer_info.p_buffer = nullptr;
+    i2s_buffer_info.size     = 0;
 
     return wHalErrorCode::NO_ERROR;
 }
@@ -61,10 +61,10 @@ wHalErrorCode w_hal_i2s_check_drop_alert()
  */
 wHalErrorCode w_hal_i2s_add_rx_buffer(void *p_buffer, uint32_t size)
 {
-    if (i2s_buffer_state.p_buffer == nullptr)
+    if (i2s_buffer_info.p_buffer == nullptr)
     {
-        i2s_buffer_state.p_buffer = p_buffer;
-        i2s_buffer_state.size     = size;
+        i2s_buffer_info.p_buffer = p_buffer;
+        i2s_buffer_info.size     = size;
 
         return wHalErrorCode::NO_ERROR;
     }
@@ -88,14 +88,14 @@ wHalErrorCode w_hal_i2s_get_filled_rx_buffer(void *&p_buffer, uint32_t &size)
     static uint16_t count = 0;
     static uint16_t calls = 0;
 
-    if (i2s_buffer_state.p_buffer == nullptr)
+    if (i2s_buffer_info.p_buffer == nullptr)
     {
         return wHalErrorCode::I2S_NO_BUFFER_AVAILABLE;
     }
     else
     {
-        p_buffer = i2s_buffer_state.p_buffer;
-        size     = i2s_buffer_state.size;
+        p_buffer = i2s_buffer_info.p_buffer;
+        size     = i2s_buffer_info.size;
 
         if (++calls != (size / sizeof(uint16_t)))
         {
@@ -109,7 +109,7 @@ wHalErrorCode w_hal_i2s_get_filled_rx_buffer(void *&p_buffer, uint32_t &size)
             static_cast<uint16_t *>(p_buffer)[index] = count++;
         }
 
-        i2s_buffer_state.p_buffer = nullptr;
+        i2s_buffer_info.p_buffer = nullptr;
 
         return wHalErrorCode::NO_ERROR;
     }
@@ -126,6 +126,16 @@ uint32_t w_hal_i2s_samples_dropped()
 }
 
 /**
+ * @brief This function is used to process the I2S data
+ *
+ * @return wHalErrorCode BUSY if in process, NO_ERROR if otherwise idle
+ */
+wHalErrorCode w_hal_i2s_handler()
+{
+    return wHalErrorCode::NO_ERROR;
+}
+
+/**
  * @brief : Shutdown the I2S
  *
  * @return wHalErrorCode : return enum type error code value
@@ -133,7 +143,7 @@ uint32_t w_hal_i2s_samples_dropped()
 wHalErrorCode w_hal_i2s_teardown()
 {
     // TODO: Replace with real SIM implementation
-    i2s_buffer_state.p_buffer = nullptr;
-    i2s_buffer_state.size     = '\0';
+    i2s_buffer_info.p_buffer = nullptr;
+    i2s_buffer_info.size     = '\0';
     return wHalErrorCode::NO_ERROR;
 }

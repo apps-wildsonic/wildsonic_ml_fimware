@@ -55,6 +55,7 @@ cscon
 csq
 ctrl
 cts
+ctz
 ctzv
 cusatend
 cusatp
@@ -102,6 +103,7 @@ hw
 ibro
 iccid
 icf
+ifndef
 iir
 imei
 ims

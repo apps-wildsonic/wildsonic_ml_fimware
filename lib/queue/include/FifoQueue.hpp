@@ -29,10 +29,16 @@ class FifoQueue
     // Enqueue an entry into the fifo
     bool push(D value);
 
+    // Enqueue an entry into the fifo
+    bool push_front(D value);
+
     // Dequeue an entry from the fifo
     bool pop(D &value);
 
   private:
+    // Decrement fifo pointer value
+    uint32_t decrementPointer(uint32_t ptr) const;
+
     // Increment fifo pointer value
     uint32_t incrementPointer(uint32_t ptr) const;
 
@@ -52,6 +58,30 @@ template <typename D, unsigned long size>
 inline void FifoQueue<D, size>::initialize()
 {
     head = tail = 0;
+}
+
+/**
+ * @brief
+ * Decrement fifo pointer value
+ *
+ * @tparam D data type
+ * @tparam size max number of queue elements
+ * @param ptr pointer value
+ * @return uint32_t next pointer value accounting for wrap-around conditions
+ */
+template <typename D, unsigned long size>
+inline uint32_t FifoQueue<D, size>::decrementPointer(uint32_t ptr) const
+{
+    if (ptr == 0)
+    {
+        ptr = size;
+    }
+    else
+    {
+        ptr--;
+    }
+
+    return ptr;
 }
 
 /**
@@ -126,6 +156,30 @@ inline bool FifoQueue<D, size>::push(D value)
 
     memory[tail] = value;
     tail         = incrementPointer(tail);
+
+    return true;
+}
+
+/**
+ * @brief
+ * Enqueue an entry into the fifo
+ *
+ * @tparam D data type
+ * @tparam size max number of queue elements
+ * @param value value to push into the fifo
+ * @return true if successful
+ * @return false if fifo is too full to enqueue any more entries
+ */
+template <typename D, unsigned long size>
+inline bool FifoQueue<D, size>::push_front(D value)
+{
+    if (isFull())
+    {
+        return false;
+    }
+
+    head         = decrementPointer(head);
+    memory[head] = value;
 
     return true;
 }

@@ -435,11 +435,16 @@ wHalErrorCode w_hal_gsm_upload(const uint8_t *    p_buffer,
 
                             uint32_t wav_data_end =
                                 wav_file_offset + p_subheader->length;
-                            SYSTEM_ASSERT_LTEQ(
-                                bytes_received,
-                                wav_data_end +
-                                    sizeof(
-                                        bson_encode::end_of_document_field_t));
+
+                            const uint32_t aligned_eod_field_size =
+                                sizeof(bson_encode::end_of_document_field_t) +
+                                (sizeof(uint32_t) -
+                                 (sizeof(uint32_t) %
+                                  sizeof(
+                                      bson_encode::end_of_document_field_t)));
+                            SYSTEM_ASSERT_LTEQ(bytes_received,
+                                               wav_data_end +
+                                                   aligned_eod_field_size);
 
                             const uint32_t wav_data_size =
                                 p_wav_header->data_subchunk_header.size;
@@ -796,4 +801,26 @@ void w_hal_gsm_teardown()
     {
         open_handles[index] = '\0';
     }
+}
+
+/**
+ * @brief To enter to the sleep mode for gsm
+ *
+ * @param sleep flag to set for sleep mode
+ * @return wHalErrorCode wHalErrorCode BUSY if hal is busy, NO_ERROR otherwise
+ */
+wHalErrorCode w_hal_gsm_sleep(bool sleep)
+{
+    return wHalErrorCode::NO_ERROR;
+}
+
+/**
+ * @brief to check if gsm receives any SMS
+ *
+ * @return true: SMS received
+ * @return false: SMS not received
+ */
+bool w_hal_gsm_need_to_check_for_receive_sms()
+{
+    return false;
 }

@@ -646,6 +646,14 @@ w_hal_i2s_init_peripheral(DeviceConfig::config_page_st &device_config)
     clk_ctrl_reg.dw = 0;
     switch (device_config.sampling_rate)
     {
+        case AUDIO_SAMPLE_RATE_8KHz:
+        {
+            // Rate is 1/4 of the SYS_FS rate
+            clk_ctrl_reg.bits.rate_mode = 2;
+            // Internal system sample rate is 32 kHz
+            clk_ctrl_reg.bits.sys_fs    = 0;
+            break;
+        }
         case AUDIO_SAMPLE_RATE_16KHz:
         {
             // Rate is 1/2 of the SYS_FS rate
@@ -992,7 +1000,11 @@ wHalErrorCode w_hal_i2s_peripheral_validate_config(
     bool                          fix)
 {
     uint32_t new_rate;
-    if (device_config.sampling_rate < AUDIO_SAMPLE_RATE_22_05KHz)
+    if (device_config.sampling_rate < AUDIO_SAMPLE_RATE_16KHz)
+    {
+        new_rate = AUDIO_SAMPLE_RATE_8KHz;
+    }
+    else if (device_config.sampling_rate < AUDIO_SAMPLE_RATE_22_05KHz)
     {
         new_rate = AUDIO_SAMPLE_RATE_16KHz;
     }

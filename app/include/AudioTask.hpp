@@ -43,25 +43,22 @@ class AudioTask :
     static const ocm_pointer_t OCM_POINTER_WRAP_BIT_MASK =
         1ull << OCM_POINTER_WRAP_BIT;
 
-    static const uint32_t MAX_BUFFERS_IN_HAL           = 3;
-    static const uint32_t MAX_ACTIVE_OCM_READ_BUFFERS  = 2;
-    static const uint32_t MAX_ACTIVE_OCM_WRITE_BUFFERS = 2;
-    static const uint32_t MAX_ACTIVE_COMM_REQUESTS     = 3;
+    static const uint32_t MAX_BUFFERS_IN_HAL              = 3;
 
-    static const uint32_t OCM_LOW_SPACE_THRESHOLD      = 4 * BUFFER_SIZE;
+    static const uint32_t MAX_BUFFERS_OCM_TO_COMM_STORAGE = 3;
+    static const uint32_t MAX_ACTIVE_COMM_REQUESTS        = 3;
+    static const uint32_t MAX_ACTIVE_STORAGE_REQUESTS     = 3;
+
+    static const uint32_t OCM_LOW_SPACE_THRESHOLD         = 4 * BUFFER_SIZE;
 
     /**
-     * @brief Audio processing routine state machine state
+     * @brief Audio fill routine state machine state
      */
-    enum class audio_process_state_t : uint8_t
+    enum class audio_fill_state_t : uint8_t
     {
         FIRST,
-        ACQUIRE = FIRST,        // Acquire buffer
-        FILL,                   // Fill buffer with audio samples
-        SEND_DETECT_REQUEST,    // Send request for data transfer
-                                // to detect module
-        SEND_OCM_WRITE_REQUEST, // Send request to OCM for write
-        FINISH                  // Wrap-up buffer handling
+        ACQUIRE = FIRST, // Acquire buffer
+        FILL,            // Fill buffer with audio samples
     };
 
     /**
@@ -71,8 +68,8 @@ class AudioTask :
      */
     struct buffer_tracker_st
     {
-        uint8_t  buffer_id; // buffer id number
-        uint32_t num_buffers_in_hal;
+        uint8_t           buffer_id; // buffer id number
+        w_hal_rtc_time_st time;      // time when buffer was filled
     };
 
     // Increment ocm pointer
@@ -133,6 +130,15 @@ class AudioTask :
     // Allocate buffers for HAL
     void     allocate_buffers_to_hal();
 
+    // Receive filled buffers from HAL
+    void     receive_filled_buffers_from_hal();
+
+    // Process write requests to OCM
+    void     process_ocm_write_requests();
+
+    // Process write requests to OCM
+    void     process_detect_requests();
+
     // Acquire audio samples from I2S
     bool     process_audio_samples();
 
@@ -161,24 +167,30 @@ class AudioTask :
     CommHpRequestPool  m_comm_hp_request_pool; // Pool of comm high priority
                                                // request id's
 
-    audio_process_state_t   m_audio_process_state; // Audio processing routine
-                                                   // state machine state
+    audio_fill_state_t m_audio_fill_state; // Audio fill routine state
 
-    w_hal_rtc_time_st       m_fill_start_time; // Buffer fill start time
-    w_hal_rtc_time_st       m_store_time;      // Time to use when sending
-                                               // next storage or comm request
-    uint32_t                m_led_sample_counter; // LED sample counter for
-                                                  // changing LED state
-    w_hal_rtc_time_st       m_led_toggle_time;    // Time to toggle activity led
-    w_hal_rtc_time_delta_st m_buffer_time_delta;  // Expected time elapsed since
-                                                  // buffer fill start time
+    w_hal_rtc_time_st  m_fill_start_time;        // Buffer fill start time
+    w_hal_rtc_time_st  m_store_time;             // Time to use when sending
+                                                 // next storage or comm request
+    uint32_t           m_led_sample_counter;     // LED sample counter for
+                                                 // changing LED state
+    w_hal_rtc_time_st  m_led_toggle_time;        // Time to toggle activity led
+    w_hal_rtc_time_delta_st m_buffer_time_delta; // Expected time elapsed since
+                                                 // buffer fill start time
 
     uint32_t                m_sample_rate;        // Sample rate of
                                                   // audio samples
     uint32_t                m_samples_per_buffer; // Number of audio
                                                   // samples per buffer
 
-    FifoQueue<buffer_id_t, NUM_BUFFERS> m_ocm_read_response_buffers_queue;
+    FifoQueue<buffer_tracker_st, NUM_BUFFERS> m_ocm_buffers_queue;    // Send to
+                                                                      // OCM
+                                                                      // Task
+    FifoQueue<buffer_tracker_st, NUM_BUFFERS> m_detect_buffers_queue; // Send to
+                                                                      // detect
+                                                                      // task
+
+    FifoQueue<buffer_id_t, NUM_BUFFERS>       m_ocm_read_response_buffers_queue;
 
     uint32_t m_num_active_buffers; // Number of buffers that are being used by
                                    // other modules
@@ -187,9 +199,6 @@ class AudioTask :
 
     bool     m_activity_led;        // State of activity led
     bool     m_capture_rtc_on_fill; // Flag to indicate first buffer is filled
-
-    buffer_tracker_st  m_buffer_tracker; // Tracker information
-                                         // for managing a buffer
 
     DetectFifoQueue *  m_p_detect_request_queue;    // request queue to
                                                     // detect task
@@ -244,23 +253,27 @@ class AudioTask :
                                                           // to Comm and Storage
                                                           // Tasks
 
+    uint32_t      m_num_buffers_in_hal;            // Number of buffers in HAL
+    uint32_t      m_num_buffers_audio_fill_to_ocm; // Number of buffers filled
+                                                   // with audio samples to OCM
+    uint32_t      m_num_buffers_ocm_to_comm_storage; // Number of buffers
+                                                     // transferred from OCM to
+                                                     // Comm and Storage Tasks
+
     uint32_t      m_num_active_ocm_read_buffers;  // Number of active OCM read
                                                   // buffers
     uint32_t      m_num_active_ocm_write_buffers; // Number of active OCM write
                                                   // buffers
     uint32_t      m_num_active_comm_requests;     // Number of active
                                                   // comm requests
+    uint32_t      m_num_active_storage_requests;  // Number of active
+                                                  // storage requests
 
     uint32_t      m_ocm_size; // Size of Off-chip memory
 
     uint32_t m_max_connected_comm_requests; // Max comm requests to make that
                                             // are related to each other
 
-    bool     m_stall_detect_requests; // Stall OCM and detect
-                                      // requests while waiting
-                                      // for detect result and
-                                      // OCM transfers to Comm
-                                      // and Storage
     bool     m_suspend_comm_requests; // Don't send Comm requests if
                                       // CommTask is stalled
     w_hal_rtc_time_st m_last_comm_status_query_time; // Last time

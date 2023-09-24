@@ -58,13 +58,14 @@ enum class ocm_tracker_state_t : uint8_t
 
 static const uint32_t SPI_CHANNEL       = 1;
 static const uint32_t MIN_SRAM_SIZE     = 0x100000; // Smallest density in bytes
-static const uint32_t SPI_SRAM_FREQ     = 16000000;
 static const uint32_t QUAD_DUMMY_CYCLES = 4;
 static const whal_spi_mode spi_mode     = whal_spi_mode::QUAD_HALF_DUPLEX;
 static const uint32_t      PAGE_LENGTH  = 1024; // Burst length before wrap
 static const uint8_t       MANUFACTURER_ID        = 0x9D; // ISSI
 static const uint8_t       KNOWN_GOOD_DIE_PASS    = 0x5D;
 static const uint8_t READ_ID_ADDRESS_DUMMY_CYCLES = 24; // One cycle per bit
+
+const uint32_t       SPI_SRAM_FREQ                = 30000000;
 
 /**
  * @brief Read ID Structure (in order of how it is read on the data lines)
@@ -176,9 +177,9 @@ wHalErrorCode w_hal_ocm_init_peripheral(uint32_t data_bit_rate)
     w_hal_ocm_cs(false);
 
     uint32_t spi_sram_freq = SPI_SRAM_FREQ;
-    if (data_bit_rate * 2 > SPI_SRAM_FREQ)
+    if (data_bit_rate * 4 > SPI_SRAM_FREQ)
     {
-        spi_sram_freq = data_bit_rate * 2;
+        spi_sram_freq = data_bit_rate * 4;
     }
 
     // Initialize SPI interface as standard spi
@@ -263,6 +264,7 @@ static uint32_t w_hal_ocm_get_next_transfer_length()
  */
 wHalErrorCode w_hal_ocm_handler()
 {
+OCM_HANDLER_BEGIN:
     wHalErrorCode return_error = wHalErrorCode::NO_ERROR;
     wHalErrorCode error;
 
@@ -514,6 +516,7 @@ wHalErrorCode w_hal_ocm_handler()
                     // Need to perform additional transfers
                     // Go back to re-selecting chip and performing operation
                     ocm_tracker.state = ocm_tracker_state_t::CHIP_SELECT;
+                    goto OCM_HANDLER_BEGIN;
                 }
                 else
                 {

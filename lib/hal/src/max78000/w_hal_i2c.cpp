@@ -286,9 +286,17 @@ wHalErrorCode w_hal_i2c_write_read_data(uint8_t        channel,
 
     if (error != 0)
     {
-        LOG_MSG_WITH_ARGS(TraceFile::W_HAL_I2C_CPP,
-                          "Error transferring: %d\n",
-                          error);
+        if ((error == E_BUSY) || (error == E_NONE_AVAIL))
+        {
+            fail_error = wHalErrorCode::BUSY;
+        }
+        else
+        {
+            LOG_MSG_WITH_ARGS(TraceFile::W_HAL_I2C_CPP,
+                              "Error transferring: %d\n",
+                              error);
+        }
+
         return fail_error;
     }
     else

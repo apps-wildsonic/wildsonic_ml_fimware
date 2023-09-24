@@ -30,14 +30,17 @@ class StorageTask :
                                                       // flushing a WAV file
                                                       // to file system
 
-    static const uint32_t WRITE_CHUNK_SIZE = SECTOR_SIZE_4K; // Assumed to be
-                                                             // multiple of
-                                                             // sector size used
-                                                             // by FileSystem
+    static const uint32_t WRITE_CHUNK_SIZE =
+        SECTOR_SIZE_512; // Assumed to be
+                         // multiple of
+                         // sector size used
+                         // by FileSystem
 
     static const uint32_t FOLDER_NAME_MAX_LENGTH = 40;
     static const uint32_t FILE_NAME_MAX_LENGTH   = 40;
     static const uint32_t AUDIO_FILE_NAME_LENGTH = 33;
+
+    static const uint32_t MAX_DEQUEUED_REQUESTS  = 3;
 
     static const char     DEVICE_NAME[]; // Device name string
 
@@ -90,8 +93,6 @@ class StorageTask :
                                // create them
         CREATE_FILE,           // Create File
         WAIT_FOR_CREATE_FILE,  // Wait for file to be created
-        WRITE_HEADER,          // Write WAV header to file
-        WAIT_FOR_WRITE_HEADER, // Wait for WAV header to be written
         WAIT_FOR_NEXT_REQUEST, // Check for another request in
                                // order to see if a two buffers from
                                // different requests can be written at
@@ -167,12 +168,20 @@ class StorageTask :
      */
     struct request_tracker_st
     {
-        State                state;              // state of request
-        storage_request_id_t current_request_id; // Id for current
-                                                 // storage request
-        storage_request_id_t next_request_id;    // Id for next storage request
-        uint32_t             current_offset_in_buffer; // Offset into buffer
-                                                       // of current request
+        State                state;                             // state of
+                                                                // request
+        storage_request_id_t request_id[MAX_DEQUEUED_REQUESTS]; // Id's
+                                                                // for
+                                                                // storage
+                                                                // request
+        uint8_t              num_requests;                      // Number of
+                                                                // sequential
+                                                                // concatenated
+                                                                // requests
+        uint32_t             current_offset_in_buffer;          // Offset into
+                                                                // buffer of
+                                                                // current
+                                                                // request
     };
 
     // Check if year folder on file system a valid wav file written by device
@@ -239,6 +248,7 @@ class StorageTask :
     uint32_t m_trace_buffer_size;      // Trace buffer size
 
     wav_header_t m_wav_header; // Header for WAV file
+    bool         m_wav_header_written;
 
     char m_folder_name[FOLDER_NAME_MAX_LENGTH + 1]; // Folder name string
     char m_file_name[FILE_NAME_MAX_LENGTH + 1];     // File name string
@@ -273,7 +283,7 @@ class StorageTask :
                                                      // was queried for
                                                      // amount of
                                                      // used/free space
-    time_t               m_last_flush_time;          // Last time WAV file
+    w_hal_rtc_time_st    m_last_flush_time;          // Last time WAV file
                                                      // flushed to file system
     // Array of storage request messages
     StorageRequestMsg *  m_p_storage_msgs;

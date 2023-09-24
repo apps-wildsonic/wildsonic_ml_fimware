@@ -727,10 +727,17 @@ w_hal_uart_write_data(uint8_t channel, const uint8_t *p_data, uint32_t length)
 
     if (error)
     {
-        LOG_MSG_WITH_ARGS(TraceFile::W_HAL_UART_CPP,
-                          "UART Write Transaction failed with error %d\n",
-                          error);
-        return wHalErrorCode::UART_WRITE_FAILED;
+        if ((error == E_BUSY) || (error == E_NONE_AVAIL))
+        {
+            return wHalErrorCode::BUSY;
+        }
+        else
+        {
+            LOG_MSG_WITH_ARGS(TraceFile::W_HAL_UART_CPP,
+                              "UART Write Transaction failed with error %d\n",
+                              error);
+            return wHalErrorCode::UART_WRITE_FAILED;
+        }
     }
     else
     {
@@ -848,10 +855,17 @@ w_hal_uart_read_data(uint8_t channel, uint8_t *p_data, uint32_t length)
 
     if (error)
     {
-        LOG_MSG_WITH_ARGS(TraceFile::W_HAL_UART_CPP,
-                          "UART Read Transaction failed with error %d\n",
-                          error);
-        return wHalErrorCode::UART_READ_FAILED;
+        if ((error == E_BUSY) || (error == E_NONE_AVAIL))
+        {
+            return wHalErrorCode::BUSY;
+        }
+        else
+        {
+            LOG_MSG_WITH_ARGS(TraceFile::W_HAL_UART_CPP,
+                              "UART Read Transaction failed with error %d\n",
+                              error);
+            return wHalErrorCode::UART_READ_FAILED;
+        }
     }
     else
     {

@@ -25,37 +25,57 @@
 #include <climits>
 #include <cstring>
 
+#define USE_DMA
+
 // MAX I2S Buffers in HAL
-static const uint32_t MAX_I2S_BUFFERS            = 2;
+static const uint32_t MAX_I2S_BUFFERS            = 4;
 static const uint32_t INVALID_BUFFER_STATE_INDEX = MAX_I2S_BUFFERS;
 
-static const uint32_t RESERVE_BUFFER_SIZE_BYTES  = 200;
+#ifdef USE_DMA
+static const int INVALID_DMA_CHANNEL = -1;
+#else
+static const uint32_t RESERVE_BUFFER_SIZE_BYTES = 200;
+#endif
+
+/**
+ * @brief I2S buffer state
+ */
+enum class i2s_buffer_state_t : uint8_t
+{
+    FREE,   // Buffer is free
+    ACTIVE, // Buffer is queued or is being filled with samples
+    FILLED, // Buffer is filled with samples
+};
 
 /**
  * @brief I2S Buffer information
  */
-struct i2s_buffer_state_st
+struct i2s_buffer_info_st
 {
-    void *   p_buffer; // Buffer pointer
-    uint32_t size;     // Size of buffer in bytes
+    i2s_buffer_state_t state;    // Buffer state
+    void *             p_buffer; // Buffer pointer
+    uint32_t           size;     // Size of buffer in bytes
 };
+
+#ifndef USE_DMA
 
 // Internal reserve buffer in case no buffer is available
 // The purpose of this buffer is to avoid dropping samples.
 // When the reserve buffer gets filled past a certain threshold,
 // it should flag the application layer to take evasive action
 // against losing samples.
-static uint8_t             reserve_buffer[RESERVE_BUFFER_SIZE_BYTES];
-static uint32_t            reserve_buffer_head; // Head of ring buffer.
-                                                // Samples are written
-                                                // here.
-static uint32_t            reserve_buffer_tail; // Tail of ring buffer.
-                                                // Samples are read
-                                                // from here
-static bool                reserve_buffer_full; // Flag to indicate if
-                                                // reserve buffer is full
+static uint8_t  reserve_buffer[RESERVE_BUFFER_SIZE_BYTES];
+static uint32_t reserve_buffer_head; // Head of ring buffer.
+                                     // Samples are written
+                                     // here.
+static uint32_t reserve_buffer_tail; // Tail of ring buffer.
+                                     // Samples are read
+                                     // from here
+static bool     reserve_buffer_full; // Flag to indicate if
+                                     // reserve buffer is full
+#endif
 
-static i2s_buffer_state_st i2s_buffer_state[MAX_I2S_BUFFERS];
+static i2s_buffer_info_st                  i2s_buffer_info[MAX_I2S_BUFFERS];
 
 static FifoQueue<uint8_t, MAX_I2S_BUFFERS> free_index_queue; // Free indices
                                                              // to buffer state
@@ -66,8 +86,14 @@ static FifoQueue<uint8_t, MAX_I2S_BUFFERS> filled_index_queue; // Finished
                                                                // indices to
                                                                // buffer state
 
-static uint8_t        current_buffer_state_index; // working buffer state index
-static uint32_t       current_buffer_offset;      // working buffer byte offset
+static uint8_t current_buffer_state_index; // working buffer state index
+#ifdef USE_DMA
+static uint8_t next_buffer_state_index; // next buffer state index
+
+static int     current_dma_channel; // current DMA channel
+#else
+static uint32_t       current_buffer_offset; // working buffer byte offset
+#endif
 
 // Number of bits per audio sample
 static uint32_t       bits_per_audio_sample;
@@ -90,6 +116,241 @@ static int32_t        i2s_rx_buffer[I2S_RX_BUFFER_SIZE];
 
 // Struct which stores the configuration of I2S
 static mxc_i2s_req_t  i2s_instance;
+
+#ifdef USE_DMA
+
+/**
+ * @brief Stop DMA for current buffers
+ */
+static void stop_current_dma()
+{
+    if (current_dma_channel != INVALID_DMA_CHANNEL)
+    {
+        MXC_DMA_Stop(current_dma_channel);
+
+        // Wait for transfer paused
+        int status;
+        while ((status = MXC_DMA_ChannelGetFlags(current_dma_channel)) &
+               MXC_F_DMA_STATUS_IPEND)
+        {
+            // Wait for pending clear
+        }
+
+        // Clear CTZ flag
+        MXC_DMA_ChannelClearFlags(current_dma_channel, MXC_F_DMA_STATUS_CTZ_IF);
+    }
+}
+
+/**
+ * @brief Set up reload values for DMA
+ */
+static void service_dma_reload_buffer()
+{
+    // If dma is active with only one buffer, chain the next buffer
+    if ((current_buffer_state_index != INVALID_BUFFER_STATE_INDEX) &&
+        (next_buffer_state_index == INVALID_BUFFER_STATE_INDEX))
+    {
+        SYSTEM_ASSERT_NOT_EQUAL(current_dma_channel, INVALID_DMA_CHANNEL);
+
+        // Add buffer to DMA list
+        bool result = active_index_queue.pop(next_buffer_state_index);
+
+        if (result)
+        {
+            SYSTEM_ASSERT_NOT_EQUAL(next_buffer_state_index,
+                                    INVALID_BUFFER_STATE_INDEX);
+            SYSTEM_ASSERT_EQUAL(i2s_buffer_info[next_buffer_state_index].state,
+                                i2s_buffer_state_t::ACTIVE);
+
+            const mxc_dma_ch_regs_t *p_dma_ch_regs =
+                MXC_DMA_GetCHRegs(current_dma_channel);
+
+            bool stop_dma = false;
+
+            // First try to add reload values without stopping DMA.
+            // If the DMA is not close to the end of the buffer, then it is safe
+            // to add the reload values without stopping the DMA.
+            if (p_dma_ch_regs->cnt > 256)
+            {
+                // Configure reload values
+                mxc_dma_srcdst_t dma_srcdst;
+                dma_srcdst.ch = current_dma_channel;
+                dma_srcdst.dest =
+                    i2s_buffer_info[next_buffer_state_index].p_buffer;
+                dma_srcdst.source =
+                    i2s_buffer_info[next_buffer_state_index].p_buffer;
+                dma_srcdst.len = i2s_buffer_info[next_buffer_state_index].size;
+                MXC_DMA_SetSrcReload(dma_srcdst);
+
+                // FW took too long to add reload values. Stop DMA to add
+                // reload.
+                if (p_dma_ch_regs->cnt == 0)
+                {
+                    stop_dma = true;
+                }
+            }
+            else
+            {
+                stop_dma = true;
+            }
+
+            if (stop_dma)
+            {
+                // Pause DMA to set up next buffer in DMA
+                stop_current_dma();
+
+                // Check if buffer was completed
+                if (p_dma_ch_regs->cnt == 0)
+                {
+                    // Buffer was completed. Add buffer to filled queue
+                    i2s_buffer_info[current_buffer_state_index].state =
+                        i2s_buffer_state_t::FILLED;
+                    result =
+                        filled_index_queue.push(current_buffer_state_index);
+                    SYSTEM_ASSERT_TRUE(result);
+
+                    current_buffer_state_index = INVALID_BUFFER_STATE_INDEX;
+
+                    MXC_DMA_ReleaseChannel(current_dma_channel);
+                    current_dma_channel = INVALID_DMA_CHANNEL;
+
+                    // Push buffer back to active queue.
+                    // There should be no issue pushing to the front of the
+                    // queue since this is some in the same ISR invocation where
+                    // the buffer was popped from the queue
+                    result =
+                        active_index_queue.push_front(next_buffer_state_index);
+                    SYSTEM_ASSERT_TRUE(result);
+
+                    next_buffer_state_index = INVALID_BUFFER_STATE_INDEX;
+                }
+                else
+                {
+                    // Configure reload values
+                    mxc_dma_srcdst_t dma_srcdst;
+                    dma_srcdst.ch = current_dma_channel;
+                    dma_srcdst.dest =
+                        i2s_buffer_info[next_buffer_state_index].p_buffer;
+                    dma_srcdst.source =
+                        i2s_buffer_info[next_buffer_state_index].p_buffer;
+                    dma_srcdst.len =
+                        i2s_buffer_info[next_buffer_state_index].size;
+                    MXC_DMA_SetSrcReload(dma_srcdst);
+
+                    // Resume DMA transfer
+                    MXC_DMA_EnableInt(current_dma_channel);
+                    MXC_DMA_ChannelEnableInt(current_dma_channel, -1);
+                    MXC_DMA_Start(current_dma_channel);
+                }
+            }
+        }
+    }
+}
+
+/**
+ * @brief Set up first buffer for DMA
+ */
+static void service_dma_first_buffer()
+{
+    // Check if buffer can be added to DMA list
+    if (current_buffer_state_index == INVALID_BUFFER_STATE_INDEX)
+    {
+        SYSTEM_ASSERT_EQUAL(next_buffer_state_index,
+                            INVALID_BUFFER_STATE_INDEX);
+        SYSTEM_ASSERT_EQUAL(current_dma_channel, INVALID_DMA_CHANNEL);
+
+        bool result = active_index_queue.pop(current_buffer_state_index);
+
+        if (result)
+        {
+            SYSTEM_ASSERT_EQUAL(
+                i2s_buffer_info[current_buffer_state_index].state,
+                i2s_buffer_state_t::ACTIVE);
+            SYSTEM_ASSERT_NOT_EQUAL(current_buffer_state_index,
+                                    INVALID_BUFFER_STATE_INDEX);
+            void *p_buffer =
+                i2s_buffer_info[current_buffer_state_index].p_buffer;
+            int length = i2s_buffer_info[current_buffer_state_index].size;
+
+            current_dma_channel = MXC_I2S_RXDMAConfig(p_buffer, length);
+
+            if (current_dma_channel < 0)
+            {
+                // current_dma_channel < 0 indicates an error
+                int error = current_dma_channel;
+                if ((error != E_BUSY) && (error != E_NONE_AVAIL))
+                {
+                    SYSTEM_ASSERT_GTEQ(error, 0);
+                }
+
+                MXC_DMA_ReleaseChannel(current_dma_channel);
+                current_dma_channel = INVALID_DMA_CHANNEL;
+
+                // Push buffer back to active queue.
+                // There should be no issue pushing to the front of the queue
+                // since this is some in the same ISR invocation where the
+                // buffer was popped from the queue
+                result =
+                    active_index_queue.push_front(current_buffer_state_index);
+                SYSTEM_ASSERT_TRUE(result);
+
+                current_buffer_state_index = INVALID_BUFFER_STATE_INDEX;
+            }
+        }
+    }
+}
+
+/**
+ * @brief Service DMA
+ */
+static void service_dma()
+{
+    // Check if first buffer can be added to DMA list.
+    service_dma_first_buffer();
+
+    // Check if second buffer can be added to DMA list.
+    service_dma_reload_buffer();
+
+    // Check if first buffer can be added to DMA list again.
+    // The reason for this is that the first buffer may have
+    // completed before the second buffer could be added to
+    // the DMA list.
+    service_dma_first_buffer();
+}
+
+/**
+ * @brief I2S DMA callback
+ *
+ * @param dmaCh DMA channel
+ * @param error error code of dma operation
+ */
+static void i2s_dma_callback(int dmaCh, int error)
+{
+    SYSTEM_ASSERT_NOT_EQUAL(current_buffer_state_index,
+                            INVALID_BUFFER_STATE_INDEX);
+    SYSTEM_ASSERT_EQUAL(i2s_buffer_info[current_buffer_state_index].state,
+                        i2s_buffer_state_t::ACTIVE);
+
+    // Add current buffer to filled queue
+    i2s_buffer_info[current_buffer_state_index].state =
+        i2s_buffer_state_t::FILLED;
+    bool result = filled_index_queue.push(current_buffer_state_index);
+    SYSTEM_ASSERT_TRUE(result);
+
+    // Move next buffer to current buffer and set next buffer to invalid
+    current_buffer_state_index = next_buffer_state_index;
+    next_buffer_state_index    = INVALID_BUFFER_STATE_INDEX;
+    if (current_buffer_state_index == INVALID_BUFFER_STATE_INDEX)
+    {
+        MXC_DMA_ReleaseChannel(current_dma_channel);
+        current_dma_channel = INVALID_DMA_CHANNEL;
+    }
+
+    // Service DMA
+    service_dma();
+}
+
+#else // ifndef USE_DMA
 
 static uint32_t       w_hal_i2s_get_audio_sample(void *    p_buffer,
                                                  uint32_t  size,
@@ -204,9 +465,12 @@ static void w_hal_i2s_get_buffer_to_fill(uint8_t *&p_buffer, uint32_t &size)
 {
     if (current_buffer_state_index != INVALID_BUFFER_STATE_INDEX)
     {
+        SYSTEM_ASSERT_EQUAL(i2s_buffer_info[current_buffer_state_index].state,
+                            i2s_buffer_state_t::ACTIVE);
+
         p_buffer = static_cast<uint8_t *>(
-            i2s_buffer_state[current_buffer_state_index].p_buffer);
-        size = i2s_buffer_state[current_buffer_state_index].size;
+            i2s_buffer_info[current_buffer_state_index].p_buffer);
+        size = i2s_buffer_info[current_buffer_state_index].size;
         return;
     }
 
@@ -222,6 +486,9 @@ static void w_hal_i2s_get_buffer_to_fill(uint8_t *&p_buffer, uint32_t &size)
         bool    result = active_index_queue.pop(index);
         if (result)
         {
+            SYSTEM_ASSERT_EQUAL(i2s_buffer_info[index].state,
+                                i2s_buffer_state_t::ACTIVE);
+
             current_buffer_state_index = index;
             current_buffer_offset      = 0;
         }
@@ -232,8 +499,8 @@ static void w_hal_i2s_get_buffer_to_fill(uint8_t *&p_buffer, uint32_t &size)
         }
 
         p_buffer = static_cast<uint8_t *>(
-            i2s_buffer_state[current_buffer_state_index].p_buffer);
-        size = i2s_buffer_state[current_buffer_state_index].size;
+            i2s_buffer_info[current_buffer_state_index].p_buffer);
+        size = i2s_buffer_info[current_buffer_state_index].size;
 
         // Copy any samples from reserve buffer to the current buffer
         if (reserve_buffer_bytes > 0)
@@ -254,6 +521,8 @@ static void w_hal_i2s_get_buffer_to_fill(uint8_t *&p_buffer, uint32_t &size)
             if (current_buffer_offset == size)
             {
                 // Move buffer to buffer filled queue
+                i2s_buffer_info[current_buffer_state_index].state =
+                    i2s_buffer_state_t::FILLED;
                 bool result =
                     filled_index_queue.push(current_buffer_state_index);
                 SYSTEM_ASSERT_TRUE(result);
@@ -282,6 +551,8 @@ static void w_hal_i2s_get_buffer_to_fill(uint8_t *&p_buffer, uint32_t &size)
                 if (current_buffer_offset == size)
                 {
                     // Move buffer to buffer filled queue
+                    i2s_buffer_info[current_buffer_state_index].state =
+                        i2s_buffer_state_t::FILLED;
                     bool result =
                         filled_index_queue.push(current_buffer_state_index);
                     SYSTEM_ASSERT_TRUE(result);
@@ -298,6 +569,8 @@ static void w_hal_i2s_get_buffer_to_fill(uint8_t *&p_buffer, uint32_t &size)
         size     = largest_writeable_reserve_space();
     }
 }
+
+#endif // USE_DMA
 
 extern "C" void __attribute__((interrupt("machine"))) I2S_IRQHandler(void)
 {
@@ -328,6 +601,7 @@ extern "C" void __attribute__((interrupt("machine"))) I2S_IRQHandler(void)
         dropped_samples_for_print += samples_dropped;
     }
 
+#ifndef USE_DMA
     // Check if there are any samples to fill in the current buffer
     if (flags & MXC_F_I2S_INTFL_RX_THD_CH0)
     {
@@ -357,6 +631,8 @@ extern "C" void __attribute__((interrupt("machine"))) I2S_IRQHandler(void)
                 if (current_buffer_offset == size)
                 {
                     // Move buffer to buffer filled queue
+                    i2s_buffer_info[current_buffer_state_index].state =
+                        i2s_buffer_state_t::FILLED;
                     bool result =
                         filled_index_queue.push(current_buffer_state_index);
                     SYSTEM_ASSERT_TRUE(result);
@@ -428,6 +704,7 @@ extern "C" void __attribute__((interrupt("machine"))) I2S_IRQHandler(void)
         } while (buffer_filled); // Repeat again to see if there any more
                                  // samples to fill in the next buffer
     }
+#endif // ifndef USE_DMA
 }
 
 /**
@@ -451,23 +728,31 @@ wHalErrorCode w_hal_i2s_init(DeviceConfig::config_page_st &device_config)
     {
         free_index_queue.push(index);
 
-        i2s_buffer_state[index].p_buffer = nullptr;
-        i2s_buffer_state[index].size     = 0;
+        i2s_buffer_info[index].p_buffer = nullptr;
+        i2s_buffer_info[index].size     = 0;
+        i2s_buffer_info[index].state    = i2s_buffer_state_t::FREE;
     }
 
+#ifndef USE_DMA
     // Ring buffer for reserve I2S samples is empty
-    reserve_buffer_head        = 0;
-    reserve_buffer_tail        = 0;
+    reserve_buffer_head = 0;
+    reserve_buffer_tail = 0;
+#endif
 
     current_buffer_state_index = INVALID_BUFFER_STATE_INDEX;
-    current_buffer_offset      = 0;
+#ifdef USE_DMA
+    next_buffer_state_index = INVALID_BUFFER_STATE_INDEX;
+    current_dma_channel     = INVALID_DMA_CHANNEL;
+#else
+    current_buffer_offset = 0;
+#endif
 
-    discard_samples            = 0;
-    dropped_samples            = 0;
-    dropped_samples_for_print  = 0;
-    last_dropped_print_time    = 0;
+    discard_samples           = 0;
+    dropped_samples           = 0;
+    dropped_samples_for_print = 0;
+    last_dropped_print_time   = 0;
 
-    wHalErrorCode error        = w_hal_i2s_init_peripheral(device_config);
+    wHalErrorCode error       = w_hal_i2s_init_peripheral(device_config);
 
     if (error != wHalErrorCode::NO_ERROR)
     {
@@ -643,8 +928,16 @@ wHalErrorCode w_hal_i2s_init(DeviceConfig::config_page_st &device_config)
     NVIC_EnableEVENT(I2S_IRQn);
 #endif
 
+#ifdef USE_DMA
+    MXC_I2S_RegisterDMACallback(i2s_dma_callback);
+
+    // Enable RX FIFO Overrun
+    MXC_I2S_EnableInt(MXC_F_I2S_INTEN_RX_OV_CH0);
+#else
     // Enable RX FIFO Overrun and Threshold Interrupts
     MXC_I2S_EnableInt(MXC_F_I2S_INTEN_RX_OV_CH0 | MXC_F_I2S_INTEN_RX_THD_CH0);
+#endif
+
     // Enable Receive mode
     MXC_I2S_RXEnable();
     __enable_irq();
@@ -668,15 +961,21 @@ wHalErrorCode w_hal_i2s_check_drop_alert()
         return wHalErrorCode::I2S_SAMPLES_DROPPED;
     }
 
+#ifndef USE_DMA
     // Check if more than 1/2 of the reserve buffer is filled
     NVIC_DisableIRQ(I2S_IRQn);
+
     uint32_t used_bytes = reserve_buffer_used_space();
+
     NVIC_EnableIRQ(I2S_IRQn);
 
     if (used_bytes > (RESERVE_BUFFER_SIZE_BYTES / 2))
     {
         return wHalErrorCode::I2S_NEAR_SAMPLE_DROP;
     }
+#endif
+
+    // TODO: Handle USE_DMA case
 
     return wHalErrorCode::NO_ERROR;
 }
@@ -701,11 +1000,15 @@ wHalErrorCode w_hal_i2s_add_rx_buffer(void *p_buffer, uint32_t size)
     bool    result = free_index_queue.pop(index);
     SYSTEM_ASSERT_TRUE(result);
 
-    i2s_buffer_state[index].p_buffer = p_buffer;
-    i2s_buffer_state[index].size     = size;
+    SYSTEM_ASSERT_EQUAL(i2s_buffer_info[index].state, i2s_buffer_state_t::FREE);
+    i2s_buffer_info[index].p_buffer = p_buffer;
+    i2s_buffer_info[index].size     = size;
+    i2s_buffer_info[index].state    = i2s_buffer_state_t::ACTIVE;
 
-    result                           = active_index_queue.push(index);
+    result                          = active_index_queue.push(index);
     SYSTEM_ASSERT_TRUE(result);
+
+    w_hal_i2s_handler();
 
     return wHalErrorCode::NO_ERROR;
 }
@@ -731,11 +1034,14 @@ wHalErrorCode w_hal_i2s_get_filled_rx_buffer(void *&p_buffer, uint32_t &size)
         {
             // Disable I2S interrupt to capture samples
             // dropped and clear the count
+#ifndef USE_DMA
             NVIC_DisableIRQ(I2S_IRQn);
+#endif
             uint32_t captured_drops   = dropped_samples_for_print;
             dropped_samples_for_print = 0;
+#ifndef USE_DMA
             NVIC_EnableIRQ(I2S_IRQn);
-
+#endif
             LOG_MSG_WITH_ARGS(TraceFile::W_HAL_I2S_CPP,
                               "Dropped %d samples\n",
                               captured_drops);
@@ -761,10 +1067,13 @@ wHalErrorCode w_hal_i2s_get_filled_rx_buffer(void *&p_buffer, uint32_t &size)
     bool    result = filled_index_queue.pop(index);
     SYSTEM_ASSERT_TRUE(result);
 
-    p_buffer = i2s_buffer_state[index].p_buffer;
-    size     = i2s_buffer_state[index].size;
+    SYSTEM_ASSERT_EQUAL(i2s_buffer_info[index].state,
+                        i2s_buffer_state_t::FILLED);
+    p_buffer                     = i2s_buffer_info[index].p_buffer;
+    size                         = i2s_buffer_info[index].size;
 
-    result   = free_index_queue.push(index);
+    i2s_buffer_info[index].state = i2s_buffer_state_t::FREE;
+    result                       = free_index_queue.push(index);
     SYSTEM_ASSERT_TRUE(result);
 
     return wHalErrorCode::NO_ERROR;
@@ -782,17 +1091,22 @@ uint32_t w_hal_i2s_samples_dropped()
     // logging in the interrupt handler.
     if (dropped_samples > 0)
     {
-        // Disable I2S interrupt to capture samples
-        // dropped and clear the count
+// Disable I2S interrupt to capture samples
+// dropped and clear the count
+#ifndef USE_DMA
         NVIC_DisableIRQ(I2S_IRQn);
+#endif
         captured_drops  = dropped_samples;
         dropped_samples = 0;
+#ifndef USE_DMA
         NVIC_EnableIRQ(I2S_IRQn);
+#endif
     }
 
     return captured_drops;
 }
 
+#ifndef USE_DMA
 /**
  * @brief This function stores the audio which is in the queue of the audio
  * device to the buffer and returns the number of audio samples stored into
@@ -928,6 +1242,40 @@ static uint32_t w_hal_i2s_get_audio_sample(void *    p_buffer,
 
     return (num_byte_samples);
 }
+#endif
+
+/**
+ * @brief This function is used to process the I2S data
+ *
+ * @return wHalErrorCode BUSY if in process, NO_ERROR if otherwise idle
+ */
+wHalErrorCode w_hal_i2s_handler()
+{
+    wHalErrorCode error = wHalErrorCode::NO_ERROR;
+
+#ifdef USE_DMA
+    // Check if buffer can be added to DMA list
+    if ((current_buffer_state_index == INVALID_BUFFER_STATE_INDEX) ||
+        (next_buffer_state_index == INVALID_BUFFER_STATE_INDEX))
+    {
+        // Disable dma interrupt. Since we don't know which dma channel
+        // is being used before disabling the interrupt, disable all
+        __disable_irq();
+
+        // Since active_index_queue is popped in the ISR, it is possible
+        // that the buffer is not yet added to the DMA list. In this case,
+        // add the buffer to the DMA list here.
+        service_dma();
+
+        // enable dma interrupt
+        __enable_irq();
+
+        error = wHalErrorCode::BUSY;
+    }
+#endif
+
+    return error;
+}
 
 /**
  * @brief : Shutdown the I2S
@@ -936,14 +1284,29 @@ static uint32_t w_hal_i2s_get_audio_sample(void *    p_buffer,
  */
 wHalErrorCode w_hal_i2s_teardown()
 {
+#ifdef USE_DMA
+    // Stop DMA transfer
+    stop_current_dma();
+
+    if (current_dma_channel != INVALID_DMA_CHANNEL)
+    {
+        // Release DMA channel
+        MXC_DMA_ReleaseChannel(current_dma_channel);
+        current_dma_channel = INVALID_DMA_CHANNEL;
+    }
+
+    current_buffer_state_index = INVALID_BUFFER_STATE_INDEX;
+    next_buffer_state_index    = INVALID_BUFFER_STATE_INDEX;
+#endif
+
     // Disable I2S interrupt
     NVIC_DisableIRQ(I2S_IRQn);
 #ifdef __riscv
     NVIC_DisableEVENT(I2S_IRQn);
 #endif
 
-    // Disable RX FIFO Threshold Interrupt
-    MXC_I2S_DisableInt(MXC_F_I2S_INTEN_RX_THD_CH0);
+    // Disable all I2S Interrupt
+    MXC_I2S_DisableInt(0xFFFFFFFF);
 
     // Shutdown the I2S function
     if (MXC_I2S_Shutdown() != E_NO_ERROR)
@@ -1069,8 +1432,8 @@ w_hal_i2s_validate_config(DeviceConfig::config_page_st &device_config, bool fix)
         return error;
     }
 
-    // If I2S is using internal clock, then validate the frequency selections
-    // here
+    // If I2S is using internal clock, then validate the frequency
+    // selections here
     if (!w_hal_i2s_is_sck_from_peripheral())
     {
         uint32_t new_rate;
@@ -1196,12 +1559,15 @@ w_hal_i2s_validate_config(DeviceConfig::config_page_st &device_config, bool fix)
         }
     }
 
+#ifdef USE_DMA
+    const uint32_t MAX_DATA_BIT_RATE = 6000000;
+#else
     // This is a firmware limitation. Getting data through the I2S ISR
-    // is not possible at higher data rates. Switch to using the DMA
-    // to get samples at higher data rates (WF-59).
-    uint32_t MAX_DATA_BIT_RATE = 3000000;
-    uint32_t data_bit_rate     = DeviceConfig::get_data_bit_rate(device_config);
-    if (data_bit_rate >= MAX_DATA_BIT_RATE)
+    // is not possible at higher data rates.
+    const uint32_t MAX_DATA_BIT_RATE = 3000000;
+#endif
+    uint32_t data_bit_rate = DeviceConfig::get_data_bit_rate(device_config);
+    if (data_bit_rate > MAX_DATA_BIT_RATE)
     {
         if (fix)
         {

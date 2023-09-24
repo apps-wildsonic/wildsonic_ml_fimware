@@ -488,21 +488,28 @@ wHalErrorCode w_hal_sd_card_handler()
 /**
  * @brief : Write the data of the buffer into the file
  *
- * @param p_buffer : Pointer to data buffer
- * @param buffer_size : Size of the data buffer
+ * @param p_buffers : Pointer to data buffer
+ * @param buffer_sizes : Size of the data buffer
+ * @param number_of_buffers : Number of buffers
  * @param file_handle : Pointer to file object
  * @return wHalErrorCode : return enum type error code value
  */
-wHalErrorCode w_hal_sd_card_write_to_file(void *      p_buffer,
-                                          uint32_t    buffer_size,
-                                          wFileHandle file_handle)
+wHalErrorCode w_hal_sd_card_write_to_file(const void * p_buffers[],
+                                          unsigned int buffer_sizes[],
+                                          unsigned int number_of_buffers,
+                                          wFileHandle  file_handle)
 {
 
     if (file_handle == &trace_file)
     {
         SYSTEM_ASSERT_TRUE(trace_file.open);
 
-        trace_ofstream.write(reinterpret_cast<char *>(p_buffer), buffer_size);
+        for (uint32_t index = 0; index < number_of_buffers; index++)
+        {
+            trace_ofstream.write(
+                reinterpret_cast<const char *>(p_buffers[index]),
+                buffer_sizes[index]);
+        }
     }
     else
     {
@@ -513,9 +520,10 @@ wHalErrorCode w_hal_sd_card_write_to_file(void *      p_buffer,
 
         if (file.remainingExpectedBytes == 0)
         {
-            wav_header_t *p_wav_header = static_cast<wav_header_t *>(p_buffer);
+            const wav_header_t *p_wav_header =
+                static_cast<const wav_header_t *>(p_buffers[0]);
 
-            bool          result       = wav_file_verify_header(
+            bool result = wav_file_verify_header(
                 *p_wav_header,
                 DeviceConfig::p_page->num_audio_channels,
                 DeviceConfig::p_page->sampling_rate,
@@ -535,21 +543,48 @@ wHalErrorCode w_hal_sd_card_write_to_file(void *      p_buffer,
             data_offset += sizeof(wav_header_t);
         }
 
-        file.remainingExpectedBytes -= buffer_size - data_offset;
-
-        uint16_t *p_sample = reinterpret_cast<uint16_t *>(
-            static_cast<uint8_t *>(p_buffer) + data_offset);
-
-        for (; data_offset < buffer_size; data_offset += sizeof(uint16_t))
+        for (uint32_t index = 0; index < number_of_buffers; index++)
         {
-            SYSTEM_ASSERT_EQUAL(*p_sample, data_counter);
+            file.remainingExpectedBytes -= buffer_sizes[index] - data_offset;
 
-            p_sample++;
-            data_counter++;
+            const uint16_t *p_sample = reinterpret_cast<const uint16_t *>(
+                static_cast<const uint8_t *>(p_buffers[index]) + data_offset);
+
+            for (; data_offset < buffer_sizes[index];
+                 data_offset += sizeof(uint16_t))
+            {
+                SYSTEM_ASSERT_EQUAL(*p_sample, data_counter);
+
+                p_sample++;
+                data_counter++;
+            }
+
+            data_offset = 0;
         }
     }
 
     return (wHalErrorCode::NO_ERROR);
+}
+
+/**
+ * @brief : Write the data of the buffer into the file
+ *
+ * @param p_buffer : Pointer to data buffer
+ * @param buffer_size : Size of the data buffer
+ * @param file_handle : Pointer to file object
+ * @return wHalErrorCode : return enum type error code value
+ */
+wHalErrorCode w_hal_sd_card_write_to_file(const void * p_buffer,
+                                          unsigned int buffer_size,
+                                          wFileHandle  file_handle)
+{
+    const void * buffers[1];
+    unsigned int buffer_sizes[1];
+
+    buffers[0]      = p_buffer;
+    buffer_sizes[0] = buffer_size;
+
+    return w_hal_sd_card_write_to_file(buffers, buffer_sizes, 1, file_handle);
 }
 
 /**

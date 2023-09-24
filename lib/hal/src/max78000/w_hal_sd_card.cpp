@@ -646,14 +646,64 @@ wHalErrorCode w_hal_sd_card_handler()
 /**
  * @brief : Write the data of the buffer into the file
  *
+ * @param p_buffers : Pointer to data buffer
+ * @param buffer_sizes : Size of the data buffer
+ * @param number_of_buffers : Number of buffers
+ * @param file_handle : Pointer to file object
+ * @return wHalErrorCode : return enum type error code value
+ */
+wHalErrorCode w_hal_sd_card_write_to_file(const void * p_buffers[],
+                                          unsigned int buffer_sizes[],
+                                          unsigned int number_of_buffers,
+                                          wFileHandle  file_handle)
+{
+    wHalErrorCode return_error = wHalErrorCode::NO_ERROR;
+
+    wHalErrorCode error        = w_hal_spi_shared_request_baton_for_sd_card();
+    if (error == wHalErrorCode::BUSY)
+    {
+        return_error = wHalErrorCode::BUSY;
+    }
+    else
+    {
+        SYSTEM_ASSERT_EQUAL(error, wHalErrorCode::NO_ERROR);
+
+        UINT    bytes_written = 0; // Variable to store number of bytes written
+        FRESULT err;               // FFat Result (enum)
+        // Write data from 'p_buffer' into file
+        if ((err = f_write_multiple(static_cast<FIL *>(file_handle),
+                                    p_buffers,
+                                    static_cast<UINT *>(buffer_sizes),
+                                    number_of_buffers,
+                                    &bytes_written)) != FR_OK)
+        {
+            LOG_MSG_WITH_ARGS(TraceFile::W_HAL_SD_CARD_CPP,
+                              "Failed to write file with FRESULT %d\n",
+                              err);
+
+            return_error = wHalErrorCode::SD_CARD_FILE_WRITE_FAILED;
+        }
+
+#if MXC_DISK_WRITE_ASYNC == 0
+        error = w_hal_spi_shared_release_baton_for_sd_card();
+        SYSTEM_ASSERT_EQUAL(error, wHalErrorCode::NO_ERROR);
+#endif
+    }
+
+    return return_error;
+}
+
+/**
+ * @brief : Write the data of the buffer into the file
+ *
  * @param p_buffer : Pointer to data buffer
  * @param buffer_size : Size of the data buffer
  * @param file_handle : Pointer to file object
  * @return wHalErrorCode : return enum type error code value
  */
-wHalErrorCode w_hal_sd_card_write_to_file(void *      p_buffer,
-                                          uint32_t    buffer_size,
-                                          wFileHandle file_handle)
+wHalErrorCode w_hal_sd_card_write_to_file(const void * p_buffer,
+                                          unsigned int buffer_size,
+                                          wFileHandle  file_handle)
 {
     wHalErrorCode return_error = wHalErrorCode::NO_ERROR;
 

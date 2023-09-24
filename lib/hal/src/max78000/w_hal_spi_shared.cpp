@@ -133,8 +133,10 @@ wHalErrorCode w_hal_spi_shared_request_baton_for_ocm()
     if (error == wHalErrorCode::NO_ERROR)
     {
         // Switch to quad mode
-        MXC_SPI_SetWidth(MXC_SPI_GET_SPI(1), mxc_spi_width_t::SPI_WIDTH_QUAD);
-        MXC_SPI_SetDefaultTXData(MXC_SPI_GET_SPI(1), 0);
+        mxc_spi_regs_t *spi = MXC_SPI_GET_SPI(1);
+        MXC_SPI_SetWidth(spi, mxc_spi_width_t::SPI_WIDTH_QUAD);
+        MXC_SPI_SetDefaultTXData(spi, 0xFF);
+        MXC_SPI_SetFrequency(spi, SPI_SRAM_FREQ);
     }
 
     return error;
@@ -153,9 +155,10 @@ wHalErrorCode w_hal_spi_shared_request_baton_for_sd_card()
     if (error == wHalErrorCode::NO_ERROR)
     {
         // Switch to standard mode
-        MXC_SPI_SetWidth(MXC_SPI_GET_SPI(1),
-                         mxc_spi_width_t::SPI_WIDTH_STANDARD);
-        MXC_SPI_SetDefaultTXData(MXC_SPI_GET_SPI(1), 0xFF);
+        mxc_spi_regs_t *spi = MXC_SPI_GET_SPI(1);
+        MXC_SPI_SetWidth(spi, mxc_spi_width_t::SPI_WIDTH_STANDARD);
+        MXC_SPI_SetDefaultTXData(spi, 0xFF);
+        MXC_SPI_SetFrequency(spi, disk_get_spi_frequency());
 
         // Let lower api know baton has been awarded
         disk_award_spi_baton(true);

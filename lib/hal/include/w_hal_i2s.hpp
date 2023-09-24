@@ -61,6 +61,13 @@ wHalErrorCode w_hal_i2s_get_filled_rx_buffer(void *&p_buffer, uint32_t &size);
 uint32_t      w_hal_i2s_samples_dropped();
 
 /**
+ * @brief This function is used to process the I2S data
+ *
+ * @return wHalErrorCode BUSY if in process, NO_ERROR if otherwise idle
+ */
+wHalErrorCode w_hal_i2s_handler();
+
+/**
  * @brief : Shutdown the I2S
  *
  * @return wHalErrorCode : return enum type error code value

@@ -192,14 +192,28 @@ wHalErrorCode w_hal_sd_card_handler();
 /**
  * @brief : Write the data of the buffer into the file
  *
+ * @param p_buffers : Pointer to data buffer
+ * @param buffer_sizes : Size of the data buffer
+ * @param number_of_buffers : Number of buffers
+ * @param file_handle : Pointer to file object
+ * @return wHalErrorCode : return enum type error code value
+ */
+wHalErrorCode w_hal_sd_card_write_to_file(const void * p_buffers[],
+                                          unsigned int buffer_sizes[],
+                                          unsigned int number_of_buffers,
+                                          wFileHandle  file_handle);
+
+/**
+ * @brief : Write the data of the buffer into the file
+ *
  * @param p_buffer : Pointer to data buffer
  * @param buffer_size : Size of the data buffer
  * @param file_handle : Pointer to file object
  * @return wHalErrorCode : return enum type error code value
  */
-wHalErrorCode w_hal_sd_card_write_to_file(void *      p_buffer,
-                                          uint32_t    buffer_size,
-                                          wFileHandle file_handle);
+wHalErrorCode w_hal_sd_card_write_to_file(const void * p_buffer,
+                                          unsigned int buffer_size,
+                                          wFileHandle  file_handle);
 
 /**
  * @brief : Sync the data of the buffer into the file
