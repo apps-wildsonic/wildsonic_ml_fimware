@@ -26,9 +26,16 @@ class StorageTask :
     TaskErrorCode run() override;
 
   private:
-    static const uint8_t  FILE_FLUSH_WAIT_PERIOD = 1; // Periodic time for
-                                                      // flushing a WAV file
-                                                      // to file system
+    static const uint8_t  FILE_FLUSH_WAIT_PERIOD = 1;    // Periodic time for
+                                                         // flushing a WAV file
+                                                         // to file system
+    static const uint32_t CAPACITY_CHECK_PERIOD  = 3600; // Periodic time for
+                                                         // checking storage
+                                                         // capacity
+    static const uint32_t CAPACITY_LOG_PERIOD    = 300;  // Periodic time
+                                                         // for logging
+                                                         // storage
+                                                         // capacity
 
     static const uint32_t WRITE_CHUNK_SIZE =
         SECTOR_SIZE_512; // Assumed to be
@@ -220,6 +227,9 @@ class StorageTask :
     // Check if new folder is needed and create one.
     bool        check_new_folder();
 
+    // Update the bookkeeping for the SD card usage.
+    void        update_usage_stats_after_flush(uint32_t bytes);
+
     // Check if a buffer has been fully processed.
     // If so, send response for request.
     void        check_send_request_response();
@@ -279,12 +289,30 @@ class StorageTask :
     folder_check_state_t m_folder_check_state;   // Action to perform
                                                  // at current folder level
 
-    w_hal_rtc_time_st    m_last_capacity_check_time; // Last time storage
-                                                     // was queried for
-                                                     // amount of
-                                                     // used/free space
-    w_hal_rtc_time_st    m_last_flush_time;          // Last time WAV file
-                                                     // flushed to file system
+    uint32_t             m_write_bytes_in_progress; // Number of bytes
+                                                    // currently being
+                                                    // written to file
+    uint32_t             m_unflushed_write_bytes;   // Number of bytes
+                                                    // written to file
+                                                    // that have not been
+                                                    // flushed to file
+                                                    // system
+    uint32_t             m_unflushed_trace_bytes;   // Number of bytes
+                                                    // written to file
+                                                    // that have not been
+                                                    // flushed to file
+                                                    // system
+
+    w_hal_rtc_time_st    m_last_capacity_check_time;  // Last time storage
+                                                      // was queried for
+                                                      // amount of
+                                                      // used/free space
+    w_hal_rtc_time_st    m_last_logged_capacity_time; // Last time storage
+                                                      // used space
+                                                      // was logged
+    w_hal_rtc_time_st    m_last_flush_time;           // Last time WAV file
+                                                      // flushed to file system
+
     // Array of storage request messages
     StorageRequestMsg *  m_p_storage_msgs;
     // request queue from audio task

@@ -14,7 +14,7 @@ CXXFLAGS=-std=c++11 -Wctor-dtor-privacy -Wnoexcept -Wold-style-cast
 CXXFLAGS+=-Woverloaded-virtual -Wsign-promo -Wstrict-null-sentinel
 CXXFLAGS+=$(COMMON_FLAGS)
 
-INCLUDES=-I../../lib/trace/include/ -I../../lib/hal/include -I../../lib/config/include
+INCLUDES=-I../../lib/trace/include/ -I../../lib/hal/include -I../../lib/config/include -I../../lib/wavfile/include
 
 DEFINES=-D__CORE__=0
 TEST_DEFINES=-DTRACE_TEST

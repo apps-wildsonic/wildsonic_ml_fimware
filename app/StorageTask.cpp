@@ -706,10 +706,15 @@ void StorageTask::initialize(queues_info_t &queues_info)
 
     w_hal_rtc_time_st rtc_time;
     w_hal_rtc_get_time(rtc_time);
-    m_last_capacity_check_time = rtc_time;
-    m_last_flush_time          = rtc_time;
+    m_last_capacity_check_time  = rtc_time;
+    m_last_flush_time           = rtc_time;
+    m_last_logged_capacity_time = rtc_time;
 
-    m_abort_requests           = false;
+    m_abort_requests            = false;
+
+    m_write_bytes_in_progress   = 0;
+    m_unflushed_write_bytes     = 0;
+    m_unflushed_trace_bytes     = 0;
 }
 
 /**
@@ -1029,6 +1034,8 @@ bool StorageTask::handle_save_trace_log()
 
             SYSTEM_ASSERT_NOT_EQUAL(m_trace_buffer_size, 0);
 
+            m_unflushed_trace_bytes += m_trace_buffer_size;
+
             // Move on to next buffer
             Trace::move_write_trace_buffer_pointer(m_trace_buffer_size);
             m_p_current_trace_buffer = nullptr;
@@ -1069,8 +1076,11 @@ bool StorageTask::handle_save_trace_log()
             error = w_hal_sd_card_handler();
             if (error != wHalErrorCode::BUSY)
             {
-                m_trace_state = TraceState::FIRST;
-                busy          = false;
+                update_usage_stats_after_flush(m_unflushed_trace_bytes);
+                m_unflushed_trace_bytes = 0;
+
+                m_trace_state           = TraceState::FIRST;
+                busy                    = false;
             }
             break;
         }
@@ -1081,6 +1091,47 @@ bool StorageTask::handle_save_trace_log()
     }
 
     return busy;
+}
+
+/**
+ * @brief Update the bookkeeping for the SD card usage.
+ *
+ * @param bytes Number of unflushed bytes written to the SD card.
+ */
+void StorageTask::update_usage_stats_after_flush(uint32_t bytes)
+{
+    // Update the bytes written for precision here.
+    // To make this code performance friendly, don't query the total
+    // bytes written for every file. Check it every hour.
+    w_hal_rtc_time_st current_time;
+    w_hal_rtc_get_time(current_time);
+
+    w_hal_rtc_time_delta_st delta_time;
+    current_time.subtract(m_last_capacity_check_time, delta_time);
+    if (delta_time.seconds > CAPACITY_CHECK_PERIOD)
+    {
+        shared_glbl.storage_info.total_bytes_written =
+            w_hal_sd_card_get_size() - w_hal_sd_card_get_free_space();
+        m_last_capacity_check_time = current_time;
+
+        m_unflushed_write_bytes    = 0;
+        m_unflushed_trace_bytes    = 0;
+    }
+    else
+    {
+        shared_glbl.storage_info.total_bytes_written += bytes;
+    }
+
+    current_time.subtract(m_last_logged_capacity_time, delta_time);
+    if (delta_time.seconds > CAPACITY_LOG_PERIOD)
+    {
+        LOG_MSG_WITH_ARGS_NO_PRINT(
+            TraceFile::STORAGE_TASK_CPP,
+            "SD Card Bytes Written: %lld, Capacity: %lld\n",
+            shared_glbl.storage_info.total_bytes_written,
+            shared_glbl.storage_info.total_sd_card_capacity);
+        m_last_logged_capacity_time = current_time;
+    }
 }
 
 /**
@@ -1461,7 +1512,10 @@ TaskErrorCode StorageTask::run()
                 m_request_tracker.current_offset_in_buffer +=
                     buffer_bytes_counter;
 
-                m_request_tracker.state = State::WAIT_FOR_WRITE_FILE;
+                SYSTEM_ASSERT_EQUAL(m_write_bytes_in_progress, 0);
+                m_write_bytes_in_progress = buffer_bytes_counter;
+
+                m_request_tracker.state   = State::WAIT_FOR_WRITE_FILE;
                 break;
             }
         }
@@ -1504,7 +1558,11 @@ TaskErrorCode StorageTask::run()
                 break;
             }
 
-            m_request_tracker.state = State::SEND_RESPONSE;
+            // Update the bytes written for precision here.
+            m_unflushed_write_bytes += m_write_bytes_in_progress;
+            m_write_bytes_in_progress = 0;
+
+            m_request_tracker.state   = State::SEND_RESPONSE;
         }
         // FALL-THROUGH
         case State::SEND_RESPONSE:
@@ -1578,6 +1636,9 @@ TaskErrorCode StorageTask::run()
             error = w_hal_sd_card_handler();
             if (error != wHalErrorCode::BUSY)
             {
+                update_usage_stats_after_flush(m_unflushed_write_bytes);
+                m_unflushed_write_bytes = 0;
+
                 if (m_request_tracker.request_id[0] == INVALID_STORAGE_MSG_ID)
                 {
                     m_request_tracker.state = State::FIRST;
@@ -1614,24 +1675,8 @@ TaskErrorCode StorageTask::run()
                 break;
             }
 
-            // To make this code performance friendly, don't query the total
-            // bytes written for every file. Check it every hour.
-            w_hal_rtc_time_st current_time;
-            w_hal_rtc_get_time(current_time);
-            if (current_time - m_last_capacity_check_time > 3600)
-            {
-                shared_glbl.storage_info.total_bytes_written =
-                    w_hal_sd_card_get_size() - w_hal_sd_card_get_free_space();
-                m_last_capacity_check_time = current_time;
-            }
-            else
-            {
-                shared_glbl.storage_info.total_bytes_written +=
-                    m_total_wav_file_size;
-            }
-
-            // A closed file means it is also flushed
-            m_last_flush_time = current_time;
+            update_usage_stats_after_flush(m_unflushed_write_bytes);
+            m_unflushed_write_bytes = 0;
 
             if (m_request_tracker.request_id[0] == INVALID_STORAGE_MSG_ID)
             {
