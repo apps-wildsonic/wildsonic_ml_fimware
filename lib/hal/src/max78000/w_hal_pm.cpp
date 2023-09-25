@@ -759,7 +759,7 @@ void w_hal_pm_get_fuel_gauge_info(int32_t &voltage,
     }
     else
     {
-        temperature = INT_MIN;
+        temperature = INT8_MIN;
     }
 }
 

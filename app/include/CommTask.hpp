@@ -32,7 +32,7 @@ class CommTask :
         DEVICE_NAME,
         SERIAL_NUMBER,
         RECORD_TIME,
-        TRANSFER_TIME,
+        CREATED_AT,
         DEVICE_ID,
         DEVICE_UNIQUE_ID,
         MIC_GAIN_TIMES_TEN,
@@ -152,11 +152,12 @@ class CommTask :
                                                                 // for SMS
                                                                 // messages
 
-    static const uint32_t SMS_SEND_STATUS_TIMEOUT_SECONDS  = 60; // Timeout
-                                                                 // for
-                                                                 // sending
-                                                                 // status
-                                                                 // over SMS
+    static const uint32_t SMS_SEND_STATUS_TIMEOUT_SECONDS  = 15 * 60; // Timeout
+                                                                      // for
+                                                                      // sending
+                                                                      // status
+                                                                      // over
+                                                                      // SMS
 
     static const uint32_t START_END_DATE_STRING_SIZE  = 22; // Size of start/end
                                                             // date string

@@ -10973,7 +10973,7 @@ void w_hal_gsm_get_signal_quality(int32_t &rssi,
     }
     else
     {
-        rssi = INT32_MIN;
+        rssi = INT8_MIN;
     }
 
     // bit error rate
@@ -10983,7 +10983,7 @@ void w_hal_gsm_get_signal_quality(int32_t &rssi,
     }
     else
     {
-        rxqual = INT32_MIN;
+        rxqual = INT8_MIN;
     }
 
     // received signal code power
@@ -10997,7 +10997,7 @@ void w_hal_gsm_get_signal_quality(int32_t &rssi,
     }
     else
     {
-        rscp = INT32_MIN;
+        rscp = INT8_MIN;
     }
 
     // Ratio of received energy per PN chip to the total received power
@@ -11012,7 +11012,7 @@ void w_hal_gsm_get_signal_quality(int32_t &rssi,
     }
     else
     {
-        ecno = INT32_MIN;
+        ecno = INT8_MIN;
     }
 
     // reference signal received power
@@ -11026,7 +11026,7 @@ void w_hal_gsm_get_signal_quality(int32_t &rssi,
     }
     else
     {
-        rsrp = INT32_MIN;
+        rsrp = INT8_MIN;
     }
 
     // reference signal received quality
@@ -11040,7 +11040,7 @@ void w_hal_gsm_get_signal_quality(int32_t &rssi,
     }
     else
     {
-        rsrq = INT32_MIN;
+        rsrq = INT8_MIN;
     }
 }
 

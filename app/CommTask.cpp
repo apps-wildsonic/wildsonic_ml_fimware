@@ -18,60 +18,60 @@ const char CommTask::FILE_FORMAT_STRING[] =
     "%10s%04d%02d%02d_%02d%02d%02d_%03d.bson";
 
 const char *CommTask::SECTION_NAMES[CommTask::NUM_DATA_SECTIONS] = {
-    "device_name",
-    "serial_number",
-    "record_time",
-    "created_at",
-    "device_id",
-    "device_unique_id",
-    "mic_gain_times_ten",
-    "sampling_width",
-    "num_audio_channels",
-    "sampling_rate",
-    "lower_cutoff_frequency",
-    "upper_cutoff_frequency",
-    "recording_length",
-    "sleep_pause_interval",
-    "start_end_date",
-    "start_end_time_of_day",
-    "day_of_week_mask",
-    "detector",
-    "ai_sensitivity",
-    "save_only_detected_sounds",
-    "transmit_only_detected_sounds",
-    "gsm_modem_name",
-    "gsm_firmware_version",
-    "gsm_imei",
-    "gsm_imsi",
-    "gsm_iccid",
-    "gsm_operator_name",
-    "gsm_gprs_attachment",
-    "gsm_power_status",
-    "gsm_sim_lock_status",
-    "gsm_rssi",
-    "gsm_rxqual",
-    "gsm_rscp",
-    "gsm_ecno",
-    "gsm_rsrp",
-    "gsm_rsrq",
-    "gsm_boot_time",
-    "gsm_carrier_polled_time",
-    "gsm_pdp_address",
-    "gsm_location_area_code",
-    "gsm_cell_id",
-    "phone_number",
-    "storage_total_bytes_written",
-    "storage_total_capacity",
-    "battery_voltage",
-    "battery_current",
-    "battery_remaining_capacity",
-    "battery_full_charge_capacity",
-    "battery_average_current",
-    "battery_time_to_empty",
-    "battery_average_power",
-    "battery_temperature",
-    "dummy",
-    "audio",
+    "dev_name",              // DEVICE_NAME
+    "sn",                    // SERIAL_NUMBER
+    "rec_time",              // RECORD_TIME
+    "created_at",            // CREATED_AT
+    "dev_id",                // DEVICE_ID
+    "dev_unique_id",         // DEVICE_UNIQUE_ID
+    "gainx10",               // MIC_GAIN_TIMES_TEN
+    "btps",                  // SAMPLE_WIDTH
+    "numch",                 // NUM_CHANNELS
+    "samf",                  // SAMPLING_RATE
+    "lcutoff",               // LOWER_CUTOFF_FREQUENCY
+    "ucutoff",               // UPPER_CUTOFF_FREQUENCY
+    "reclen",                // RECORDING_LENGTH
+    "slplen",                // SLEEP_PAUSE_INTERVAL
+    "start_end_date",        // START_END_DATE
+    "start_end_time_of_day", // START_END_TIME_OF_DAY
+    "day_of_week_mask",      // DAYS_OF_WEEK
+    "det_sel",               // DETECTOR_SELECT
+    "ai_thresh",             // AI_SENSITIVITY
+    "save_det",              // SAVE_ONLY_DETECTED_SOUNDS
+    "xmit_det",              // TRANSMIT_ONLY_DETECTED_SOUNDS
+    "g_modem",               // GSM_MODEM_NAME
+    "g_fw",                  // GSM_FIRMWARE_VERSION
+    "g_imei",                // GSM_IMEI_NUMBER
+    "g_imsi",                // GSM_IMSI
+    "g_iccid",               // GSM_ICCID
+    "g_op",                  // GSM_OPERATOR_NAME
+    "g_gprs_att",            // GSM_GPRS_ATTACH
+    "g_pwr_sts",             // GSM_POWER_STATUS
+    "g_sim_sts",             // GSM_SIM_STATUS
+    "g_rssi",                // GSM_RSSI
+    "g_rxqual",              // GSM_RXQUAL
+    "g_rscp",                // GSM_RSCP
+    "g_ecno",                // GSM_ECNO
+    "g_rsrp",                // GSM_RSRP
+    "g_rsrq",                // GSM_RSRQ
+    "g_boot_tm",             // GSM_BOOT_TIME
+    "g_carr_tm",             // GSM_CARRIER_TIME
+    "g_pdp",                 // GSM_PDP_ADDRESS
+    "g_lac",                 // GSM_LOCATION_AREA_CODE
+    "g_cell_id",             // GSM_CELL_ID
+    "phone_number",          // PHONE_NUMBER
+    "s_bytes",               // STORAGE_TOTAL_BYTES_WRITTEN
+    "s_tot_cap",             // STORAGE_TOTAL_CAPACITY
+    "b_v",                   // BATTERY_VOLTAGE
+    "b_curr",                // BATTERY_CURRENT
+    "b_rem_cap",             // BATTERY_REMAINING_CAPACITY
+    "b_full_cap",            // BATTERY_FULL_CHARGE_CAPACITY
+    "b_avg_curr",            // BATTERY_AVERAGE_CURRENT
+    "b_t2e",                 // BATTERY_TIME_TO_EMPTY
+    "b_avg_pwr",             // BATTERY_AVERAGE_POWER
+    "b_temp",                // BATTERY_TEMPERATURE
+    "dummy",                 // DUMMY_ALIGN
+    "audio",                 // WAV
 };
 
 #pragma GCC diagnostic push
@@ -85,272 +85,272 @@ const CommTask::section_flags_st
                   .every_sms_status  = 0,
                   .every_sms_message = 0,
                   .first_sms_status  = 1,
-                  .reserved          = 0}}, // device_name
+                  .reserved          = 0}}, // DEVICE_NAME
         {.bits = {.data_status       = 1,
                   .every_sms_status  = 0,
                   .every_sms_message = 0,
                   .first_sms_status  = 1,
-                  .reserved          = 0}}, // serial_number
+                  .reserved          = 0}}, // SERIAL_NUMBER
         {.bits = {.data_status       = 1,
                   .every_sms_status  = 0,
                   .every_sms_message = 0,
                   .first_sms_status  = 0,
-                  .reserved          = 0}}, // record_time
+                  .reserved          = 0}}, // RECORD_TIME
         {.bits = {.data_status       = 1,
                   .every_sms_status  = 1,
                   .every_sms_message = 1,
                   .first_sms_status  = 0,
-                  .reserved          = 0}}, // created_at
+                  .reserved          = 0}}, // CREATED_AT
         {.bits = {.data_status       = 1,
                   .every_sms_status  = 0,
                   .every_sms_message = 0,
                   .first_sms_status  = 1,
-                  .reserved          = 0}}, // device_id
+                  .reserved          = 0}}, // DEVICE_ID
         {.bits = {.data_status       = 1,
                   .every_sms_status  = 0,
                   .every_sms_message = 0,
                   .first_sms_status  = 1,
-                  .reserved          = 0}}, // device_unique_id
+                  .reserved          = 0}}, // DEVICE_UNIQUE_ID
         {.bits = {.data_status       = 1,
                   .every_sms_status  = 0,
                   .every_sms_message = 0,
                   .first_sms_status  = 1,
-                  .reserved          = 0}}, // mic_gain_times_ten
+                  .reserved          = 0}}, // MIC_GAIN_TIMES_TEN
         {.bits = {.data_status       = 1,
                   .every_sms_status  = 0,
                   .every_sms_message = 0,
                   .first_sms_status  = 1,
-                  .reserved          = 0}}, // sampling_width
+                  .reserved          = 0}}, // SAMPLE_WIDTH
         {.bits = {.data_status       = 1,
                   .every_sms_status  = 0,
                   .every_sms_message = 0,
                   .first_sms_status  = 1,
-                  .reserved          = 0}}, // num_audio_channels
+                  .reserved          = 0}}, // NUM_CHANNELS
         {.bits = {.data_status       = 1,
                   .every_sms_status  = 0,
                   .every_sms_message = 0,
                   .first_sms_status  = 1,
-                  .reserved          = 0}}, // sampling_rate
+                  .reserved          = 0}}, // SAMPLING_RATE
         {.bits = {.data_status       = 1,
                   .every_sms_status  = 0,
                   .every_sms_message = 0,
                   .first_sms_status  = 1,
-                  .reserved          = 0}}, // lower_cutoff_frequency
+                  .reserved          = 0}}, // LOWER_CUTOFF_FREQUENCY
         {.bits = {.data_status       = 1,
                   .every_sms_status  = 0,
                   .every_sms_message = 0,
                   .first_sms_status  = 1,
-                  .reserved          = 0}}, // upper_cutoff_frequency
+                  .reserved          = 0}}, // UPPER_CUTOFF_FREQUENCY
         {.bits = {.data_status       = 1,
                   .every_sms_status  = 0,
                   .every_sms_message = 0,
                   .first_sms_status  = 1,
-                  .reserved          = 0}}, // recording_length
+                  .reserved          = 0}}, // RECORDING_LENGTH
         {.bits = {.data_status       = 1,
                   .every_sms_status  = 0,
                   .every_sms_message = 0,
                   .first_sms_status  = 1,
-                  .reserved          = 0}}, // sleep_pause_interval
+                  .reserved          = 0}}, // SLEEP_PAUSE_INTERVAL
         {.bits = {.data_status       = 1,
                   .every_sms_status  = 0,
                   .every_sms_message = 0,
                   .first_sms_status  = 1,
-                  .reserved          = 0}}, // start_end_date
+                  .reserved          = 0}}, // START_END_DATE
         {.bits = {.data_status       = 1,
                   .every_sms_status  = 0,
                   .every_sms_message = 0,
                   .first_sms_status  = 1,
-                  .reserved          = 0}}, // start_end_time_of_day
+                  .reserved          = 0}}, // START_END_TIME_OF_DAY
         {.bits = {.data_status       = 1,
                   .every_sms_status  = 0,
                   .every_sms_message = 0,
                   .first_sms_status  = 1,
-                  .reserved          = 0}}, // day_of_week_mask
+                  .reserved          = 0}}, // DAYS_OF_WEEK
         {.bits = {.data_status       = 1,
                   .every_sms_status  = 0,
                   .every_sms_message = 0,
                   .first_sms_status  = 1,
-                  .reserved          = 0}}, // detector
+                  .reserved          = 0}}, // DETECTOR_SELECT
         {.bits = {.data_status       = 1,
                   .every_sms_status  = 0,
                   .every_sms_message = 0,
                   .first_sms_status  = 1,
-                  .reserved          = 0}}, // ai_sensitivity
+                  .reserved          = 0}}, // AI_SENSITIVITY
         {.bits = {.data_status       = 1,
                   .every_sms_status  = 0,
                   .every_sms_message = 0,
                   .first_sms_status  = 1,
-                  .reserved          = 0}}, // save_only_detected_sounds
+                  .reserved          = 0}}, // SAVE_ONLY_DETECTED_SOUNDS
         {.bits = {.data_status       = 1,
                   .every_sms_status  = 0,
                   .every_sms_message = 0,
                   .first_sms_status  = 1,
-                  .reserved          = 0}}, // transmit_only_detected_sounds
+                  .reserved          = 0}}, // TRANSMIT_ONLY_DETECTED_SOUNDS
         {.bits = {.data_status       = 1,
                   .every_sms_status  = 0,
                   .every_sms_message = 0,
                   .first_sms_status  = 0,
-                  .reserved          = 0}}, // gsm_modem_name
+                  .reserved          = 0}}, // GSM_MODEM_NAME
         {.bits = {.data_status       = 1,
                   .every_sms_status  = 0,
                   .every_sms_message = 0,
                   .first_sms_status  = 0,
-                  .reserved          = 0}}, // gsm_firmware_version
+                  .reserved          = 0}}, // GSM_FIRMWARE_VERSION
         {.bits = {.data_status       = 1,
                   .every_sms_status  = 0,
                   .every_sms_message = 0,
                   .first_sms_status  = 0,
-                  .reserved          = 0}}, // gsm_imei
+                  .reserved          = 0}}, // GSM_IMEI_NUMBER
         {.bits = {.data_status       = 1,
                   .every_sms_status  = 0,
                   .every_sms_message = 0,
                   .first_sms_status  = 0,
-                  .reserved          = 0}}, // gsm_imsi
+                  .reserved          = 0}}, // GSM_IMSI
         {.bits = {.data_status       = 1,
                   .every_sms_status  = 0,
                   .every_sms_message = 0,
                   .first_sms_status  = 0,
-                  .reserved          = 0}}, // gsm_iccid
+                  .reserved          = 0}}, // GSM_ICCID
         {.bits = {.data_status       = 1,
                   .every_sms_status  = 0,
                   .every_sms_message = 0,
                   .first_sms_status  = 0,
-                  .reserved          = 0}}, // gsm_operator_name
+                  .reserved          = 0}}, // GSM_OPERATOR_NAME
         {.bits = {.data_status       = 1,
                   .every_sms_status  = 0,
                   .every_sms_message = 0,
                   .first_sms_status  = 0,
-                  .reserved          = 0}}, // gsm_gprs_attachment
+                  .reserved          = 0}}, // GSM_GPRS_ATTACH
         {.bits = {.data_status       = 1,
                   .every_sms_status  = 0,
                   .every_sms_message = 0,
                   .first_sms_status  = 0,
-                  .reserved          = 0}}, // gsm_power_status
+                  .reserved          = 0}}, // GSM_POWER_STATUS
         {.bits = {.data_status       = 1,
                   .every_sms_status  = 0,
                   .every_sms_message = 0,
                   .first_sms_status  = 0,
-                  .reserved          = 0}}, // gsm_sim_lock_status
+                  .reserved          = 0}}, // GSM_SIM_STATUS
         {.bits = {.data_status       = 1,
                   .every_sms_status  = 1,
                   .every_sms_message = 0,
                   .first_sms_status  = 0,
-                  .reserved          = 0}}, // gsm_rssi
+                  .reserved          = 0}}, // GSM_RSSI
         {.bits = {.data_status       = 1,
                   .every_sms_status  = 1,
                   .every_sms_message = 0,
                   .first_sms_status  = 0,
-                  .reserved          = 0}}, // gsm_rxqual
+                  .reserved          = 0}}, // GSM_RXQUAL
         {.bits = {.data_status       = 1,
                   .every_sms_status  = 1,
                   .every_sms_message = 0,
                   .first_sms_status  = 0,
-                  .reserved          = 0}}, // gsm_rscp
+                  .reserved          = 0}}, // GSM_RSCP
         {.bits = {.data_status       = 1,
                   .every_sms_status  = 1,
                   .every_sms_message = 0,
                   .first_sms_status  = 0,
-                  .reserved          = 0}}, // gsm_ecno
+                  .reserved          = 0}}, // GSM_ECNO
         {.bits = {.data_status       = 1,
                   .every_sms_status  = 1,
                   .every_sms_message = 0,
                   .first_sms_status  = 0,
-                  .reserved          = 0}}, // gsm_rsrp
+                  .reserved          = 0}}, // GSM_RSRP
         {.bits = {.data_status       = 1,
                   .every_sms_status  = 1,
                   .every_sms_message = 0,
                   .first_sms_status  = 0,
-                  .reserved          = 0}}, // gsm_rsrq
+                  .reserved          = 0}}, // GSM_RSRQ
         {.bits = {.data_status       = 1,
                   .every_sms_status  = 0,
                   .every_sms_message = 0,
                   .first_sms_status  = 1,
-                  .reserved          = 0}}, // gsm_boot_time
+                  .reserved          = 0}}, // GSM_BOOT_TIME
         {.bits = {.data_status       = 1,
                   .every_sms_status  = 0,
                   .every_sms_message = 0,
                   .first_sms_status  = 0,
-                  .reserved          = 0}}, // gsm_carrier_polled_time
+                  .reserved          = 0}}, // GSM_CARRIER_TIME
         {.bits = {.data_status       = 1,
                   .every_sms_status  = 0,
                   .every_sms_message = 0,
                   .first_sms_status  = 0,
-                  .reserved          = 0}}, // gsm_pdp_address
+                  .reserved          = 0}}, // GSM_PDP_ADDRESS
         {.bits = {.data_status       = 1,
                   .every_sms_status  = 0,
                   .every_sms_message = 0,
                   .first_sms_status  = 0,
-                  .reserved          = 0}}, // gsm_location_area_code
+                  .reserved          = 0}}, // GSM_LOCATION_AREA_CODE
         {.bits = {.data_status       = 1,
                   .every_sms_status  = 0,
                   .every_sms_message = 0,
                   .first_sms_status  = 0,
-                  .reserved          = 0}}, // gsm_cell_id
+                  .reserved          = 0}}, // GSM_CELL_ID
         {.bits = {.data_status       = 1,
                   .every_sms_status  = 0,
                   .every_sms_message = 0,
                   .first_sms_status  = 1,
-                  .reserved          = 0}}, // phone_number
+                  .reserved          = 0}}, // PHONE_NUMBER
         {.bits = {.data_status       = 1,
                   .every_sms_status  = 1,
                   .every_sms_message = 0,
                   .first_sms_status  = 0,
-                  .reserved          = 0}}, // storage_total_bytes_written
+                  .reserved          = 0}}, // STORAGE_TOTAL_BYTES_WRITTEN
         {.bits = {.data_status       = 1,
                   .every_sms_status  = 1,
                   .every_sms_message = 0,
                   .first_sms_status  = 0,
-                  .reserved          = 0}}, // storage_total_capacity
+                  .reserved          = 0}}, // STORAGE_TOTAL_CAPACITY
         {.bits = {.data_status       = 1,
                   .every_sms_status  = 1,
                   .every_sms_message = 0,
                   .first_sms_status  = 0,
-                  .reserved          = 0}}, // battery_voltage
+                  .reserved          = 0}}, // BATTERY_VOLTAGE
         {.bits = {.data_status       = 1,
                   .every_sms_status  = 1,
                   .every_sms_message = 0,
                   .first_sms_status  = 0,
-                  .reserved          = 0}}, // battery_current
+                  .reserved          = 0}}, // BATTERY_CURRENT
         {.bits = {.data_status       = 1,
                   .every_sms_status  = 1,
                   .every_sms_message = 0,
                   .first_sms_status  = 0,
-                  .reserved          = 0}}, // battery_remaining_capacity
+                  .reserved          = 0}}, // BATTERY_REMAINING_CAPACITY
         {.bits = {.data_status       = 1,
                   .every_sms_status  = 1,
                   .every_sms_message = 0,
                   .first_sms_status  = 0,
-                  .reserved          = 0}}, // battery_full_charge_capacity
+                  .reserved          = 0}}, // BATTERY_FULL_CHARGE_CAPACITY
         {.bits = {.data_status       = 1,
                   .every_sms_status  = 1,
                   .every_sms_message = 0,
                   .first_sms_status  = 0,
-                  .reserved          = 0}}, // battery_average_current
+                  .reserved          = 0}}, // BATTERY_AVERAGE_CURRENT
         {.bits = {.data_status       = 1,
                   .every_sms_status  = 1,
                   .every_sms_message = 0,
                   .first_sms_status  = 0,
-                  .reserved          = 0}}, // battery_time_to_empty
+                  .reserved          = 0}}, // BATTERY_TIME_TO_EMPTY
         {.bits = {.data_status       = 1,
                   .every_sms_status  = 1,
                   .every_sms_message = 0,
                   .first_sms_status  = 0,
-                  .reserved          = 0}}, // battery_average_power
+                  .reserved          = 0}}, // BATTERY_AVERAGE_POWER
         {.bits = {.data_status       = 1,
                   .every_sms_status  = 1,
                   .every_sms_message = 0,
                   .first_sms_status  = 0,
-                  .reserved          = 0}}, // battery_temperature
+                  .reserved          = 0}}, // BATTERY_TEMPERATURE
         {.bits = {.data_status       = 1,
                   .every_sms_status  = 0,
                   .every_sms_message = 0,
                   .first_sms_status  = 0,
-                  .reserved          = 0}}, // dummy
+                  .reserved          = 0}}, // DUMMY_ALIGN
         {.bits = {.data_status       = 1,
                   .every_sms_status  = 0,
                   .every_sms_message = 0,
                   .first_sms_status  = 0,
-                  .reserved          = 0}}, // audio
+                  .reserved          = 0}}, // WAV
 };
 #pragma GCC diagnostic pop
 
@@ -932,11 +932,11 @@ void                   CommTask::initialize(queues_info_t &queues_info)
     m_section_types[static_cast<uint32_t>(data_section_t::RECORD_TIME)] =
         bson_encode::type_t::UTC_DATETIME;
 
-    m_section_pointers[static_cast<uint32_t>(data_section_t::TRANSFER_TIME)] =
+    m_section_pointers[static_cast<uint32_t>(data_section_t::CREATED_AT)] =
         reinterpret_cast<uint8_t *>(&m_comm_request_transfer_time_ms);
-    m_section_sizes[static_cast<uint32_t>(data_section_t::TRANSFER_TIME)] =
+    m_section_sizes[static_cast<uint32_t>(data_section_t::CREATED_AT)] =
         sizeof(m_comm_request_transfer_time_ms);
-    m_section_types[static_cast<uint32_t>(data_section_t::TRANSFER_TIME)] =
+    m_section_types[static_cast<uint32_t>(data_section_t::CREATED_AT)] =
         bson_encode::type_t::UTC_DATETIME;
 
     // Special field for making sure the whole bson is aligned to 4 bytes
