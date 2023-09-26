@@ -7576,9 +7576,13 @@ static wHalErrorCode send_uart_baud_setup(char *   p_command_buffer,
     uint32_t baud_rate = is_sara_module() ? SARA_MAX_BAUD_RATE : BAUD_RATE;
 
     // Incoming audio data rate plus margin cannot exceed baud rate
-    SYSTEM_ASSERT_LTEQ((interface_params.data_bit_rate * BAUD_MARGIN_FACTOR) /
-                           BAUD_MARGIN_DIVISOR,
-                       baud_rate);
+    if (interface_params.data_enabled)
+    {
+        SYSTEM_ASSERT_LTEQ(
+            (interface_params.data_bit_rate * BAUD_MARGIN_FACTOR) /
+                BAUD_MARGIN_DIVISOR,
+            baud_rate);
+    }
 
     return send_command(p_command_buffer,
                         buffer_size,
@@ -8839,10 +8843,6 @@ wHalErrorCode w_hal_gsm_init(DeviceConfig::config_page_st &device_config)
                                 // do housekeeping
                                 // between transfers
 
-    SYSTEM_ASSERT_LTEQ((interface_params.data_bit_rate * BAUD_MARGIN_FACTOR) /
-                           BAUD_MARGIN_DIVISOR,
-                       BAUD_RATE);
-
     interface_params.sms_enabled = false;
     if (device_config.server_phone_number[0] != '\0')
     {
@@ -9018,6 +9018,14 @@ wHalErrorCode w_hal_gsm_init(DeviceConfig::config_page_st &device_config)
         device_config.transmission_mode =
             DeviceConfig::transmission_mode_t::MODE_2G;
         interface_params.data_enabled = false;
+    }
+
+    if (interface_params.data_enabled)
+    {
+        SYSTEM_ASSERT_LTEQ(
+            (interface_params.data_bit_rate * BAUD_MARGIN_FACTOR) /
+                BAUD_MARGIN_DIVISOR,
+            BAUD_RATE);
     }
 
     // Setup sequence tracker
