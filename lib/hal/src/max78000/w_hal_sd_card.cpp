@@ -53,7 +53,6 @@ static DIR            folder;           // FFat Directory Object
 static const uint32_t MAXLEN           = 256; // Maximum length of string
 static char           volume           = '0';
 static char           cwd[MAXLEN]      = "/";
-static char           prev_wd[MAXLEN]  = "/";
 static const uint32_t MIN_MEMORY_SPACE = 1000000; // In bytes
 static const int      NUMBER_OF_FILES  = 2;
 
@@ -355,6 +354,75 @@ wHalErrorCode w_hal_sd_card_check_exists(const char *p_name,
 }
 
 /**
+ * @brief Add root slash to cwd if it is not already there
+ */
+static void add_root_slash_to_cwd()
+{
+    if (cwd[0] != '/')
+    {
+        uint32_t length = strlen(cwd);
+        SYSTEM_ASSERT_LT(length, MAXLEN);
+        memmove(&cwd[1], &cwd[0], length + 1);
+        cwd[0] = '/';
+    }
+}
+
+/**
+ * @brief Make folder name one folder level up
+ *
+ * @param p_folder_name path to the folder
+ * @param folder_name_length length of the folder name
+ * @return char the char that was replaced with null
+ */
+static char change_to_one_folder_level_up(char *   p_folder_name,
+                                          uint32_t folder_name_length)
+{
+    // Check that the path starts with a slash
+    SYSTEM_ASSERT_EQUAL(p_folder_name[0], '/');
+
+    // Set p_folder_name to the current working directory up to the last slash
+    int path_name_length = folder_name_length;
+
+    // Remove trailing slash since we are going up one level
+    // Traverse to first slash in set of contiguous slashes
+    while ((path_name_length > 0) &&
+           (p_folder_name[path_name_length - 1] == '/'))
+    {
+        path_name_length--;
+    }
+
+    // Find last forward-slash
+    for (; path_name_length > 0; path_name_length--)
+    {
+        if (p_folder_name[path_name_length - 1] == '/')
+        {
+            break;
+        }
+    }
+
+    // Traverse to first slash in set of contiguous slashes
+    while ((path_name_length > 0) &&
+           (p_folder_name[path_name_length - 1] == '/'))
+    {
+        path_name_length--;
+    }
+
+    SYSTEM_ASSERT_GTEQ(path_name_length, 0);
+
+    if (path_name_length == 0)
+    {
+        // If the path is just root slash, then set the length to 1
+        SYSTEM_ASSERT_EQUAL(p_folder_name[0], '/');
+        path_name_length = 1;
+    }
+
+    char previous_char              = p_folder_name[path_name_length];
+    p_folder_name[path_name_length] = '\0';
+
+    return previous_char;
+}
+
+/**
  * @brief : Giving the absolute path as the input to the directory, then
  * that will be the present working directory
  *
@@ -376,10 +444,34 @@ wHalErrorCode w_hal_sd_card_goto_folder(const char *p_folder_name,
     {
         SYSTEM_ASSERT_EQUAL(error, wHalErrorCode::NO_ERROR);
 
-        FRESULT err; // FFat Result (enum)
+        bool traverse_up                  = false;
+        char replaced_char_in_traverse_up = '\0';
+        if ((strcmp(p_folder_name, "..") == 0) ||
+            (strcmp(p_folder_name, "../") == 0))
+        {
+            // Make sure cwd starts with a slash
+            add_root_slash_to_cwd();
+
+            // Set p_folder_name to the current working directory up to the
+            // last slash
+            int path_name_length = strlen(cwd);
+            replaced_char_in_traverse_up =
+                change_to_one_folder_level_up(cwd, path_name_length);
+
+            p_folder_name = cwd;
+            traverse_up   = true;
+        }
 
         // Check change directory is successful
-        if ((err = f_chdir(p_folder_name)) != FR_OK)
+        FRESULT err = f_chdir(p_folder_name);
+
+        if (traverse_up)
+        {
+            // Restore the previous character in place of the null
+            cwd[strlen(cwd)] = replaced_char_in_traverse_up;
+        }
+
+        if (err != FR_OK)
         {
             LOG_MSG_WITH_ARGS(TraceFile::W_HAL_SD_CARD_CPP,
                               "Failed to change directory with FRESULT %d\n",
@@ -392,10 +484,14 @@ wHalErrorCode w_hal_sd_card_goto_folder(const char *p_folder_name,
         }
         else
         {
-            // Save previous working directory
-            strcpy(prev_wd, cwd);
-
-            if (p_folder_name[0] == '/')
+            if (traverse_up)
+            {
+                // Set the current working directory up to the
+                // last slash
+                int path_name_length = strlen(cwd);
+                change_to_one_folder_level_up(cwd, path_name_length);
+            }
+            else if (p_folder_name[0] == '/')
             {
                 // overwrite path
                 strcpy(cwd, p_folder_name);
@@ -403,30 +499,6 @@ wHalErrorCode w_hal_sd_card_goto_folder(const char *p_folder_name,
             else if ((strcmp(p_folder_name, ".") == 0) ||
                      (strcmp(p_folder_name, "./") == 0))
             {
-            }
-            else if ((strcmp(p_folder_name, "..") == 0) ||
-                     (strcmp(p_folder_name, "../") == 0))
-            {
-                int path_name_length = strlen(cwd);
-
-                // Find last forward-slash
-                for (; path_name_length > 0; path_name_length--)
-                {
-                    if (cwd[path_name_length] == '/')
-                    {
-                        break;
-                    }
-                }
-
-                // Traverse to first slash in set of contiguous slashes
-                while ((path_name_length > 0) &&
-                       (cwd[path_name_length - 1] == '/'))
-                {
-                    path_name_length--;
-                }
-
-                SYSTEM_ASSERT_GTEQ(path_name_length, 0);
-                cwd[path_name_length] = '\0';
             }
             else
             {
@@ -594,8 +666,8 @@ wHalErrorCode w_hal_sd_card_close_file(wFileHandle file_handle)
 
         FRESULT err; // FFat Result (enum)
 
-        // Find the file pointer in the file instance and close the file pointer
-        // along with setting 'open' to false.
+        // Find the file pointer in the file instance and close the file
+        // pointer along with setting 'open' to false.
         for (uint32_t iter = 0; iter < NUMBER_OF_FILES; iter++)
         {
             if (file_instance[iter].open &&
@@ -906,8 +978,9 @@ wHalErrorCode w_hal_sd_card_format()
         {
             return_error = wHalErrorCode::SD_CARD_FORMAT_FAILED;
         }
+
         // Format the default drive to FAT32
-        else if ((err = f_mkfs("", FM_ANY, 0, work, sizeof(work))) != FR_OK)
+        else if ((err = f_mkfs("", nullptr, work, sizeof(work))) != FR_OK)
         {
             LOG_MSG_WITH_ARGS(TraceFile::W_HAL_SD_CARD_CPP,
                               "Failed to mkfs with FRESULT %d\n",

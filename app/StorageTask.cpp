@@ -29,18 +29,8 @@ const char StorageTask::FILE_FORMAT_STRING[] =
 const char StorageTask::FILE_FOLDER_SEARCH_PREFIX[]         = "DEV";
 const char StorageTask::WAV_FILE_SEARCH_SUFFIX[]            = ".wav";
 
-const char StorageTask::MINUTE_FOLDER_FORMAT_STRING[]       = "MINUTE_%02d";
-const char StorageTask::HOUR_FOLDER_FORMAT_STRING[]         = "HOUR_%02d";
-const char StorageTask::DAY_IN_MONTH_FOLDER_FORMAT_STRING[] = "DAYINMONTH_%02d";
-const char StorageTask::MONTH_FOLDER_FORMAT_STRING[]        = "MONTH_%02d";
-const char StorageTask::YEAR_FOLDER_FORMAT_STRING[]         = "YEAR_%04d";
-
-const char StorageTask::MINUTE_FOLDER_REGEX_FORMAT_STRING[] = "MINUTE_\\d+";
-const char StorageTask::HOUR_FOLDER_REGEX_FORMAT_STRING[]   = "HOUR_\\d+";
-const char StorageTask::DAY_IN_MONTH_FOLDER_REGEX_FORMAT_STRING[] =
-    "DAYINMONTH_\\d+";
-const char StorageTask::MONTH_FOLDER_REGEX_FORMAT_STRING[] = "MONTH_\\d+";
-const char StorageTask::YEAR_FOLDER_REGEX_FORMAT_STRING[]  = "YEAR_\\d+";
+const char StorageTask::YEARMONTHDAY_FOLDER_FORMAT_STRING[] = "%04d%02d%02d";
+const char StorageTask::YEARMONTHDAY_FOLDER_REGEX_FORMAT_STRING[] = "\\d+";
 
 /**
  * @brief
@@ -83,87 +73,31 @@ bool       StorageTask::is_wav_file_valid(w_hal_file_info_t *p_file_info)
 
 /**
  * @brief
- * Check if year folder on file system a valid folder created by device
+ * Check if year-month-day folder on file system a
+ * valid folder created by device.
  *
  * @param p_folder_info folder information from HAL
  * @return true if folder is a valid folder created by device
  * @return false otherwise
  */
-bool StorageTask::is_year_folder_valid(w_hal_file_info_t *p_folder_info)
+bool StorageTask::is_year_month_day_folder_valid(
+    w_hal_file_info_t *p_folder_info)
 {
-    const char     folder_prefix[] = "YEAR_";
-    const uint32_t prefix_length   = sizeof(folder_prefix) - 1;
+    int match_length = 0;
 
-    return (prefix_length < p_folder_info->file_name_length) &&
-           !strncmp(p_folder_info->p_file_name, folder_prefix, prefix_length);
-}
+    if (p_folder_info->file_name_length != YEARMONTHDAY_FOLDER_NAME_LENGTH)
+    {
+        return false;
+    }
 
-/**
- * @brief
- * Check if month folder on file system a valid folder created by device
- *
- * @param p_folder_info folder information from HAL
- * @return true if folder is a valid folder created by device
- * @return false otherwise
- */
-bool StorageTask::is_month_folder_valid(w_hal_file_info_t *p_folder_info)
-{
-    const char     folder_prefix[] = "MONTH_";
-    const uint32_t prefix_length   = sizeof(folder_prefix) - 1;
+    int match_index =
+        re_match(YEARMONTHDAY_FOLDER_REGEX_FORMAT_STRING,
+                 p_folder_info->p_file_name,
+                 static_cast<int>(p_folder_info->file_name_length),
+                 &match_length);
 
-    return (prefix_length < p_folder_info->file_name_length) &&
-           !strncmp(p_folder_info->p_file_name, folder_prefix, prefix_length);
-}
-
-/**
- * @brief
- * Check if day-in-month folder on file system a valid folder created by device
- *
- * @param p_folder_info folder information from HAL
- * @return true if folder is a valid folder created by device
- * @return false otherwise
- */
-bool StorageTask::is_day_in_month_folder_valid(w_hal_file_info_t *p_folder_info)
-{
-    const char     folder_prefix[] = "DAYINMONTH_";
-    const uint32_t prefix_length   = sizeof(folder_prefix) - 1;
-
-    return (prefix_length < p_folder_info->file_name_length) &&
-           !strncmp(p_folder_info->p_file_name, folder_prefix, prefix_length);
-}
-
-/**
- * @brief
- * Check if hour folder on file system a valid folder created by device
- *
- * @param p_folder_info folder information from HAL
- * @return true if folder is a valid folder created by device
- * @return false otherwise
- */
-bool StorageTask::is_hour_folder_valid(w_hal_file_info_t *p_folder_info)
-{
-    const char     folder_prefix[] = "HOUR_";
-    const uint32_t prefix_length   = sizeof(folder_prefix) - 1;
-
-    return (prefix_length < p_folder_info->file_name_length) &&
-           !strncmp(p_folder_info->p_file_name, folder_prefix, prefix_length);
-}
-
-/**
- * @brief
- * Check if minute folder on file system a valid folder created by device
- *
- * @param p_folder_info folder information from HAL
- * @return true if folder is a valid folder created by device
- * @return false otherwise
- */
-bool StorageTask::is_minute_folder_valid(w_hal_file_info_t *p_folder_info)
-{
-    const char     folder_prefix[] = "MINUTE_";
-    const uint32_t prefix_length   = sizeof(folder_prefix) - 1;
-
-    return (prefix_length < p_folder_info->file_name_length) &&
-           !strncmp(p_folder_info->p_file_name, folder_prefix, prefix_length);
+    return (match_index == 0) &&
+           (match_length == YEARMONTHDAY_FOLDER_NAME_LENGTH);
 }
 
 /**
@@ -256,289 +190,118 @@ void StorageTask::setup_trace_log_file()
 }
 
 /**
+ * @brief Parse time from filename
+ *
+ * @param p_filename file name to parse
+ * @param time_struct[out] time structure to store parsed time
+ */
+void StorageTask::parse_time_from_filename(char *p_filename, tm &time_struct)
+{
+    memset(&time_struct, 0, sizeof(tm));
+
+    int match_index     = sizeof(DEVICE_NAME) - 1;
+
+    time_struct.tm_year = extract_first_digits(&p_filename[match_index], 4);
+    // Skip over year
+    match_index += 4;
+
+    time_struct.tm_mon = extract_first_digits(&p_filename[match_index], 2);
+    // Skip over month
+    match_index += 2;
+
+    time_struct.tm_mday = extract_first_digits(&p_filename[match_index], 2);
+    // Skip over day in month and underscore
+    match_index += 3;
+
+    time_struct.tm_hour = extract_first_digits(&p_filename[match_index], 2);
+    // Skip over hour
+    match_index += 2;
+
+    time_struct.tm_min = extract_first_digits(&p_filename[match_index], 2);
+    // Skip over minute
+    match_index += 2;
+
+    time_struct.tm_sec = extract_first_digits(&p_filename[match_index], 2);
+    // Skip over second
+    match_index += 2;
+
+    // Subtract base year and month
+    time_struct.tm_year -= static_cast<int>(TIME_BASE_YEAR);
+    time_struct.tm_mon -= static_cast<int>(TIME_BASE_MONTH);
+}
+
+/**
  * @brief
  * Setup current timestamp
  */
 void StorageTask::setup_current_time()
 {
-    static tm      last_tm;
-
-    folder_level_t folder_level = static_cast<folder_level_t>(
-        static_cast<int>(folder_level_t::NUM_LEVELS) - 1);
-
-    memset(&last_tm, 0, sizeof(last_tm));
+    static tm     last_tm;
+    time_t        latest_file_time_in_root   = 0;
+    time_t        latest_file_time_in_folder = 0;
+    time_t        latest_folder_time         = 0;
 
     wHalErrorCode error_code =
         w_hal_sd_card_goto_folder(ROOT_DIR, FOLDER_NAME_MAX_LENGTH);
     SYSTEM_ASSERT_EQUAL(error_code, wHalErrorCode::NO_ERROR);
 
-    // Navigate to latest folder
-    int index;
-    for (index = 0; index < static_cast<int>(folder_level_t::NUM_LEVELS);
-         index++)
+    // Get the latest timestamp in root folder
+    error_code =
+        w_hal_sd_card_last_file_created(m_file_name,
+                                        FILE_NAME_MAX_LENGTH,
+                                        StorageTask::is_wav_file_valid,
+                                        StorageTask::compare_wav_files);
+
+    // Get time from last created file or folder name
+    if (error_code != wHalErrorCode::SD_CARD_FOLDER_EMPTY)
     {
-        sd_is_file_valid_func is_folder_valid_func;
+        SYSTEM_ASSERT_EQUAL(error_code, wHalErrorCode::NO_ERROR);
 
-        switch (folder_level)
-        {
-            case folder_level_t::YEAR:
-            {
-                is_folder_valid_func = StorageTask::is_year_folder_valid;
-                break;
-            }
-            case folder_level_t::MONTH:
-            {
-                is_folder_valid_func = StorageTask::is_month_folder_valid;
-                break;
-            }
-            case folder_level_t::DAY_IN_MONTH:
-            {
-                is_folder_valid_func =
-                    StorageTask::is_day_in_month_folder_valid;
-                break;
-            }
-            case folder_level_t::HOUR:
-            {
-                is_folder_valid_func = StorageTask::is_hour_folder_valid;
-                break;
-            }
-            case folder_level_t::MINUTE:
-            {
-                is_folder_valid_func = StorageTask::is_minute_folder_valid;
-                break;
-            }
-            default:
-            {
-                // Unexpected condition here
-                SYSTEM_ASSERT_TRUE(false);
-                break;
-            }
-        }
+        LOG_MSG_WITH_ARGS(TraceFile::STORAGE_TASK_CPP,
+                          "Last file detected in root folder: %s\n",
+                          m_file_name);
 
-        error_code =
-            w_hal_sd_card_last_folder_created(m_folder_name,
-                                              FOLDER_NAME_MAX_LENGTH,
-                                              is_folder_valid_func,
-                                              StorageTask::compare_folders);
+        parse_time_from_filename(m_file_name, last_tm);
+        latest_file_time_in_root = w_hal_rtc_timegm(&last_tm);
+    }
 
-        if (error_code == wHalErrorCode::SD_CARD_FOLDER_EMPTY)
-        {
-            break;
-        }
-        else
-        {
-            SYSTEM_ASSERT_EQUAL(error_code, wHalErrorCode::NO_ERROR);
+    // Navigate to latest folder
+    error_code = w_hal_sd_card_last_folder_created(
+        m_folder_name,
+        FOLDER_NAME_MAX_LENGTH,
+        StorageTask::is_year_month_day_folder_valid,
+        StorageTask::compare_folders);
 
-            switch (folder_level)
-            {
-                int match_length;
-                int match_index;
-                case folder_level_t::YEAR:
-                {
-                    match_index = re_match(YEAR_FOLDER_REGEX_FORMAT_STRING,
-                                           m_folder_name,
-                                           sizeof(m_folder_name),
-                                           &match_length);
-                    SYSTEM_ASSERT_NOT_EQUAL(match_index, RE_NO_MATCH_INDEX);
+    if (error_code != wHalErrorCode::SD_CARD_FOLDER_EMPTY)
+    {
+        SYSTEM_ASSERT_EQUAL(error_code, wHalErrorCode::NO_ERROR);
 
-                    last_tm.tm_year = atoi(&m_folder_name[match_index + 5]);
+        int match_length;
+        int match_index = re_match(YEARMONTHDAY_FOLDER_REGEX_FORMAT_STRING,
+                                   m_folder_name,
+                                   sizeof(m_folder_name),
+                                   &match_length);
+        SYSTEM_ASSERT_EQUAL(match_index, 0);
+        SYSTEM_ASSERT_EQUAL(static_cast<uint32_t>(match_length),
+                            YEARMONTHDAY_FOLDER_NAME_LENGTH);
 
-                    break;
-                }
-                case folder_level_t::MONTH:
-                {
-                    match_index = re_match(MONTH_FOLDER_REGEX_FORMAT_STRING,
-                                           m_folder_name,
-                                           sizeof(m_folder_name),
-                                           &match_length);
-                    SYSTEM_ASSERT_NOT_EQUAL(match_index, RE_NO_MATCH_INDEX);
+        // Capture the time from the folder name
+        memset(&last_tm, 0, sizeof(last_tm));
+        char *p_folder_name = &m_folder_name[match_index];
+        last_tm.tm_year     = extract_first_digits(p_folder_name, 4) -
+                          static_cast<int>(TIME_BASE_YEAR);
+        p_folder_name += 4;
+        last_tm.tm_mon = extract_first_digits(p_folder_name, 2) -
+                         static_cast<int>(TIME_BASE_MONTH);
+        p_folder_name += 2;
+        last_tm.tm_mday    = extract_first_digits(p_folder_name, 2);
 
-                    last_tm.tm_mon = atoi(&m_folder_name[match_index + 6]);
-
-                    break;
-                }
-                case folder_level_t::DAY_IN_MONTH:
-                {
-                    match_index =
-                        re_match(DAY_IN_MONTH_FOLDER_REGEX_FORMAT_STRING,
-                                 m_folder_name,
-                                 sizeof(m_folder_name),
-                                 &match_length);
-                    SYSTEM_ASSERT_NOT_EQUAL(match_index, RE_NO_MATCH_INDEX);
-
-                    last_tm.tm_mday = atoi(&m_folder_name[match_index + 11]);
-
-                    break;
-                }
-                case folder_level_t::HOUR:
-                {
-                    match_index = re_match(HOUR_FOLDER_REGEX_FORMAT_STRING,
-                                           m_folder_name,
-                                           sizeof(m_folder_name),
-                                           &match_length);
-                    SYSTEM_ASSERT_NOT_EQUAL(match_index, RE_NO_MATCH_INDEX);
-
-                    last_tm.tm_hour = atoi(&m_folder_name[match_index + 5]);
-
-                    break;
-                }
-                case folder_level_t::MINUTE:
-                {
-                    match_index = re_match(MINUTE_FOLDER_REGEX_FORMAT_STRING,
-                                           m_folder_name,
-                                           sizeof(m_folder_name),
-                                           &match_length);
-                    SYSTEM_ASSERT_NOT_EQUAL(match_index, RE_NO_MATCH_INDEX);
-
-                    last_tm.tm_min = atoi(&m_folder_name[match_index + 7]);
-
-                    break;
-                }
-                default:
-                {
-                    // Unexpected condition here
-                    SYSTEM_ASSERT_TRUE(false);
-                    break;
-                }
-            }
-        }
+        latest_folder_time = w_hal_rtc_timegm(&last_tm);
 
         error_code =
             w_hal_sd_card_goto_folder(m_folder_name, FOLDER_NAME_MAX_LENGTH);
         SYSTEM_ASSERT_EQUAL(error_code, wHalErrorCode::NO_ERROR);
 
-        folder_level =
-            static_cast<folder_level_t>(static_cast<int>(folder_level) - 1);
-    }
-
-    if (index < static_cast<int>(folder_level_t::NUM_LEVELS))
-    {
-        if (index >= static_cast<int>(folder_level_t::NUM_LEVELS) -
-                         static_cast<int>(folder_level_t::YEAR))
-        {
-            last_tm.tm_year -= static_cast<int>(TIME_BASE_YEAR);
-        }
-        if (index >= static_cast<int>(folder_level_t::NUM_LEVELS) -
-                         static_cast<int>(folder_level_t::MONTH))
-        {
-            last_tm.tm_mon -= static_cast<int>(TIME_BASE_MONTH);
-        }
-
-        // Get latest timestamp
-        w_hal_rtc_get_time(m_current_time);
-
-        // Compare with last timestamp from file system
-        w_hal_rtc_time_st last_time;
-        last_time.time_seconds      = w_hal_rtc_timegm(&last_tm);
-        last_time.time_milliseconds = 0;
-
-        if (last_time > m_current_time)
-        {
-            m_current_time = last_time;
-        }
-
-        gmtime_r(&m_current_time.time_seconds, &last_tm);
-
-        // Create folder directory structure from latest timestamp
-        error_code =
-            w_hal_sd_card_goto_folder(ROOT_DIR, FOLDER_NAME_MAX_LENGTH);
-        SYSTEM_ASSERT_EQUAL(error_code, wHalErrorCode::NO_ERROR);
-        folder_level = static_cast<folder_level_t>(
-            static_cast<int>(folder_level_t::NUM_LEVELS) - 1);
-        for (index = 0; index < static_cast<int>(folder_level_t::NUM_LEVELS);
-             index++)
-        {
-            const char *p_folder_name_format;
-            int         value;
-
-            switch (folder_level)
-            {
-                case folder_level_t::YEAR:
-                {
-                    p_folder_name_format = YEAR_FOLDER_FORMAT_STRING;
-                    value = last_tm.tm_year + static_cast<int>(TIME_BASE_YEAR);
-                    break;
-                }
-                case folder_level_t::MONTH:
-                {
-                    p_folder_name_format = MONTH_FOLDER_FORMAT_STRING;
-                    value = last_tm.tm_mon + static_cast<int>(TIME_BASE_MONTH);
-                    break;
-                }
-                case folder_level_t::DAY_IN_MONTH:
-                {
-                    p_folder_name_format = DAY_IN_MONTH_FOLDER_FORMAT_STRING;
-                    value                = last_tm.tm_mday;
-                    break;
-                }
-                case folder_level_t::HOUR:
-                {
-                    p_folder_name_format = HOUR_FOLDER_FORMAT_STRING;
-                    value                = last_tm.tm_hour;
-                    break;
-                }
-                case folder_level_t::MINUTE:
-                {
-                    p_folder_name_format = MINUTE_FOLDER_FORMAT_STRING;
-                    value                = last_tm.tm_min;
-                    break;
-                }
-                default:
-                {
-                    // Unexpected condition here
-                    SYSTEM_ASSERT_TRUE(false);
-                    break;
-                }
-            }
-
-                // Create new folder and switch to that
-#pragma GCC diagnostic push
-#pragma GCC diagnostic ignored "-Wformat-nonliteral"
-            int retval = snprintf(m_folder_name,
-                                  FOLDER_NAME_MAX_LENGTH,
-                                  p_folder_name_format,
-                                  value);
-#pragma GCC diagnostic pop
-            SYSTEM_ASSERT_GT(retval, 0);
-            SYSTEM_ASSERT_LT(static_cast<uint32_t>(retval),
-                             FOLDER_NAME_MAX_LENGTH);
-
-            error_code = w_hal_sd_card_check_exists(m_folder_name,
-                                                    FOLDER_NAME_MAX_LENGTH);
-
-            wHalErrorCode error_set[] = {
-                wHalErrorCode::NO_ERROR,
-                wHalErrorCode::SD_CARD_FILE_OR_FOLDER_DOES_NOT_EXIST};
-            SYSTEM_ASSERT_IN_SET(error_code,
-                                 error_set,
-                                 sizeof(error_set) / sizeof(error_set[0]));
-
-            if (error_code ==
-                wHalErrorCode::SD_CARD_FILE_OR_FOLDER_DOES_NOT_EXIST)
-            {
-                error_code =
-                    w_hal_sd_card_create_folder(m_folder_name,
-                                                FOLDER_NAME_MAX_LENGTH);
-                SYSTEM_ASSERT_EQUAL(error_code, wHalErrorCode::NO_ERROR);
-            }
-
-            error_code = w_hal_sd_card_goto_folder(m_folder_name,
-                                                   FOLDER_NAME_MAX_LENGTH);
-            SYSTEM_ASSERT_EQUAL(error_code, wHalErrorCode::NO_ERROR);
-
-            folder_level =
-                static_cast<folder_level_t>(static_cast<int>(folder_level) - 1);
-        }
-
-        gmtime_r(&m_current_time.time_seconds, &last_tm);
-        m_current_minute     = last_tm.tm_min;
-        m_current_hour       = last_tm.tm_hour;
-        m_current_dayInMonth = last_tm.tm_mday;
-        m_current_month      = last_tm.tm_mon;
-        m_current_year       = last_tm.tm_year;
-    }
-    else
-    {
         LOG_MSG_WITH_ARGS(TraceFile::STORAGE_TASK_CPP,
                           "Last folder detected: %s\n",
                           m_folder_name);
@@ -560,52 +323,87 @@ void StorageTask::setup_current_time()
 
             SYSTEM_ASSERT_EQUAL(strlen(m_file_name), AUDIO_FILE_NAME_LENGTH);
 
-            int match_index = sizeof(DEVICE_NAME) - 1;
-
-            last_tm.tm_year =
-                extract_first_digits(&m_file_name[match_index], 4);
-            // Skip over year
-            match_index += 4;
-
-            last_tm.tm_mon = extract_first_digits(&m_file_name[match_index], 2);
-            // Skip over month
-            match_index += 2;
-
-            last_tm.tm_mday =
-                extract_first_digits(&m_file_name[match_index], 2);
-            // Skip over day in month and underscore
-            match_index += 3;
-
-            last_tm.tm_hour =
-                extract_first_digits(&m_file_name[match_index], 2);
-            // Skip over hour
-            match_index += 2;
-
-            last_tm.tm_min = extract_first_digits(&m_file_name[match_index], 2);
-            // Skip over minute
-            match_index += 2;
-
-            last_tm.tm_sec = extract_first_digits(&m_file_name[match_index], 2);
-            // Skip over second
-            match_index += 2;
+            parse_time_from_filename(m_file_name, last_tm);
+            latest_file_time_in_folder = w_hal_rtc_timegm(&last_tm);
         }
+    }
 
-        last_tm.tm_year -= static_cast<int>(TIME_BASE_YEAR);
-        last_tm.tm_mon -= static_cast<int>(TIME_BASE_MONTH);
+    // Compare latest file time in root and folder
+    bool latest_time_from_file       = false;
+    m_current_time.time_milliseconds = 0;
+    if ((latest_file_time_in_root > latest_file_time_in_folder) &&
+        (latest_file_time_in_root > latest_folder_time))
+    {
+        m_current_time.time_seconds = latest_file_time_in_root;
+        latest_time_from_file       = true;
+    }
+    else if (latest_file_time_in_folder > latest_folder_time)
+    {
+        m_current_time.time_seconds = latest_file_time_in_folder;
+        latest_time_from_file       = true;
+    }
+    else if (latest_folder_time > 0)
+    {
+        m_current_time.time_seconds = latest_folder_time;
+    }
+    else
+    {
+        w_hal_rtc_get_time(m_current_time);
+    }
 
-        m_current_time       = w_hal_rtc_timegm(&last_tm);
-        m_current_minute     = last_tm.tm_min;
-        m_current_hour       = last_tm.tm_hour;
-        m_current_dayInMonth = last_tm.tm_mday;
-        m_current_month      = last_tm.tm_mon;
-        m_current_year       = last_tm.tm_year;
+    // Create folder directory structure from latest timestamp
+    error_code = w_hal_sd_card_goto_folder(ROOT_DIR, FOLDER_NAME_MAX_LENGTH);
+    SYSTEM_ASSERT_EQUAL(error_code, wHalErrorCode::NO_ERROR);
 
-        // First file of folder should match the start time of the folder
-        // Otherwise, time should be for the next file
-        if (error_code != wHalErrorCode::SD_CARD_FOLDER_EMPTY)
+    if (m_enable_daily_folder_structure)
+    {
+        // Create new folder and switch to that
+        gmtime_r(&m_current_time.time_seconds, &last_tm);
+#pragma GCC diagnostic push
+#pragma GCC diagnostic ignored "-Wformat-nonliteral"
+        int retval =
+            snprintf(m_folder_name,
+                     FOLDER_NAME_MAX_LENGTH,
+                     YEARMONTHDAY_FOLDER_FORMAT_STRING,
+                     last_tm.tm_year + static_cast<int>(TIME_BASE_YEAR),
+                     last_tm.tm_mon + static_cast<int>(TIME_BASE_MONTH),
+                     last_tm.tm_mday);
+#pragma GCC diagnostic pop
+        SYSTEM_ASSERT_GT(retval, 0);
+        SYSTEM_ASSERT_LT(static_cast<uint32_t>(retval), FOLDER_NAME_MAX_LENGTH);
+
+        error_code =
+            w_hal_sd_card_check_exists(m_folder_name, FOLDER_NAME_MAX_LENGTH);
+
+        wHalErrorCode error_set[] = {
+            wHalErrorCode::NO_ERROR,
+            wHalErrorCode::SD_CARD_FILE_OR_FOLDER_DOES_NOT_EXIST};
+        SYSTEM_ASSERT_IN_SET(error_code,
+                             error_set,
+                             sizeof(error_set) / sizeof(error_set[0]));
+
+        if (error_code == wHalErrorCode::SD_CARD_FILE_OR_FOLDER_DOES_NOT_EXIST)
         {
-            m_current_time.time_seconds += m_recording_length;
+            error_code = w_hal_sd_card_create_folder(m_folder_name,
+                                                     FOLDER_NAME_MAX_LENGTH);
+            SYSTEM_ASSERT_EQUAL(error_code, wHalErrorCode::NO_ERROR);
         }
+
+        error_code =
+            w_hal_sd_card_goto_folder(m_folder_name, FOLDER_NAME_MAX_LENGTH);
+        SYSTEM_ASSERT_EQUAL(error_code, wHalErrorCode::NO_ERROR);
+    }
+
+    gmtime_r(&m_current_time.time_seconds, &last_tm);
+    m_current_dayInMonth = last_tm.tm_mday;
+    m_current_month      = last_tm.tm_mon;
+    m_current_year       = last_tm.tm_year;
+
+    // First file of folder should match the start time of the folder
+    // Otherwise, time should be for the next file
+    if (latest_time_from_file)
+    {
+        m_current_time.time_seconds += m_recording_length;
     }
 
     // Filename should be based on max time between gprs and last file
@@ -639,6 +437,8 @@ void StorageTask::initialize(queues_info_t &queues_info)
     const uint32_t wav_file_data_size =
         DeviceConfig::get_wav_file_sample_data_size();
 
+    m_enable_daily_folder_structure =
+        (DeviceConfig::p_page->flags.flags.enable_daily_folder_structure != 0);
     m_recording_length          = DeviceConfig::p_page->recording_length;
 
     // WAV file size in bytes to be written
@@ -685,14 +485,11 @@ void StorageTask::initialize(queues_info_t &queues_info)
 
     // Default current time and hour values
     m_current_time.invalidate();
-    m_current_minute       = static_cast<uint8_t>(-1);
-    m_current_hour         = static_cast<uint8_t>(-1);
-    m_current_dayInMonth   = static_cast<uint8_t>(-1);
-    m_current_month        = static_cast<uint8_t>(-1);
-    m_current_year         = static_cast<uint16_t>(-1);
+    m_current_dayInMonth = static_cast<uint8_t>(-1);
+    m_current_month      = static_cast<uint8_t>(-1);
+    m_current_year       = static_cast<uint16_t>(-1);
 
-    m_current_folder_level = folder_level_t::FIRST;
-    m_folder_check_state   = folder_check_state_t::FIRST;
+    m_folder_check_state = folder_check_state_t::FIRST;
 
     // setup trace file first since current working directory is root now
     setup_trace_log_file();
@@ -726,90 +523,21 @@ void StorageTask::initialize(queues_info_t &queues_info)
 bool StorageTask::check_new_folder()
 {
     bool          folder_change;
-    const char *  p_folder_name_format;
     wHalErrorCode error;
-    int           value;
     bool          done = false;
 
-    switch (m_current_folder_level)
+    // If flat folder structure, then no need to create new folder. Stay in
+    // root.
+    if (!m_enable_daily_folder_structure)
     {
-        case folder_level_t::MINUTE:
-        {
-            p_folder_name_format = MINUTE_FOLDER_FORMAT_STRING;
-            value                = m_time_struct.tm_min;
-            break;
-        }
-        case folder_level_t::HOUR:
-        {
-            p_folder_name_format = HOUR_FOLDER_FORMAT_STRING;
-            value                = m_time_struct.tm_hour;
-            break;
-        }
-        case folder_level_t::DAY_IN_MONTH:
-        {
-            p_folder_name_format = DAY_IN_MONTH_FOLDER_FORMAT_STRING;
-            value                = m_time_struct.tm_mday;
-            break;
-        }
-        case folder_level_t::MONTH:
-        {
-            p_folder_name_format = MONTH_FOLDER_FORMAT_STRING;
-            value = m_time_struct.tm_mon + static_cast<int>(TIME_BASE_MONTH);
-            break;
-        }
-        case folder_level_t::YEAR:
-        {
-            p_folder_name_format = YEAR_FOLDER_FORMAT_STRING;
-            value = m_time_struct.tm_year + static_cast<int>(TIME_BASE_YEAR);
-            break;
-        }
-        default:
-        {
-            p_folder_name_format = "";
-            value                = 0;
-            break;
-        }
+        return true;
     }
 
     folder_change = false;
-    switch (m_current_folder_level)
-    {
-        case folder_level_t::MINUTE:
-        {
-            folder_change =
-                folder_change || (m_time_struct.tm_min != m_current_minute);
-        }
-        // FALL-THROUGH
-        case folder_level_t::HOUR:
-        {
-            folder_change =
-                folder_change || (m_time_struct.tm_hour != m_current_hour);
-        }
-        // FALL-THROUGH
-        case folder_level_t::DAY_IN_MONTH:
-        {
-            folder_change = folder_change ||
-                            (m_time_struct.tm_mday != m_current_dayInMonth);
-        }
-        // FALL-THROUGH
-        case folder_level_t::MONTH:
-        {
-            folder_change =
-                folder_change || (m_time_struct.tm_mon != m_current_month);
-        }
-        // FALL-THROUGH
-        case folder_level_t::YEAR:
-        {
-            folder_change =
-                folder_change || (m_time_struct.tm_year != m_current_year);
-            break;
-        }
-        default:
-        {
-            folder_change = false;
-            break;
-        }
-    }
+    folder_change =
+        folder_change || (m_time_struct.tm_mday != m_current_dayInMonth);
+    folder_change = folder_change || (m_time_struct.tm_mon != m_current_month);
+    folder_change = folder_change || (m_time_struct.tm_year != m_current_year);
 
     switch (m_folder_check_state)
     {
@@ -817,17 +545,7 @@ bool StorageTask::check_new_folder()
         {
             if (!folder_change)
             {
-                if (m_current_folder_level == folder_level_t::MINUTE)
-                {
-                    done = true;
-                }
-                else
-                {
-                    // Go to creating the next subfolder
-                    m_current_folder_level = static_cast<folder_level_t>(
-                        static_cast<int>(m_current_folder_level) - 1);
-                    m_folder_check_state = folder_check_state_t::CREATE_FOLDER;
-                }
+                done = true;
                 break;
             }
         }
@@ -840,19 +558,7 @@ bool StorageTask::check_new_folder()
             {
                 SYSTEM_ASSERT_EQUAL(error, wHalErrorCode::NO_ERROR);
 
-                // Check if going up another folder level is needed
-                folder_level_t next_folder_level = static_cast<folder_level_t>(
-                    static_cast<int>(m_current_folder_level) + 1);
-                if (next_folder_level == folder_level_t::NUM_LEVELS)
-                {
-                    m_folder_check_state = folder_check_state_t::CREATE_FOLDER;
-                }
-                else
-                {
-                    m_current_folder_level = next_folder_level;
-                    m_folder_check_state =
-                        folder_check_state_t::CHECK_GO_UP_ONE_FOLDER;
-                }
+                m_folder_check_state = folder_check_state_t::CREATE_FOLDER;
             }
 
             break;
@@ -862,10 +568,13 @@ bool StorageTask::check_new_folder()
             // Create new folder
 #pragma GCC diagnostic push
 #pragma GCC diagnostic ignored "-Wformat-nonliteral"
-            int retval = snprintf(m_folder_name,
-                                  FOLDER_NAME_MAX_LENGTH,
-                                  p_folder_name_format,
-                                  value);
+            int retval = snprintf(
+                m_folder_name,
+                FOLDER_NAME_MAX_LENGTH,
+                YEARMONTHDAY_FOLDER_FORMAT_STRING,
+                m_time_struct.tm_year + static_cast<int>(TIME_BASE_YEAR),
+                m_time_struct.tm_mon + static_cast<int>(TIME_BASE_MONTH),
+                m_time_struct.tm_mday);
 #pragma GCC diagnostic pop
             SYSTEM_ASSERT_GT(retval, 0);
             SYSTEM_ASSERT_LT(static_cast<uint32_t>(retval),
@@ -895,22 +604,9 @@ bool StorageTask::check_new_folder()
             {
                 SYSTEM_ASSERT_EQUAL(error, wHalErrorCode::NO_ERROR);
 
-                // If in the minute folder, then done
-                // Otherwise, go back to creating the next subfolder
-                if (m_current_folder_level == folder_level_t::FIRST)
-                {
-                    // Reset the state after done
-                    m_folder_check_state = folder_check_state_t::FIRST;
-                    done                 = true;
-                }
-                else
-                {
-                    // Since folder was just created, there is no subfolder, so
-                    // jump straight to creation.
-                    m_current_folder_level = static_cast<folder_level_t>(
-                        static_cast<int>(m_current_folder_level) - 1);
-                    m_folder_check_state = folder_check_state_t::CREATE_FOLDER;
-                }
+                // Reset the state after done
+                m_folder_check_state = folder_check_state_t::FIRST;
+                done                 = true;
             }
 
             break;
@@ -1286,7 +982,6 @@ TaskErrorCode StorageTask::run()
 
             // Setup start states for checking and possibly doing folder
             // creation
-            m_current_folder_level  = folder_level_t::FIRST;
             m_folder_check_state    = folder_check_state_t::FIRST;
 
             m_request_tracker.state = State::CHECK_FOLDER_CREATION;
@@ -1301,8 +996,6 @@ TaskErrorCode StorageTask::run()
 
             // Move time ahead
             m_current_time.time_seconds += m_recording_length;
-            m_current_minute        = m_time_struct.tm_min;
-            m_current_hour          = m_time_struct.tm_hour;
             m_current_dayInMonth    = m_time_struct.tm_mday;
             m_current_month         = m_time_struct.tm_mon;
             m_current_year          = m_time_struct.tm_year;

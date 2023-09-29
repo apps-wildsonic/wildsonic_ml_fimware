@@ -52,7 +52,8 @@ class DeviceConfig
         {
             uint32_t save_only_detected_sounds     : 1;
             uint32_t transmit_only_detected_sounds : 1;
-            uint32_t reserved                      : 30;
+            uint32_t enable_daily_folder_structure : 1;
+            uint32_t reserved                      : 29;
         } flags;
     };
 

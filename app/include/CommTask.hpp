@@ -50,6 +50,7 @@ class CommTask :
         AI_SENSITIVITY,
         SAVE_ONLY_DETECTED_SOUNDS,
         TRANSMIT_ONLY_DETECTED_SOUNDS,
+        ENABLE_DAILY_FOLDER_STRUCTURE,
         GSM_MODEM_NAME,
         GSM_FIRMWARE_VERSION,
         GSM_IMEI_NUMBER,
@@ -272,6 +273,7 @@ class CommTask :
         uint32_t ai_sensitivity;                // AI sensitivity
         bool     save_only_detected_sounds;     // Save only detected sounds
         bool     transmit_only_detected_sounds; // Transmit only detected sounds
+        bool     enable_daily_folder_structure; // Daily folder structure
     };
 
     // Parse and process received SMS

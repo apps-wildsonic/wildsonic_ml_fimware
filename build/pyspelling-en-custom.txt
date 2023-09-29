@@ -60,6 +60,7 @@ ctzv
 cusatend
 cusatp
 CUSD
+cwd
 dac
 datetime
 db

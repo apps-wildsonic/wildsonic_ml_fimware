@@ -34,20 +34,21 @@ enum class console_config_cmd_t : uint32_t
     SERVER_POST_CONTENT_TYPE,
     SERVER_TEST_SETTING,
     SERVER_WILDSONIC_SETTING,
-    GSMMODE,      // GSM Transmission mode
-    SAMF,         // Sampling frequency
-    RECT,         // Recording time
-    SLEEP,        // Sleep time
-    DATETIME,     // System Time
-    BTPS,         // Bits per sample
-    NUMCH,        // Number of channels
-    GAIN,         // Audio gain
-    LOWER_CUTOFF, // Lower cutoff frequency
-    UPPER_CUTOFF, // Upper cutoff frequency
-    APPLY,        // Apply settings to flash
-    REBOOT,       // Reboot the device
-    APPLY_REBOOT, // Apply settings to flash and reboot
-    NUM_CMDS      // Number of Commands
+    GSMMODE,                // GSM Transmission mode
+    SAMF,                   // Sampling frequency
+    RECT,                   // Recording time
+    SLEEP,                  // Sleep time
+    DATETIME,               // System Time
+    BTPS,                   // Bits per sample
+    NUMCH,                  // Number of channels
+    GAIN,                   // Audio gain
+    LOWER_CUTOFF,           // Lower cutoff frequency
+    UPPER_CUTOFF,           // Upper cutoff frequency
+    DAILY_FOLDER_STRUCTURE, // Daily folder structure
+    APPLY,                  // Apply settings to flash
+    REBOOT,                 // Reboot the device
+    APPLY_REBOOT,           // Apply settings to flash and reboot
+    NUM_CMDS                // Number of Commands
 };
 
 /**
@@ -75,6 +76,7 @@ const char *console_cmd_lookup_table[] = {
     "GAIN",      // GAIN
     "LCUTOFF",   // LOWER_CUTOFF
     "UCUTOFF",   // UPPER_CUTOFF
+    "DLYFLDR",   // DAILY_FOLDER_STRUCTURE
     "APPLY",     // APPLY
     "RBT",       // REBOOT
     "ARBT",      // APPLY_REBOOT
@@ -103,6 +105,7 @@ const char *console_cmd_description_table[] = {
     "Set audio gain in dB",                          // GAIN
     "Set lower cutoff frequency in Hz",              // LOWER_CUTOFF
     "Set upper cutoff frequency in Hz",              // UPPER_CUTOFF
+    "Enable daily folder structure: 0=Dis, 1=En",    // DAILY_FOLDER_STRUCTURE
     "Apply settings to flash",                       // APPLY
     "Reboot the device",                             // REBOOT
     "Apply settings to flash and reboot",            // APPLY_REBOOT
@@ -741,6 +744,52 @@ static void set_recording_sleep_time(const char * p_args,
 {
     set_value(p_args, args_length, DeviceConfig::p_page->sleep_pause_interval);
 }
+
+/**
+ * @brief Set the daily folder structure flag
+ *
+ * @param p_args arguments to the command
+ * @param args_length  number of characters in the arguments
+ */
+static void set_daily_folder_structure(const char * p_args,
+                                       const size_t args_length)
+{
+    int  match_length = 0;
+    int  match_index;
+    bool updated = false;
+
+    match_index  = re_match("\\d+", p_args, args_length, &match_length);
+
+    if (match_index != RE_NO_MATCH_INDEX)
+    {
+        // Parse the value from the string
+        uint32_t new_value = static_cast<uint32_t>(atoi(p_args));
+
+        if (new_value > 1)
+        {
+            printf("\nInvalid value %d\n", new_value);
+            return;
+        }
+
+        // Keep the old value in case the new value is invalid
+        if (new_value !=
+            DeviceConfig::p_page->flags.flags.enable_daily_folder_structure)
+        {
+            DeviceConfig::p_page->flags.flags.enable_daily_folder_structure =
+                new_value;
+            updated = true;
+        }
+    }
+
+    printf("\nValue is set to %d\n",
+           DeviceConfig::p_page->flags.flags.enable_daily_folder_structure);
+
+    if (updated)
+    {
+        printf("\nSend APPLY command and reboot for changes to take effect\n");
+    }
+}
+
 #endif // STORAGE_CORE != INVALID_CORE_NUM
 
 /**
@@ -825,7 +874,7 @@ static void set_start_datetime(const char *p_args, const size_t args_length)
 
     if (updated)
     {
-        printf("\nReboot to apply changes\n");
+        printf("\nSend APPLY command and reboot for changes to take effect\n");
     }
 }
 
@@ -957,6 +1006,10 @@ void new_console_command_handler(const char *p_cmd, uint32_t length)
         // Command to Read recording sleep time
         case console_config_cmd_t::SLEEP:
             set_recording_sleep_time(p_args, args_length);
+            break;
+
+        case console_config_cmd_t::DAILY_FOLDER_STRUCTURE:
+            set_daily_folder_structure(p_args, args_length);
             break;
 #endif
 

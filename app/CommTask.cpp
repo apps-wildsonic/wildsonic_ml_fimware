@@ -39,6 +39,7 @@ const char *CommTask::SECTION_NAMES[CommTask::NUM_DATA_SECTIONS] = {
     "ai_thresh",             // AI_SENSITIVITY
     "save_det",              // SAVE_ONLY_DETECTED_SOUNDS
     "xmit_det",              // TRANSMIT_ONLY_DETECTED_SOUNDS
+    "dlyfldr",               // ENABLE_DAILY_FOLDER_STRUCTURE
     "g_modem",               // GSM_MODEM_NAME
     "g_fw",                  // GSM_FIRMWARE_VERSION
     "g_imei",                // GSM_IMEI_NUMBER
@@ -186,6 +187,11 @@ const CommTask::section_flags_st
                   .every_sms_message = 0,
                   .first_sms_status  = 1,
                   .reserved          = 0}}, // TRANSMIT_ONLY_DETECTED_SOUNDS
+        {.bits = {.data_status       = 1,
+                  .every_sms_status  = 0,
+                  .every_sms_message = 0,
+                  .first_sms_status  = 1,
+                  .reserved          = 0}}, // ENABLE_DAILY_FOLDER_STRUCTURE
         {.bits = {.data_status       = 1,
                   .every_sms_status  = 0,
                   .every_sms_message = 0,
@@ -643,6 +649,20 @@ void                   CommTask::initialize(queues_info_t &queues_info)
         sizeof(m_device_config.transmit_only_detected_sounds);
     m_section_types[static_cast<uint32_t>(
         data_section_t::TRANSMIT_ONLY_DETECTED_SOUNDS)] =
+        bson_encode::type_t::BOOLEAN;
+
+    // Section pointers for daily folder structure enable
+    m_device_config.enable_daily_folder_structure =
+        (DeviceConfig::p_page->flags.flags.enable_daily_folder_structure == 1);
+    m_section_pointers[static_cast<uint32_t>(
+        data_section_t::ENABLE_DAILY_FOLDER_STRUCTURE)] =
+        reinterpret_cast<uint8_t *>(
+            &m_device_config.enable_daily_folder_structure);
+    m_section_sizes[static_cast<uint32_t>(
+        data_section_t::ENABLE_DAILY_FOLDER_STRUCTURE)] =
+        sizeof(m_device_config.enable_daily_folder_structure);
+    m_section_types[static_cast<uint32_t>(
+        data_section_t::ENABLE_DAILY_FOLDER_STRUCTURE)] =
         bson_encode::type_t::BOOLEAN;
 
     // Section pointers for modem name
