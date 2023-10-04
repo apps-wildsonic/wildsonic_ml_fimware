@@ -1,6 +1,7 @@
 #if __CORE__ == DETECT_CORE
 
 #include "DetectTask.hpp"
+#include "shared.hpp"
 
 /**
  * @brief
@@ -60,6 +61,23 @@ TaskErrorCode DetectTask::run()
         p_detect_request->set_status(status);
 
         m_p_detect_response_queue->push(detect_request_id);
+    }
+
+    switch (shared_glbl.shutdown_stage)
+    {
+        case shutdown_stage_t::Stage_4:
+        {
+            // Check for Detect request queue to be empty and go to
+            // sleep
+            SYSTEM_ASSERT_TRUE(m_p_detect_request_queue->isEmpty())
+            shared_glbl.shutdown_stage = static_cast<shutdown_stage_t>(
+                static_cast<int>(shared_glbl.shutdown_stage) + 1);
+            return TaskErrorCode::Sleep;
+        }
+        default:
+        {
+            break;
+        }
     }
 
     return TaskErrorCode::NoError;

@@ -54,3 +54,14 @@ void w_hal_pm_get_fuel_gauge_info(int32_t &voltage,
 }
 
 #endif // __CORE__ == PM_CORE
+
+/**
+ * @brief Teardown the PM
+ *
+ * @return wHalErrorCode I2C_SHUTDOWN_FAILED if teardown cannot be
+ * complete, NO_ERROR otherwise
+ */
+wHalErrorCode w_hal_pm_teardown()
+{
+    return wHalErrorCode::NO_ERROR;
+}

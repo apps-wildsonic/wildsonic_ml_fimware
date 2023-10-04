@@ -11194,10 +11194,12 @@ void w_hal_gsm_print_info()
 }
 
 /**
- * @brief This will teardown the GSM module and set it to minimum
- * functionality mode
+ * @brief Teardown of the GSM
+ *
+ * @return wHalErrorCode BUSY if teardown cannot be complete,
+ * NO_ERROR otherwise
  */
-void w_hal_gsm_teardown()
+wHalErrorCode w_hal_gsm_teardown()
 {
     wHalErrorCode error = wHalErrorCode::BUSY;
 
@@ -11217,6 +11219,8 @@ void w_hal_gsm_teardown()
 
     // UART Teardown function
     w_hal_uart_teardown(GSM_UART_CHANNEL);
+
+    return error;
 }
 
 /**

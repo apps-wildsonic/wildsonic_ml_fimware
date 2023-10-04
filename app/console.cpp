@@ -1,6 +1,7 @@
 #include "console.hpp"
 #include "constants.hpp"
 #include "device_config.hpp"
+#include "shared.hpp"
 
 #if AUDIO_CORE != INVALID_CORE_NUM
 #include "w_hal_i2s.hpp"
@@ -893,9 +894,11 @@ static void apply_settings()
 static void reboot()
 {
     printf("\nRebooting device.\n");
-
-    // Jump to bootloader
-    w_hal_system_reset();
+    if (!shared_glbl.reboot_flag)
+    {
+        shared_glbl.reboot_flag    = true;
+        shared_glbl.shutdown_stage = shutdown_stage_t::Stage_1;
+    }
 }
 
 /**
@@ -903,7 +906,10 @@ static void reboot()
  */
 static void apply_and_reboot()
 {
-    apply_settings();
+    if (!shared_glbl.save_config_flag)
+    {
+        shared_glbl.save_config_flag = true;
+    }
     reboot();
 }
 

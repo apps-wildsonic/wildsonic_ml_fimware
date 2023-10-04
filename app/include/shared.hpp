@@ -35,6 +35,31 @@ struct shared_power_mgmt_info_st
 };
 
 /**
+ * @brief different shutdown stages
+ *
+ */
+enum class shutdown_stage_t : uint8_t
+{
+    NONE,
+    Stage_1, // Transfer buffer from HAL to OCM
+    Stage_2, // Transfer buffers from OCM task to Storage task and Comm task
+#if OFF_CHIP_MEMORY_CORE != INVALID_CORE_NUM
+    Stage_3, // OCM task to sleep
+#endif
+#if DETECT_CORE != INVALID_CORE_NUM
+    Stage_4, // Detect task to sleep
+#endif
+#if STORAGE_CORE != INVALID_CORE_NUM
+    Stage_5, // Storage task to sleep
+#endif
+#if COMM_CORE != INVALID_CORE_NUM
+    Stage_6, // Comm task to sleep
+#endif
+    Stage_7, // Audio task to sleep
+    Stage_8, // Admin task to sleep
+};
+
+/**
  * @brief
  * Structure containing all global variables
  */
@@ -46,11 +71,22 @@ struct shared_t
     w_hal_rtc_time_st            time;                 // current time
     uint32_t                     external_memory_size; // external memory size
     int                          core_init_done[NUM_CORES];
-    DeviceConfig::config_page_st device_config;   // device configuration
-    shared_storage_info_st       storage_info;    // structure containing
-                                                  // Storage info
-    shared_power_mgmt_info_st    power_mgmt_info; // structure containing
-                                                  // power mgmt info
+    int                          core_tasks_done[NUM_CORES];
+    int                          core_shut_done[NUM_CORES];
+    DeviceConfig::config_page_st device_config;    // device configuration
+    shared_storage_info_st       storage_info;     // structure containing
+                                                   // Storage info
+    shared_power_mgmt_info_st    power_mgmt_info;  // structure containing
+                                                   // power mgmt info
+    shutdown_stage_t             shutdown_stage;   // enum containing
+                                                   // different shutdown stages
+    int                          reboot_flag;      // flag to check
+                                                   // for tasks shutdown
+    int                          save_config_flag; // flag is set
+                                                   // when apply and
+                                                   // reboot is entered
+                                                   // to flash the
+                                                   // device config
 };
 
 struct shared_buffers_t

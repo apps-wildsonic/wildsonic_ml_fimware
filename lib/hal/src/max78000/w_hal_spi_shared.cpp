@@ -98,7 +98,14 @@ static wHalErrorCode w_hal_spi_shared_release_baton(uint32_t          spi,
     }
     else
     {
-        return wHalErrorCode::BUSY;
+        if (spi_baton[spi] == spi_baton_owner_t::NONE)
+        {
+            return wHalErrorCode::NO_ERROR;
+        }
+        else
+        {
+            return wHalErrorCode::BUSY;
+        }
     }
 
     if (spi_request_baton_mask[spi] != 0)

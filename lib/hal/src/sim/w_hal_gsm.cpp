@@ -784,9 +784,12 @@ void w_hal_gsm_print_info()
 }
 
 /**
- * @brief This will teardown the GSM module
+ * @brief Teardown of the GSM
+ *
+ * @return wHalErrorCode BUSY if teardown cannot be complete,
+ * NO_ERROR otherwise
  */
-void w_hal_gsm_teardown()
+wHalErrorCode w_hal_gsm_teardown()
 {
     bytes_received      = 0;
     wHalErrorCode error = wHalErrorCode::BUSY;
@@ -801,6 +804,8 @@ void w_hal_gsm_teardown()
     {
         open_handles[index] = '\0';
     }
+
+    return error;
 }
 
 /**

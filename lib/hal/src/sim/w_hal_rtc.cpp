@@ -66,3 +66,14 @@ void w_hal_rtc_get_time(w_hal_rtc_time_st &time)
 
     time = *p_current_time;
 }
+
+/**
+ * @brief Teardown of the RTC
+ *
+ * @return wHalErrorCode BUSY if teardown cannot be completed, No_ERROR
+ * otherwise
+ */
+wHalErrorCode w_hal_rtc_teardown()
+{
+    return wHalErrorCode::NO_ERROR;
+}

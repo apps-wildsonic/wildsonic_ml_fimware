@@ -1067,7 +1067,8 @@ TaskErrorCode StorageTask::run()
             }
 
             if ((m_request_tracker.num_requests < MAX_DEQUEUED_REQUESTS) &&
-                (total_bytes_in_all_requests < remaining_bytes_in_file))
+                (total_bytes_in_all_requests < remaining_bytes_in_file) &&
+                !shared_glbl.reboot_flag)
             {
                 // Wait for the next buffer and try to do sequential
                 // detection
@@ -1233,11 +1234,16 @@ TaskErrorCode StorageTask::run()
             if (m_request_tracker.request_id[m_request_tracker.num_requests] ==
                 INVALID_STORAGE_MSG_ID)
             {
-                // Still need to wait for next request
-                break;
+                if (!shared_glbl.reboot_flag)
+                {
+                    // Still need to wait for next request
+                    break;
+                }
             }
-
-            m_request_tracker.num_requests++;
+            else
+            {
+                m_request_tracker.num_requests++;
+            }
 
             m_request_tracker.state = State::WRITE_FILE;
             break;
@@ -1381,6 +1387,55 @@ TaskErrorCode StorageTask::run()
             }
 
             break;
+        }
+        default:
+        {
+            break;
+        }
+    }
+
+    switch (shared_glbl.shutdown_stage)
+    {
+        case shutdown_stage_t::Stage_5:
+        {
+            // Check for Storage task request queue to be empty, close all the
+            // files and go to sleep
+            if ((m_request_tracker.state == State::WAIT_FOR_REQUEST) &&
+                (m_p_storage_request_queue->isEmpty()) &&
+                (m_file_tracker.file_handle != nullptr) &&
+                (m_trace_file_tracker.file_handle != nullptr))
+            {
+                // To close file tracker
+                error = w_hal_sd_card_close_file(m_file_tracker.file_handle);
+
+                if (error == wHalErrorCode::BUSY)
+                {
+                    break;
+                }
+
+                SYSTEM_ASSERT_EQUAL(error, wHalErrorCode::NO_ERROR);
+                m_file_tracker.file_handle = nullptr;
+
+                // To close trace file tracker
+                error =
+                    w_hal_sd_card_close_file(m_trace_file_tracker.file_handle);
+
+                if (error == wHalErrorCode::BUSY)
+                {
+                    break;
+                }
+
+                SYSTEM_ASSERT_EQUAL(error, wHalErrorCode::NO_ERROR);
+                m_trace_file_tracker.file_handle = nullptr;
+            }
+            else
+            {
+                break;
+            }
+
+            task_error                 = TaskErrorCode::Sleep;
+            shared_glbl.shutdown_stage = static_cast<shutdown_stage_t>(
+                static_cast<int>(shared_glbl.shutdown_stage) + 1);
         }
         default:
         {

@@ -113,4 +113,11 @@ void          w_hal_system_get_device_info(char *  device_id,
                                            uint8_t device_id_size,
                                            char *  device_unique_id,
                                            uint8_t device_unique_id_size);
+
+/**
+ * @brief Teardown the system
+ *
+ */
+void          w_hal_system_teardown();
+
 #endif // LIB_HAL_INCLUDE_W_HAL_SYSTEM_HPP

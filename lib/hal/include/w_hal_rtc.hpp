@@ -330,4 +330,12 @@ inline time_t w_hal_rtc_timegm(tm *__time_pointer)
                 mktime(gmtime_r(&t, &stage_tm)));
 }
 
+/**
+ * @brief Teardown of the RTC
+ *
+ * @return wHalErrorCode BUSY if teardown cannot be completed, No_ERROR
+ * otherwise
+ */
+wHalErrorCode w_hal_rtc_teardown();
+
 #endif // LIB_HAL_INCLUDE_W_HAL_RTC_HPP

@@ -553,11 +553,32 @@ OCM_HANDLER_BEGIN:
  */
 wHalErrorCode w_hal_ocm_teardown_peripheral()
 {
+    wHalErrorCode error = w_hal_spi_shared_request_baton_for_ocm();
+    SYSTEM_ASSERT_EQUAL(error, wHalErrorCode::NO_ERROR);
+
     // Do dummy cycles over SPI
     ocm_tracker.command_mem[0] = 0xFF;
     w_hal_ocm_init_dummy_cycles(SPI_CHANNEL, ocm_tracker.command_mem, 1);
 
-    return w_hal_spi_teardown(SPI_CHANNEL);
+    w_hal_ocm_cs(true);
+
+    // Send command sequence for mode change
+    ocm_tracker.command_mem[0] =
+        static_cast<uint8_t>(sram_opcode_t::EXIT_QPI_MODE);
+    w_hal_ocm_init_send_data(SPI_CHANNEL, ocm_tracker.command_mem, 1);
+
+    w_hal_ocm_cs(false);
+
+    // Reinitialize with Normal configuration
+    error = w_hal_spi_init(SPI_CHANNEL,
+                           whal_spi_mode::FOUR_WIRE_FULL_DUPLEX,
+                           whal_master_slave_select::MASTER,
+                           whal_voltage_select::VOLTAGE_3V3,
+                           SPI_SRAM_FREQ,
+                           0);
+    SYSTEM_ASSERT_EQUAL(error, wHalErrorCode::NO_ERROR);
+
+    return wHalErrorCode::NO_ERROR;
 }
 
 #endif // __CORE__ == OFF_CHIP_MEMORY_CORE

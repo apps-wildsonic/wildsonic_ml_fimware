@@ -2245,6 +2245,38 @@ TaskErrorCode CommTask::run()
         m_last_gsm_info_logged_time = updated_time;
     }
 
+    switch (shared_glbl.shutdown_stage)
+    {
+        case shutdown_stage_t::Stage_6:
+        {
+            // Check for Comm task request queue and response queue to be empty
+            // and go to sleep
+            error = w_hal_gsm_handler();
+            if (error != wHalErrorCode::NO_ERROR)
+            {
+                break;
+            }
+
+            if (!m_p_comm_request_queue->isEmpty() || (m_state != State::FIRST))
+            {
+                break;
+            }
+
+            if (m_handle == INVALID_GSM_HANDLE)
+            {
+                SYSTEM_ASSERT_TRUE(m_p_comm_response_queue->isEmpty());
+
+                shared_glbl.shutdown_stage = static_cast<shutdown_stage_t>(
+                    static_cast<int>(shared_glbl.shutdown_stage) + 1);
+                return TaskErrorCode::Sleep;
+            }
+        }
+        default:
+        {
+            break;
+        }
+    }
+
     return TaskErrorCode::NoError;
 }
 

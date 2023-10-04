@@ -155,6 +155,26 @@ TaskErrorCode OffChipMemoryTask::run()
         }
     }
 
+    switch (shared_glbl.shutdown_stage)
+    {
+        case shutdown_stage_t::Stage_3:
+        {
+            // Check for OCM read and write request queue to be empty and go to
+            // sleep
+            SYSTEM_ASSERT_TRUE(m_p_ocm_read_request_queue->isEmpty());
+            SYSTEM_ASSERT_TRUE(m_p_ocm_write_request_queue->isEmpty());
+            SYSTEM_ASSERT_EQUAL(m_request_tracker.state,
+                                State::WAIT_FOR_REQUEST);
+            task_error                 = TaskErrorCode::Sleep;
+            shared_glbl.shutdown_stage = static_cast<shutdown_stage_t>(
+                static_cast<int>(shared_glbl.shutdown_stage) + 1);
+        }
+        default:
+        {
+            break;
+        }
+    }
+
     return task_error;
 }
 

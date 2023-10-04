@@ -1,5 +1,6 @@
 #include "TaskManager.hpp"
 #include "assert.hpp"
+#include "shared.hpp"
 #include "w_hal_rtc.hpp"
 #include "w_hal_system.hpp"
 
@@ -53,6 +54,9 @@ void TaskManager::run_loop()
             w_hal_system_check_stack_guard();
         }
 
+        // Counter for number of tasks running
+        uint32_t num_awake_tasks = 0;
+
         for (uint32_t task_iter = 0; task_iter < num_tasks; task_iter++)
         {
             SYSTEM_ASSERT_NOT_EQUAL(pTasks[task_iter],
@@ -61,6 +65,19 @@ void TaskManager::run_loop()
             if (pTasks[task_iter]->is_awake())
             {
                 pTasks[task_iter]->run_for_count(task_weights[task_iter]);
+                num_awake_tasks++;
+            }
+        }
+
+        // When no tasks are running or all the tasks went to sleep, then
+        // num_awake_tasks will be zero and so check for reboot flag, If it is
+        // set than exit from this continuous loop, and go to main function to
+        // terminate all the HAL components and for re-initialization.
+        if (num_awake_tasks == 0)
+        {
+            if (shared_glbl.reboot_flag)
+            {
+                break;
             }
         }
     }

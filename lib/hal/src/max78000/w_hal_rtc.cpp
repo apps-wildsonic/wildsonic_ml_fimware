@@ -225,3 +225,34 @@ void w_hal_rtc_get_time(w_hal_rtc_time_st &time)
     time.time_seconds      = p_current_time->time_seconds;
     time.time_milliseconds = p_current_time->time_milliseconds;
 }
+
+/**
+ * @brief Teardown of the RTC
+ *
+ * @return wHalErrorCode BUSY if teardown cannot be completed, No_ERROR
+ * otherwise
+ */
+wHalErrorCode w_hal_rtc_teardown()
+{
+#if __CORE__ == RTC_CORE
+
+    if (MXC_RTC_Stop() != E_NO_ERROR)
+    {
+        return wHalErrorCode::RTC_TERMINATION_FAILED;
+    }
+
+#ifdef __riscv
+    NVIC_DisableEVENT(RTC_IRQn);
+#endif
+    NVIC_DisableIRQ(RTC_IRQn);
+
+    // Disable alarm
+    if (MXC_RTC_DisableInt(MXC_F_RTC_CTRL_SSEC_ALARM_IE) == E_BUSY)
+    {
+        return wHalErrorCode::BUSY;
+    }
+
+#endif // __CORE__ == RTC_CORE
+
+    return wHalErrorCode::NO_ERROR;
+}

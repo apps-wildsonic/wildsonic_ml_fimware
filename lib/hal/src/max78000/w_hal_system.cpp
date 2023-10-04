@@ -383,3 +383,46 @@ void w_hal_system_get_device_info(char *  device_id,
         device_unique_id[ascii_number] = '\0';
     }
 }
+
+/**
+ * @brief Teardown the system
+ *
+ */
+void w_hal_system_teardown()
+{
+#if __CORE__ == PM_CORE
+    w_hal_pm_teardown();
+#endif // __CORE__ == PM_CORE
+
+    wHalErrorCode error = wHalErrorCode::BUSY;
+    if (error == wHalErrorCode::BUSY)
+    {
+        error = w_hal_rtc_teardown();
+    }
+
+#if __CORE__ == CORE_0
+    NVIC_DisableIRQ(DMA0_IRQn);
+    NVIC_DisableIRQ(DMA1_IRQn);
+    NVIC_DisableIRQ(DMA2_IRQn);
+    NVIC_DisableIRQ(DMA3_IRQn);
+#endif
+
+#if __CORE__ == CORE_1
+    // Disable cache
+    MXC_ICC_Disable(MXC_ICC1);
+#endif
+
+#if __CORE__ == CORE_0
+    // Disable cache
+    MXC_ICC_Disable(MXC_ICC0);
+
+    MXC_SEMA_Shutdown();
+#endif
+
+    // stop all interrupts
+    __disable_irq();
+
+    w_hal_system_set_power_led(false);
+    w_hal_system_set_error_led(false);
+    w_hal_system_set_activity_led(false);
+}

@@ -784,4 +784,29 @@ void w_hal_pm_print_info()
         pm_state.fuel_gauge.average_power * 10,
         ((pm_state.fuel_gauge.temperature - 2732) / 10));
 }
+
+/**
+ * @brief Teardown the PM
+ *
+ * @return wHalErrorCode I2C_SHUTDOWN_FAILED if teardown cannot be
+ * complete, NO_ERROR otherwise
+ */
+wHalErrorCode w_hal_pm_teardown()
+{
+    wHalErrorCode error = wHalErrorCode::BUSY;
+    while (error == wHalErrorCode::BUSY)
+    {
+        error = w_hal_pm_handler();
+    }
+
+#if PMIC_EN
+    error = w_hal_i2c_teardown();
+    if (error != wHalErrorCode::NO_ERROR)
+    {
+        return error;
+    }
+#endif
+
+    return wHalErrorCode::NO_ERROR;
+}
 #endif // __CORE__ == PM_CORE

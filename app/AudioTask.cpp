@@ -506,29 +506,33 @@ void AudioTask::handle_responses(bool &hadResponse, bool &waitingForResponse)
  */
 void AudioTask::allocate_buffers_to_hal()
 {
-    while (m_num_buffers_in_hal < MAX_BUFFERS_IN_HAL)
+    if (!shared_glbl.reboot_flag)
     {
-        buffer_id_t buffer_id;
-        if (!m_buffer_pool.allocate(buffer_id))
+        while (m_num_buffers_in_hal < MAX_BUFFERS_IN_HAL)
         {
-            // No buffers available
-            break;
-        }
+            buffer_id_t buffer_id;
+            if (!m_buffer_pool.allocate(buffer_id))
+            {
+                // No buffers available
+                break;
+            }
 
-        wHalErrorCode error =
-            w_hal_i2s_add_rx_buffer(get_buffer_address(buffer_id), BUFFER_SIZE);
-        if (error == wHalErrorCode::BUSY)
-        {
-            // HAL has enough buffers
-            bool result = m_buffer_pool.free(buffer_id);
-            SYSTEM_ASSERT_TRUE(result);
-            break;
-        }
-        else
-        {
-            SYSTEM_ASSERT_EQUAL(error, wHalErrorCode::NO_ERROR);
-            ++m_num_buffers_in_hal;
-            ++m_num_buffers_audio_fill_to_ocm;
+            wHalErrorCode error =
+                w_hal_i2s_add_rx_buffer(get_buffer_address(buffer_id),
+                                        BUFFER_SIZE);
+            if (error == wHalErrorCode::BUSY)
+            {
+                // HAL has enough buffers
+                bool result = m_buffer_pool.free(buffer_id);
+                SYSTEM_ASSERT_TRUE(result);
+                break;
+            }
+            else
+            {
+                SYSTEM_ASSERT_EQUAL(error, wHalErrorCode::NO_ERROR);
+                ++m_num_buffers_in_hal;
+                ++m_num_buffers_audio_fill_to_ocm;
+            }
         }
     }
 }
@@ -1060,6 +1064,68 @@ TaskErrorCode AudioTask::run()
     {
         // some processing occurred. Keep task running
         errorCode = TaskErrorCode::NoError;
+    }
+
+    // Check for shutdown flag For tasks shutdown
+    if (shared_glbl.reboot_flag)
+    {
+        switch (shared_glbl.shutdown_stage)
+        {
+            case shutdown_stage_t::Stage_1:
+            {
+                // Stop allocating anymore buffers to hal and send filled
+                // buffers to OCM
+                if ((m_num_buffers_in_hal == 0) &&
+                    (m_num_buffers_audio_fill_to_ocm == 0))
+                {
+                    SYSTEM_ASSERT_TRUE(m_p_ocm_write_request_queue->isEmpty());
+                    shared_glbl.shutdown_stage = static_cast<shutdown_stage_t>(
+                        static_cast<int>(shared_glbl.shutdown_stage) + 1);
+                }
+                else
+                {
+                    break;
+                }
+            }
+            // FALL-THROUGH
+            case shutdown_stage_t::Stage_2:
+            {
+                // Check for OCM empty and transfer all the buffers from OCM to
+                // Storage_Task and Comm_Task
+                if (ocm_pointers_check_empty_condition(m_ocm_store_pointer,
+                                                       m_ocm_start_pointer) &&
+                    (m_num_buffers_ocm_to_comm_storage == 0))
+                {
+                    SYSTEM_ASSERT_TRUE(m_p_ocm_read_request_queue->isEmpty());
+                    SYSTEM_ASSERT_TRUE(m_p_ocm_response_queue->isEmpty());
+                    SYSTEM_ASSERT_TRUE(m_p_detect_request_queue->isEmpty());
+                    SYSTEM_ASSERT_TRUE(m_p_detect_response_queue->isEmpty());
+
+                    shared_glbl.shutdown_stage = static_cast<shutdown_stage_t>(
+                        static_cast<int>(shared_glbl.shutdown_stage) + 1);
+                }
+                break;
+            }
+
+            case shutdown_stage_t::Stage_7:
+            {
+                // Final Stage of Audio task and go to sleep
+                if (m_p_comm_response_queue->isEmpty() &&
+                    m_p_storage_response_queue->isEmpty())
+                {
+                    SYSTEM_ASSERT_TRUE(m_buffer_pool.isFull());
+
+                    errorCode                  = TaskErrorCode::Sleep;
+                    shared_glbl.shutdown_stage = static_cast<shutdown_stage_t>(
+                        static_cast<int>(shared_glbl.shutdown_stage) + 1);
+                    break;
+                }
+            }
+            default:
+            {
+                break;
+            }
+        }
     }
 
     return errorCode;

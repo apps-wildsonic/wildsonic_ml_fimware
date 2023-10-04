@@ -146,6 +146,9 @@ wHalErrorCode w_hal_sd_card_tear_down()
 {
     wHalErrorCode error = wHalErrorCode::BUSY;
 
+    error               = w_hal_spi_shared_request_baton_for_sd_card();
+    SYSTEM_ASSERT_EQUAL(error, wHalErrorCode::NO_ERROR);
+
     while (error == wHalErrorCode::BUSY)
     {
         error = w_hal_sd_card_handler();
@@ -163,7 +166,7 @@ wHalErrorCode w_hal_sd_card_tear_down()
 
     while (error == wHalErrorCode::BUSY)
     {
-        error = w_hal_spi_shared_release_baton_for_ocm();
+        error = w_hal_spi_shared_release_baton_for_sd_card();
     }
 
     return wHalErrorCode::NO_ERROR;

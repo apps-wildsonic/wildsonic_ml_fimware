@@ -57,5 +57,26 @@ TaskErrorCode AdminTask::run()
     }
 #endif
 
+    switch (shared_glbl.shutdown_stage)
+    {
+        case shutdown_stage_t::Stage_8:
+        {
+            // This is the final shutdown stage, executed after all tasks went
+            // to sleep
+#if __CORE__ == PM_CORE
+            wHalErrorCode error = w_hal_pm_handler();
+            if (error == wHalErrorCode::BUSY)
+            {
+                break;
+            }
+#endif
+            return TaskErrorCode::Sleep;
+        }
+        default:
+        {
+            break;
+        }
+    }
+
     return TaskErrorCode::NoError;
 }

@@ -110,3 +110,11 @@ void w_hal_system_get_device_info(char *  device_id,
     strncpy(device_id, "SIM", device_id_size);
     strncpy(device_unique_id, "1234", device_unique_id_size);
 }
+
+/**
+ * @brief Teardown the system
+ *
+ */
+void w_hal_system_teardown()
+{
+}

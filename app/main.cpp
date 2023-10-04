@@ -70,6 +70,48 @@ static void                    hal_init()
 
 /**
  * @brief
+ * Terminate hal components
+ */
+static void hal_terminate()
+{
+#if __CORE__ == CORE_0
+    wHalErrorCode error_code;
+#endif
+
+#if __CORE__ == AUDIO_CORE
+    error_code = w_hal_i2s_teardown();
+    SYSTEM_ASSERT_EQUAL(error_code, wHalErrorCode::NO_ERROR);
+#endif // __CORE__ == AUDIO_CORE
+
+#if __CORE__ == STORAGE_CORE
+    error_code = w_hal_sd_card_tear_down();
+    SYSTEM_ASSERT_EQUAL(error_code, wHalErrorCode::NO_ERROR);
+#endif // __CORE__ == STORAGE_CORE
+
+#if __CORE__ == OFF_CHIP_MEMORY_CORE
+    error_code = w_hal_ocm_teardown();
+    SYSTEM_ASSERT_EQUAL(error_code, wHalErrorCode::NO_ERROR);
+#endif // __CORE__ == OFF_CHIP_MEMORY_CORE
+
+#if __CORE__ == COMM_CORE
+    error_code = w_hal_ocm_teardown();
+    SYSTEM_ASSERT_EQUAL(error_code, wHalErrorCode::NO_ERROR);
+#endif // __CORE__ == COMM_CORE
+
+    // Check for apply flag before system teardown which will be set after ARBT
+    // command is sent and write the parameters to flash
+    if (shared_glbl.save_config_flag)
+    {
+        DeviceConfig::write_config_page_to_flash();
+    }
+
+    w_hal_system_teardown();
+
+    printf("\n HAL termination is done\n");
+}
+
+/**
+ * @brief
  * Finish remaining initialization of hal components
  */
 static void hal_post_init()
@@ -89,8 +131,13 @@ static void initialize()
 #if __CORE__ == CORE_0
     // This needs to be done before HAL initialization since RTC needs an
     // initial time value
-    shared_glbl.time = 0;
+    shared_glbl.time             = 0;
+    shared_glbl.reboot_flag      = false;
+    shared_glbl.save_config_flag = false;
+    shared_glbl.shutdown_stage   = shutdown_stage_t::NONE;
     memset(shared_glbl.core_init_done, 0, sizeof(shared_glbl.core_init_done));
+    memset(shared_glbl.core_tasks_done, 0, sizeof(shared_glbl.core_tasks_done));
+    memset(shared_glbl.core_shut_done, 0, sizeof(shared_glbl.core_shut_done));
 
     // HAL initialization will add to the trace log.
     // Trace must be initialized before here.
@@ -182,6 +229,50 @@ static void wait_for_other_cores_initialized()
 }
 
 /**
+ * @brief Wait for all the tasks on other cores to go to sleep
+ *
+ */
+static void wait_for_other_cores_tasks_sleep()
+{
+    for (uint32_t core_index = 0; core_index < NUM_CORES; core_index++)
+    {
+        volatile int *p_core_tasks_done = static_cast<volatile int *>(
+            &shared_glbl.core_tasks_done[core_index]);
+        while (*p_core_tasks_done == 0)
+        {
+            // DO NOTHING
+        }
+        // Core termination is done
+        shared_glbl.core_shut_done[__CORE__] = 1;
+    }
+}
+
+#if __CORE__ == CORE_0
+
+/**
+ * @brief Wait for other core tasks to terminate
+ *
+ */
+static void wait_for_other_cores_terminate()
+{
+    for (uint32_t core_index = 0; core_index < NUM_CORES; core_index++)
+    {
+        if (core_index == __CORE__)
+        {
+            continue;
+        }
+
+        volatile int *p_core_shut_done = static_cast<volatile int *>(
+            &shared_glbl.core_shut_done[core_index]);
+        while (*p_core_shut_done == 0)
+        {
+            // DO NOTHING
+        }
+    }
+}
+#endif
+
+/**
  * @brief
  * main entry point function
  *
@@ -197,6 +288,31 @@ int main()
 
     // Function will never return
     glbl.task_manager.run_loop();
+
+    shared_glbl.core_tasks_done[__CORE__] = 1;
+    wait_for_other_cores_tasks_sleep();
+
+// If core is CORE_0 wait for the other core tasks to terminate else directly
+// perform shutdown of the core without waiting
+#if __CORE__ == CORE_0
+    wait_for_other_cores_terminate();
+#endif
+
+    // Perform Shutdown
+    hal_terminate();
+
+// If core is CORE_0 reset the system otherwise stay in a busy loop
+#if __CORE__ == CORE_0
+    if (shared_glbl.reboot_flag)
+    {
+        w_hal_system_reset();
+    }
+#else
+    while (true)
+    {
+        // Wait for system reset
+    }
+#endif
 
     return 0;
 }
