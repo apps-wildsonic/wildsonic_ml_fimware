@@ -760,6 +760,7 @@ wHalErrorCode w_hal_i2s_init(DeviceConfig::config_page_st &device_config)
                           "Unable to initialize the codec/microphone. "
                           "Got error 0x%x\n",
                           static_cast<int>(error));
+        return wHalErrorCode::I2S_INITIALISATION_FAILED;
     }
 
     LOG_MSG(TraceFile::W_HAL_I2S_CPP, "Codec/Microphone enabled!\n");

@@ -98,16 +98,18 @@ static void hal_terminate()
     SYSTEM_ASSERT_EQUAL(error_code, wHalErrorCode::NO_ERROR);
 #endif // __CORE__ == COMM_CORE
 
+#if __CORE__ == CORE_0
     // Check for apply flag before system teardown which will be set after ARBT
     // command is sent and write the parameters to flash
     if (shared_glbl.save_config_flag)
     {
         DeviceConfig::write_config_page_to_flash();
     }
+#endif
 
     w_hal_system_teardown();
 
-    printf("\n HAL termination is done\n");
+    printf("Core %d HAL termination is done\n", __CORE__);
 }
 
 /**

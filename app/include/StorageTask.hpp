@@ -75,26 +75,25 @@ class StorageTask :
     enum class State : uint8_t
     {
         FIRST,
-        CHECK_FOR_SPACE = FIRST,
-        WAIT_FOR_REQUEST,      // Initial State - waiting for request
-        SETUP_TIMESTAMP,       // Setup new timestamp for next file
-        CHECK_FOLDER_CREATION, // Check if folders need to be created, if so,
-                               // create them
-        CREATE_FILE,           // Create File
-        WAIT_FOR_CREATE_FILE,  // Wait for file to be created
-        WAIT_FOR_NEXT_REQUEST, // Check for another request in
-                               // order to see if a two buffers from
-                               // different requests can be written at
-                               // the same time since they are
-                               // adjacent. This improves performance
-                               // by avoid internal low-level memcpy
-        WRITE_FILE,            // Write data to file
-        WAIT_FOR_WRITE_FILE,   // Wait for data to finish writing
-        SEND_RESPONSE,         // Send response for request
-        SYNC_FILE,             // Sync file system
-        WAIT_FOR_SYNC_FILE,    // Wait for sync file
-        CLOSE_FILE,            // Close file
-        WAIT_FOR_CLOSE_FILE,   // Wait for file to be closed
+        WAIT_FOR_REQUEST = FIRST, // Initial State - waiting for request
+        SETUP_TIMESTAMP,          // Setup new timestamp for next file
+        CHECK_FOLDER_CREATION,    // Check if folders need to be created, if so,
+                                  // create them
+        CREATE_FILE,              // Create File
+        WAIT_FOR_CREATE_FILE,     // Wait for file to be created
+        WAIT_FOR_NEXT_REQUEST,    // Check for another request in
+                                  // order to see if a two buffers from
+                                  // different requests can be written at
+                                  // the same time since they are
+                                  // adjacent. This improves performance
+                                  // by avoid internal low-level memcpy
+        WRITE_FILE,               // Write data to file
+        WAIT_FOR_WRITE_FILE,      // Wait for data to finish writing
+        SEND_RESPONSE,            // Send response for request
+        SYNC_FILE,                // Sync file system
+        WAIT_FOR_SYNC_FILE,       // Wait for sync file
+        CLOSE_FILE,               // Close file
+        WAIT_FOR_CLOSE_FILE,      // Wait for file to be closed
     };
 
     /**
@@ -197,6 +196,9 @@ class StorageTask :
 
     // Handle saving of trace log
     bool            handle_save_trace_log();
+
+    // check for available SD card space
+    void            check_for_available_space();
 
     bool            m_abort_requests;                // Flag to abort requests
     bool            m_enable_daily_folder_structure; // Daily folder structure

@@ -443,8 +443,8 @@ void StorageTask::initialize(queues_info_t &queues_info)
 
     // WAV file size in bytes to be written
     m_total_wav_file_size       = sizeof(wav_header_t) + wav_file_data_size;
-    // Slack space of 10 WAV file size
-    m_sd_card_slack_space       = 10 * m_total_wav_file_size;
+    // Slack space of 10 MB
+    m_sd_card_slack_space       = 10000000;
     // Slack space for trace log data before the sd card gets full
     m_slack_space_for_trace_log = 1024 * 1024; // 1MB
     m_file_tracker.file_handle  = nullptr;
@@ -831,6 +831,62 @@ void StorageTask::update_usage_stats_after_flush(uint32_t bytes)
 }
 
 /**
+ * @brief This will check for SD card space against the slack space available,
+ * If it is less than slack space it will abort storage request id's and stop
+ * allocating buffers
+ */
+void StorageTask::check_for_available_space()
+{
+    // Get free space. If it is less than slack space,
+    // we need to start aborting requests.
+    if (!m_abort_requests)
+    {
+        if ((shared_glbl.storage_info.total_sd_card_capacity -
+             shared_glbl.storage_info.total_bytes_written) <
+            m_sd_card_slack_space)
+        {
+            LOG_MSG(TraceFile::STORAGE_TASK_CPP, "The SD card is Full\n");
+            m_abort_requests = true;
+        }
+    }
+
+    if (m_abort_requests)
+    {
+        // Abort storage request id and next storage request id
+        for (uint32_t index = 0; index < MAX_DEQUEUED_REQUESTS; index++)
+        {
+            if (m_request_tracker.request_id[index] != INVALID_STORAGE_MSG_ID)
+            {
+                StorageRequestMsg *p_storage_request =
+                    &m_p_storage_msgs[m_request_tracker.request_id[index]];
+
+                p_storage_request->set_status(MsgStatus::ABORT);
+                m_p_storage_response_queue->push(
+                    m_request_tracker.request_id[index]);
+                m_request_tracker.request_id[index] = INVALID_STORAGE_MSG_ID;
+                m_request_tracker.num_requests--;
+            }
+        }
+
+        // Do the same with the buffers in the queue
+        while (true)
+        {
+            storage_request_id_t request_id;
+            if (m_p_storage_request_queue->pop(request_id) == false)
+            {
+                break;
+            }
+
+            StorageRequestMsg *p_storage_request =
+                &m_p_storage_msgs[request_id];
+            // Abort the request and send it back
+            p_storage_request->set_status(MsgStatus::ABORT);
+            m_p_storage_response_queue->push(request_id);
+        }
+    }
+}
+
+/**
  * @brief
  * Main routine for Storage Task
  *
@@ -856,72 +912,11 @@ TaskErrorCode StorageTask::run()
 
     switch (m_request_tracker.state)
     {
-        case State::CHECK_FOR_SPACE:
-        {
-            // If a file is open, no need to check for space
-            // and can move on to next switch-case
-            if (m_file_tracker.file_handle == static_cast<wFileHandle>(nullptr))
-            {
-                // Get free space. If it is less than slack space,
-                // we need to start aborting requests.
-                if ((shared_glbl.storage_info.total_sd_card_capacity -
-                     shared_glbl.storage_info.total_bytes_written) <
-                    m_sd_card_slack_space)
-                {
-                    if (!m_abort_requests)
-                    {
-                        LOG_MSG(TraceFile::STORAGE_TASK_CPP,
-                                "The SD card is Full\n");
-                    }
-                    m_abort_requests = true;
-                }
-
-                if (m_abort_requests)
-                {
-                    // Abort storage request id and next storage request id
-                    for (uint32_t index = 0; index < MAX_DEQUEUED_REQUESTS;
-                         index++)
-                    {
-                        if (m_request_tracker.request_id[index] !=
-                            INVALID_STORAGE_MSG_ID)
-                        {
-                            StorageRequestMsg *p_storage_request =
-                                &m_p_storage_msgs[m_request_tracker
-                                                      .request_id[index]];
-
-                            p_storage_request->set_status(MsgStatus::ABORT);
-                            m_p_storage_response_queue->push(
-                                m_request_tracker.request_id[index]);
-                            m_request_tracker.request_id[index] =
-                                INVALID_STORAGE_MSG_ID;
-                            m_request_tracker.num_requests--;
-                        }
-                    }
-
-                    // Do the same with the buffers in the queue
-                    while (true)
-                    {
-                        storage_request_id_t request_id;
-                        if (m_p_storage_request_queue->pop(request_id) == false)
-                        {
-                            break;
-                        }
-
-                        StorageRequestMsg *p_storage_request =
-                            &m_p_storage_msgs[request_id];
-                        // Abort the request and send it back
-                        p_storage_request->set_status(MsgStatus::ABORT);
-                        m_p_storage_response_queue->push(request_id);
-                    }
-                    break;
-                }
-            }
-            m_request_tracker.state = State::WAIT_FOR_REQUEST;
-            break;
-        }
-        // FALL-THROUGH
         case State::WAIT_FOR_REQUEST:
         {
+            // Check for available space
+            check_for_available_space();
+
             for (uint32_t index = 0; index < MAX_DEQUEUED_REQUESTS; index++)
             {
                 SYSTEM_ASSERT_EQUAL(m_request_tracker.request_id[index],
@@ -1216,6 +1211,15 @@ TaskErrorCode StorageTask::run()
         // FALL-THROUGH
         case State::WAIT_FOR_NEXT_REQUEST:
         {
+            // Check for available space to write
+            check_for_available_space();
+
+            if (m_abort_requests)
+            {
+                m_request_tracker.state = State::FIRST;
+                break;
+            }
+
             SYSTEM_ASSERT_LT(m_request_tracker.num_requests,
                              MAX_DEQUEUED_REQUESTS);
             for (uint32_t index = 0; index < m_request_tracker.num_requests;
@@ -1246,6 +1250,7 @@ TaskErrorCode StorageTask::run()
             }
 
             m_request_tracker.state = State::WRITE_FILE;
+
             break;
         }
         case State::WAIT_FOR_WRITE_FILE:
@@ -1338,7 +1343,12 @@ TaskErrorCode StorageTask::run()
                 update_usage_stats_after_flush(m_unflushed_write_bytes);
                 m_unflushed_write_bytes = 0;
 
-                if (m_request_tracker.request_id[0] == INVALID_STORAGE_MSG_ID)
+                // Check for available space to write
+                check_for_available_space();
+
+                if ((m_request_tracker.request_id[0] ==
+                     INVALID_STORAGE_MSG_ID) ||
+                    m_abort_requests)
                 {
                     m_request_tracker.state = State::FIRST;
                 }
@@ -1377,7 +1387,11 @@ TaskErrorCode StorageTask::run()
             update_usage_stats_after_flush(m_unflushed_write_bytes);
             m_unflushed_write_bytes = 0;
 
-            if (m_request_tracker.request_id[0] == INVALID_STORAGE_MSG_ID)
+            // Check for available space to write
+            check_for_available_space();
+
+            if ((m_request_tracker.request_id[0] == INVALID_STORAGE_MSG_ID) ||
+                m_abort_requests)
             {
                 m_request_tracker.state = State::FIRST;
             }
@@ -1398,8 +1412,8 @@ TaskErrorCode StorageTask::run()
     {
         case shutdown_stage_t::Stage_5:
         {
-            // Check for Storage task request queue to be empty, close all the
-            // files and go to sleep
+            // Check for Storage task request queue to be empty, close
+            // all the files and go to sleep
             if ((m_request_tracker.state == State::WAIT_FOR_REQUEST) &&
                 (m_p_storage_request_queue->isEmpty()) &&
                 (m_file_tracker.file_handle != nullptr) &&
