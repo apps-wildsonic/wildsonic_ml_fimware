@@ -422,7 +422,9 @@ void w_hal_system_teardown()
     // stop all interrupts
     __disable_irq();
 
+#if __CORE__ == CORE_0
     w_hal_system_set_power_led(false);
     w_hal_system_set_error_led(false);
     w_hal_system_set_activity_led(false);
+#endif
 }

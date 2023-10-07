@@ -165,14 +165,14 @@ wHalErrorCode w_hal_rtc_init(w_hal_rtc_time_st *p_time)
  */
 wHalErrorCode w_hal_rtc_set_time(w_hal_rtc_time_st &time)
 {
-    // stop all interrupts
-    __disable_irq();
-
     // Disable alarm before setting it up
     if (MXC_RTC_DisableInt(MXC_F_RTC_CTRL_SSEC_ALARM_IE) == E_BUSY)
     {
         return wHalErrorCode::BUSY;
     }
+
+    // stop all interrupts
+    __disable_irq();
 
 #if __CORE__ == RTC_CORE
     alarm_index_in_sec = 0;
@@ -183,14 +183,14 @@ wHalErrorCode w_hal_rtc_set_time(w_hal_rtc_time_st &time)
 
     *p_current_time = time;
 
+    // Re-enable interrupts
+    __enable_irq();
+
     // Re-enable the alarm
     if (MXC_RTC_EnableInt(MXC_F_RTC_CTRL_SSEC_ALARM_IE) == E_BUSY)
     {
         return wHalErrorCode::BUSY;
     }
-
-    // Re-enable interrupts
-    __enable_irq();
 
     return wHalErrorCode::NO_ERROR;
 }

@@ -892,17 +892,28 @@ wHalErrorCode w_hal_i2s_teardown_peripheral()
 
     w_hal_system_delay_ms(10);
 
+    // Switch MCLK to mode 0
+    chip_clk_ctrl_reg_st clk_ctrl_reg;
+    clk_ctrl_reg.dw = 0;
+    i2c_write(SGTL5000_CMD::CHIP_CLK_CTRL, clk_ctrl_reg.dw);
+
+    w_hal_system_delay_ms(10);
+
+    // Disable output and PLL
+    chip_ana_power_st chip_ana_power;
+    chip_ana_power.dw = i2c_read(SGTL5000_CMD::CHIP_ANA_POWER);
+    chip_ana_power.bits.lineout_powerup   = 0;
+    chip_ana_power.bits.headphone_powerup = 0;
+    chip_ana_power.bits.vcoamp_powerup    = 0;
+    chip_ana_power.bits.pll_powerup       = 0;
+    i2c_write(SGTL5000_CMD::CHIP_ANA_POWER, chip_ana_power.dw);
+
+    w_hal_system_delay_ms(10);
+
     // power down all digital stuff
     chip_dig_power_st chip_dig_power;
     chip_dig_power.dw = 0;
     i2c_write(SGTL5000_CMD::CHIP_DIG_POWER, chip_dig_power.dw);
-
-    w_hal_system_delay_ms(10);
-
-    // Power down everything
-    chip_ana_power_st chip_ana_power;
-    chip_ana_power.dw = 0;
-    i2c_write(SGTL5000_CMD::CHIP_ANA_POWER, chip_ana_power.dw);
 
     w_hal_system_delay_ms(10);
 
