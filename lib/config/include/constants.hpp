@@ -53,17 +53,19 @@ static constexpr int      DEFAULT_MIC_GAIN_TIMES_TEN     = 0;
 static constexpr uint32_t DEFAULT_BITS_PER_AUDIO_SAMPLE =
     BITS_PER_AUDIO_SAMPLE_16;
 
-static constexpr uint32_t MAX_PHONE_NUMBER_LENGTH      = 16;  // Max phone
-                                                              // number length
-static constexpr uint32_t MAX_SMS_LENGTH               = 160; // Max SMS length
-static constexpr uint32_t MAX_SERVER_URL_LENGTH        = 64;  // Max server URL
-                                                              // length
-static constexpr uint32_t MAX_SERVER_POST_ROUTE_LENGTH = 64;  // Max server post
+static constexpr uint32_t MAX_PHONE_NUMBER_LENGTH       = 16;  // Max phone
+                                                               // number length
+static constexpr uint32_t MAX_SMS_LENGTH                = 160; // Max SMS length
+static constexpr uint32_t MAX_SERVER_URL_LENGTH         = 64;  // Max server URL
+                                                               // length
+static constexpr uint32_t MAX_SERVER_POST_ROUTE_LENGTH  = 64; // Max server post
                                                               // route length
 
-static constexpr uint32_t MAX_SERIAL_NUMBER_LENGTH     = 16; // Max serial
-                                                             // number length
-static constexpr uint32_t MAX_DEVICE_NAME_LENGTH       = 12; // Max device
-                                                             // name length
+static constexpr uint32_t MAX_SERIAL_NUMBER_LENGTH      = 16; // Max serial
+                                                              // number length
+
+static constexpr uint32_t MAX_FILE_SYSTEM_FORMAT_LENGTH = 10; // MAX sd card
+                                                              // file format
+                                                              // length
 
 #endif // LIB_CONFIG_CONSTANTS_HPP

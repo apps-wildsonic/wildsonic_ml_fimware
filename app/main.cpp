@@ -133,10 +133,11 @@ static void initialize()
 #if __CORE__ == CORE_0
     // This needs to be done before HAL initialization since RTC needs an
     // initial time value
-    shared_glbl.time             = 0;
-    shared_glbl.reboot_flag      = false;
-    shared_glbl.save_config_flag = false;
-    shared_glbl.shutdown_stage   = shutdown_stage_t::NONE;
+    shared_glbl.time                = 0;
+    shared_glbl.shutdown_stage      = shutdown_stage_t::NONE;
+    shared_glbl.reboot_flag         = false;
+    shared_glbl.save_config_flag    = false;
+    shared_glbl.format_sd_card_flag = false;
     memset(shared_glbl.core_init_done, 0, sizeof(shared_glbl.core_init_done));
     memset(shared_glbl.core_tasks_done, 0, sizeof(shared_glbl.core_tasks_done));
     memset(shared_glbl.core_shut_done, 0, sizeof(shared_glbl.core_shut_done));

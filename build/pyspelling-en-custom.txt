@@ -176,6 +176,7 @@ SCLK
 sd
 SDCARD
 SdCardFactory
+sdfs
 SDIO
 sdk
 selectiveness

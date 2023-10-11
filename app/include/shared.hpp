@@ -16,6 +16,10 @@ struct shared_storage_info_st
 {
     uint64_t total_sd_card_capacity; // Bytes
     uint64_t total_bytes_written;    // Bytes
+    char
+        sd_card_file_format[MAX_FILE_SYSTEM_FORMAT_LENGTH]; // String containing
+                                                            // format of the
+                                                            // file
 };
 
 /**
@@ -78,8 +82,8 @@ struct shared_t
                                                    // Storage info
     shared_power_mgmt_info_st    power_mgmt_info;  // structure containing
                                                    // power mgmt info
-    shutdown_stage_t             shutdown_stage;   // enum containing
-                                                   // different shutdown stages
+    shutdown_stage_t             shutdown_stage;   // enum containing different
+                                                   //  shutdown stages
     int                          reboot_flag;      // flag to check
                                                    // for tasks shutdown
     int                          save_config_flag; // flag is set
@@ -87,6 +91,8 @@ struct shared_t
                                                    // reboot is entered
                                                    // to flash the
                                                    // device config
+    int                          format_sd_card_flag; // needs to be
+                                                      // formatted on reboot
 };
 
 struct shared_buffers_t

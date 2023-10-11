@@ -971,19 +971,18 @@ wHalErrorCode w_hal_sd_card_format()
     {
         SYSTEM_ASSERT_EQUAL(error, wHalErrorCode::NO_ERROR);
 
-        FRESULT err; // FFat Result (enum)
+        FRESULT   err; // FFat Result (enum)
 
-        MXC_UART_ClearRXFIFO(MXC_UART0);
-        MXC_Delay(MSEC(5000));
+        // SD_card formatting parameter
+        MKFS_PARM param;
+        param.fmt     = FM_EXFAT;
+        param.n_fat   = 0;
+        param.align   = 0;
+        param.n_root  = 0;
+        param.au_size = 0;
 
-        // FIXME: Why do we care about the console uart here?????
-        if (MXC_UART_GetRXFIFOAvailable(MXC_UART0) > 0)
-        {
-            return_error = wHalErrorCode::SD_CARD_FORMAT_FAILED;
-        }
-
-        // Format the default drive to FAT32
-        else if ((err = f_mkfs("", nullptr, work, sizeof(work))) != FR_OK)
+        // Format the SD_card
+        if ((err = f_mkfs("", &param, work, sizeof(work))) != FR_OK)
         {
             LOG_MSG_WITH_ARGS(TraceFile::W_HAL_SD_CARD_CPP,
                               "Failed to mkfs with FRESULT %d\n",
@@ -1237,6 +1236,43 @@ w_hal_sd_card_last_folder_file(char *                p_found_name,
     }
 
     return return_error;
+}
+
+/**
+ * @brief Get the file format of the sd card
+ *
+ * @param p_format[out] : This is the format of the file in string
+ * @param format_size : Size of the file format string
+ */
+void w_hal_sd_card_get_file_system_format(char *p_format, uint32_t format_size)
+{
+    switch (file_system_object.fs_type)
+    {
+        case FS_FAT12:
+        {
+            strncpy(p_format, "FAT12", format_size);
+            break;
+        }
+        case FS_FAT16:
+        {
+            strncpy(p_format, "FAT16", format_size);
+            break;
+        }
+        case FS_FAT32:
+        {
+            strncpy(p_format, "FAT32", format_size);
+            break;
+        }
+        case FS_EXFAT:
+        {
+            strncpy(p_format, "EXFAT", format_size);
+            break;
+        }
+        default:
+        {
+            break;
+        }
+    }
 }
 
 #endif // __CORE__ == STORAGE_CORE

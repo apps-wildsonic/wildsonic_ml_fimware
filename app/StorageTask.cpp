@@ -19,13 +19,11 @@
 #include <string.h>
 #include <time.h>
 
-const char StorageTask::DEVICE_NAME[]              = "DEVXXXXXXX";
+const char StorageTask::ROOT_DIR[]          = "/";
 
-const char StorageTask::ROOT_DIR[]                 = "/";
-
-const char StorageTask::TRACE_FILE_FORMAT_STRING[] = "%10s_log.bin";
+const char StorageTask::TRACE_FILE_STRING[] = "trace_log.bin";
 const char StorageTask::FILE_FORMAT_STRING[] =
-    "%10s%04d%02d%02d_%02d%02d%02d_%03d.wav";
+    "%04d%02d%02d_%02d%02d%02d_%03d.wav";
 const char StorageTask::FILE_FOLDER_SEARCH_PREFIX[]         = "DEV";
 const char StorageTask::WAV_FILE_SEARCH_SUFFIX[]            = ".wav";
 
@@ -160,13 +158,7 @@ static int extract_first_digits(char *p_buffer, uint32_t num_digits)
 void StorageTask::setup_trace_log_file()
 {
     // Set up file name and create file
-    int retval = snprintf(m_file_name,
-                          FILE_NAME_MAX_LENGTH,
-                          TRACE_FILE_FORMAT_STRING,
-                          DEVICE_NAME);
-
-    SYSTEM_ASSERT_GT(retval, 0);
-    SYSTEM_ASSERT_LT(static_cast<uint32_t>(retval), FILE_NAME_MAX_LENGTH);
+    strncpy(m_file_name, TRACE_FILE_STRING, FILE_NAME_MAX_LENGTH);
 
     wHalErrorCode error_code =
         w_hal_sd_card_open_file(m_file_name,
@@ -199,7 +191,7 @@ void StorageTask::parse_time_from_filename(char *p_filename, tm &time_struct)
 {
     memset(&time_struct, 0, sizeof(tm));
 
-    int match_index     = sizeof(DEVICE_NAME) - 1;
+    int match_index     = 0;
 
     time_struct.tm_year = extract_first_digits(&p_filename[match_index], 4);
     // Skip over year
@@ -512,6 +504,11 @@ void StorageTask::initialize(queues_info_t &queues_info)
     m_write_bytes_in_progress   = 0;
     m_unflushed_write_bytes     = 0;
     m_unflushed_trace_bytes     = 0;
+
+    // Get format of the file system
+    w_hal_sd_card_get_file_system_format(
+        shared_glbl.storage_info.sd_card_file_format,
+        MAX_FILE_SYSTEM_FORMAT_LENGTH);
 }
 
 /**
@@ -962,7 +959,6 @@ TaskErrorCode StorageTask::run()
                 m_file_name,
                 FILE_NAME_MAX_LENGTH,
                 FILE_FORMAT_STRING,
-                DEVICE_NAME,
                 TIME_BASE_YEAR + static_cast<uint32_t>(m_time_struct.tm_year),
                 TIME_BASE_MONTH + static_cast<uint32_t>(m_time_struct.tm_mon),
                 m_time_struct.tm_mday,
@@ -1441,6 +1437,18 @@ TaskErrorCode StorageTask::run()
 
                 SYSTEM_ASSERT_EQUAL(error, wHalErrorCode::NO_ERROR);
                 m_trace_file_tracker.file_handle = nullptr;
+
+                // If SD_card format flag is set, Will format the SD_card
+                if (shared_glbl.format_sd_card_flag)
+                {
+                    printf("\nFormatting SD card\n");
+                    error = w_hal_sd_card_format();
+                    if (error == wHalErrorCode::BUSY)
+                    {
+                        break;
+                    }
+                    printf("\nSD card format successful\n");
+                }
             }
             else
             {

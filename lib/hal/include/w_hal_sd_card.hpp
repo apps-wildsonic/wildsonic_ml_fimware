@@ -249,6 +249,14 @@ wHalErrorCode w_hal_sd_card_delete_file(const char *p_file_name,
                                         uint32_t    file_name_length);
 
 /**
+ * @brief Get the file system format of the sd card
+ *
+ * @param p_format[out] : This is the format of the file in string
+ * @param format_size : Size of the file format string
+ */
+void w_hal_sd_card_get_file_system_format(char *p_format, uint32_t format_size);
+
+/**
  * @brief : Format the SD card
  *
  * @return wHalErrorCode : return enum type error code value

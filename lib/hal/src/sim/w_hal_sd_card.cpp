@@ -644,3 +644,14 @@ wHalErrorCode w_hal_sd_card_format()
 {
     return (wHalErrorCode::NOT_IMPLEMENTED);
 }
+
+/**
+ * @brief Get the file format of the sd card
+ *
+ * @param p_format[out] : This is the format of the file in string
+ * @param format_size : Size of the file format string
+ */
+void w_hal_sd_card_get_file_system_format(char *p_format, uint32_t format_size)
+{
+    strncpy(p_format, "EXFAT", format_size);
+}

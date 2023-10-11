@@ -27,7 +27,6 @@ enum class console_config_cmd_t : uint32_t
 {
     HELP, // Help function to understand console configuration
     SERIAL_NUMBER,
-    DEVICE_NAME,
     SERVER_PHONE_NUMBER,
     SERVER_URL,
     SERVER_PORT,
@@ -49,6 +48,7 @@ enum class console_config_cmd_t : uint32_t
     APPLY,                  // Apply settings to flash
     REBOOT,                 // Reboot the device
     APPLY_REBOOT,           // Apply settings to flash and reboot
+    SD_FORMAT,              // Format the SD card
     NUM_CMDS                // Number of Commands
 };
 
@@ -59,7 +59,6 @@ enum class console_config_cmd_t : uint32_t
 const char *console_cmd_lookup_table[] = {
     "HELP",      // HELP
     "SN",        // SERIAL_NUMBER
-    "DNAME",     // DEVICE_NAME
     "SPHONE",    // SERVER_PHONE_NUMBER
     "SURL",      // SERVER_URL
     "SPORT",     // SERVER_PORT
@@ -81,12 +80,12 @@ const char *console_cmd_lookup_table[] = {
     "APPLY",     // APPLY
     "RBT",       // REBOOT
     "ARBT",      // APPLY_REBOOT
+    "SDFMT",     // SD_FORMAT
 };
 
 const char *console_cmd_description_table[] = {
     "Display list of commands",                       // HELP
     "Set serial number",                              // SERIAL_NUMBER
-    "Set device name",                                // DEVICE_NAME
     "Set server phone number (format +XXXXXXXXXXXX)", // SERVER_PHONE_NUMBER
     "Set server URL (without http:// or https://)",   // SERVER_URL
     "Set server port",                                // SERVER_PORT
@@ -110,6 +109,7 @@ const char *console_cmd_description_table[] = {
     "Apply settings to flash",                       // APPLY
     "Reboot the device",                             // REBOOT
     "Apply settings to flash and reboot",            // APPLY_REBOOT
+    "SD card format and reboot",                     // SD_FORMAT
 };
 
 // Ensure the length of the string table matches the enum
@@ -358,21 +358,6 @@ static void set_serial_number(const char *p_args, const size_t args_length)
               DeviceConfig::p_page->serial_number,
               sizeof(DeviceConfig::p_page->serial_number),
               "\\d+");
-}
-
-/**
- * @brief Device name console command
- *
- * @param p_args arguments to the command
- * @param args_length number of characters in the arguments
- */
-static void set_device_name(const char *p_args, const size_t args_length)
-{
-    set_value(p_args,
-              args_length,
-              DeviceConfig::p_page->device_name,
-              sizeof(DeviceConfig::p_page->device_name),
-              "[a-z0-9]+");
 }
 
 #if COMM_CORE != INVALID_CORE_NUM
@@ -914,6 +899,19 @@ static void apply_and_reboot()
 }
 
 /**
+ * @brief Formats the SD card
+ *
+ */
+static void sd_card_format()
+{
+    if (!shared_glbl.format_sd_card_flag)
+    {
+        shared_glbl.format_sd_card_flag = true;
+        reboot();
+    }
+}
+
+/**
  * @brief Handling of full command string
  *
  * @param p_cmd command string
@@ -937,11 +935,6 @@ void new_console_command_handler(const char *p_cmd, uint32_t length)
         // Command to Read serial number
         case console_config_cmd_t::SERIAL_NUMBER:
             set_serial_number(p_args, args_length);
-            break;
-
-        // Command to Read device name
-        case console_config_cmd_t::DEVICE_NAME:
-            set_device_name(p_args, args_length);
             break;
 
 #if COMM_CORE != INVALID_CORE_NUM
@@ -1041,6 +1034,11 @@ void new_console_command_handler(const char *p_cmd, uint32_t length)
         // Command to apply settings and reboot
         case console_config_cmd_t::APPLY_REBOOT:
             apply_and_reboot();
+            break;
+
+        // Command to format the SD card
+        case console_config_cmd_t::SD_FORMAT:
+            sd_card_format();
             break;
 
         // Unknown command sequence

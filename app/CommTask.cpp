@@ -15,10 +15,9 @@
 #include <string.h>
 
 const char CommTask::FILE_FORMAT_STRING[] =
-    "%10s%04d%02d%02d_%02d%02d%02d_%03d.bson";
+    "%04d%02d%02d_%02d%02d%02d_%03d.bson";
 
 const char *CommTask::SECTION_NAMES[CommTask::NUM_DATA_SECTIONS] = {
-    "dev_name",              // DEVICE_NAME
     "sn",                    // SERIAL_NUMBER
     "rec_time",              // RECORD_TIME
     "created_at",            // CREATED_AT
@@ -71,6 +70,7 @@ const char *CommTask::SECTION_NAMES[CommTask::NUM_DATA_SECTIONS] = {
     "b_t2e",                 // BATTERY_TIME_TO_EMPTY
     "b_avg_pwr",             // BATTERY_AVERAGE_POWER
     "b_temp",                // BATTERY_TEMPERATURE
+    "sdfs",                  // SD_CARD_FILE_SYSTEM_FORMAT
     "dummy",                 // DUMMY_ALIGN
     "audio",                 // WAV
 };
@@ -82,11 +82,6 @@ const char *CommTask::SECTION_NAMES[CommTask::NUM_DATA_SECTIONS] = {
 // SMS messages. Every SMS message includes the device name and created_at.
 const CommTask::section_flags_st
     CommTask::SECTION_FLAGS[CommTask::NUM_DATA_SECTIONS] = {
-        {.bits = {.data_status       = 1,
-                  .every_sms_status  = 0,
-                  .every_sms_message = 0,
-                  .first_sms_status  = 1,
-                  .reserved          = 0}}, // DEVICE_NAME
         {.bits = {.data_status       = 1,
                   .every_sms_status  = 0,
                   .every_sms_message = 0,
@@ -350,6 +345,11 @@ const CommTask::section_flags_st
         {.bits = {.data_status       = 1,
                   .every_sms_status  = 0,
                   .every_sms_message = 0,
+                  .first_sms_status  = 1,
+                  .reserved          = 0}}, // SD_CARD_FILE_SYSTEM_FORMAT
+        {.bits = {.data_status       = 1,
+                  .every_sms_status  = 0,
+                  .every_sms_message = 0,
                   .first_sms_status  = 0,
                   .reserved          = 0}}, // DUMMY_ALIGN
         {.bits = {.data_status       = 1,
@@ -435,18 +435,6 @@ void                   CommTask::initialize(queues_info_t &queues_info)
     m_remaining_audio_buffers_to_write = 0;
 
     m_file_name[0]                     = '\0';
-
-    // Set up device name and create file
-    strncpy(m_device_name,
-            DeviceConfig::p_page->device_name,
-            MAX_DEVICE_NAME_LENGTH);
-
-    m_section_pointers[static_cast<uint32_t>(data_section_t::DEVICE_NAME)] =
-        reinterpret_cast<uint8_t *>(m_device_name);
-    m_section_sizes[static_cast<uint32_t>(data_section_t::DEVICE_NAME)] =
-        strlen(m_device_name) + 1;
-    m_section_types[static_cast<uint32_t>(data_section_t::DEVICE_NAME)] =
-        bson_encode::type_t::STRING;
 
     // Set up serial number
     strncpy(m_serial_number,
@@ -944,6 +932,18 @@ void                   CommTask::initialize(queues_info_t &queues_info)
     m_section_types[static_cast<uint32_t>(
         data_section_t::BATTERY_TEMPERATURE)] = bson_encode::type_t::INT32;
 
+    // Section pointer for sd_card file format
+    m_section_pointers[static_cast<uint32_t>(
+        data_section_t::SD_CARD_FILE_SYSTEM_FORMAT)] =
+        reinterpret_cast<uint8_t *>(
+            &shared_glbl.storage_info.sd_card_file_format);
+    m_section_sizes[static_cast<uint32_t>(
+        data_section_t::SD_CARD_FILE_SYSTEM_FORMAT)] =
+        strlen(shared_glbl.storage_info.sd_card_file_format) + 1;
+    m_section_types[static_cast<uint32_t>(
+        data_section_t::SD_CARD_FILE_SYSTEM_FORMAT)] =
+        bson_encode::type_t::STRING;
+
     // Section size is predetermined by bson format, so no need to set it up
     m_section_pointers[static_cast<uint32_t>(data_section_t::RECORD_TIME)] =
         reinterpret_cast<uint8_t *>(&m_comm_request_time_ms);
@@ -1172,7 +1172,6 @@ uint32_t CommTask::prepare_data_header()
         snprintf(m_file_name,
                  FILE_NAME_MAX_LENGTH,
                  FILE_FORMAT_STRING,
-                 m_device_name,
                  TIME_BASE_YEAR + static_cast<uint32_t>(tm_struct.tm_year),
                  TIME_BASE_MONTH + static_cast<uint32_t>(tm_struct.tm_mon),
                  tm_struct.tm_mday,

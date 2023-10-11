@@ -83,7 +83,6 @@ class DeviceConfig
                                              // change
 
         char                serial_number[MAX_SERIAL_NUMBER_LENGTH];
-        char                device_name[MAX_DEVICE_NAME_LENGTH];
         char                server_post_route[MAX_SERVER_POST_ROUTE_LENGTH];
         char                server_phone_number[MAX_PHONE_NUMBER_LENGTH];
         char                server_url[MAX_SERVER_URL_LENGTH];
@@ -120,7 +119,7 @@ class DeviceConfig
 
         config_flags_t      flags;
 
-        uint32_t            reserved2[17];
+        uint32_t            reserved2[21];
         uint32_t            checksum;
     };
 

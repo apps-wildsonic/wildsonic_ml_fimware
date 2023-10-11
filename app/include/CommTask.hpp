@@ -29,7 +29,6 @@ class CommTask :
      */
     enum class data_section_t : uint8_t
     {
-        DEVICE_NAME,
         SERIAL_NUMBER,
         RECORD_TIME,
         CREATED_AT,
@@ -82,6 +81,7 @@ class CommTask :
         BATTERY_TIME_TO_EMPTY,
         BATTERY_AVERAGE_POWER,
         BATTERY_TEMPERATURE,
+        SD_CARD_FILE_SYSTEM_FORMAT,
         DUMMY_ALIGN,
         WAV,
         NUM_DATA_SECTIONS
@@ -383,7 +383,6 @@ class CommTask :
                                              // device config
 
     char m_serial_number[MAX_SERIAL_NUMBER_LENGTH]; // Serial number string
-    char m_device_name[MAX_DEVICE_NAME_LENGTH];     // Device name string
     char m_file_name[FILE_NAME_MAX_LENGTH];         // File name string
 
     char m_server_api_route[MAX_SERVER_POST_ROUTE_LENGTH]; // Server post

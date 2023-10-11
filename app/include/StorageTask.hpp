@@ -50,18 +50,16 @@ class StorageTask :
 
     static const uint32_t MAX_DEQUEUED_REQUESTS           = 3;
 
-    static const char     DEVICE_NAME[]; // Device name string
+    static const char     ROOT_DIR[];           // Path to root
+                                                // directory of sd card
+    static const char     TRACE_FILE_STRING[];  // Trace file format string
+    static const char     FILE_FORMAT_STRING[]; // File name format string
 
-    static const char     ROOT_DIR[];             // Path to root
-                                                  // directory of sd card
-    static const char TRACE_FILE_FORMAT_STRING[]; // Trace file format string
-    static const char FILE_FORMAT_STRING[];       // File name format string
+    static const char     FILE_FOLDER_SEARCH_PREFIX[]; // File or folder
+                                                       // search prefix
+    static const char     WAV_FILE_SEARCH_SUFFIX[];    // File search suffix
 
-    static const char FILE_FOLDER_SEARCH_PREFIX[]; // File or folder
-                                                   // search prefix
-    static const char WAV_FILE_SEARCH_SUFFIX[];    // File search suffix
-
-    static const char YEARMONTHDAY_FOLDER_FORMAT_STRING[];       // Year folder
+    static const char     YEARMONTHDAY_FOLDER_FORMAT_STRING[];   // Year folder
                                                                  // name format
                                                                  // string.
     static const char YEARMONTHDAY_FOLDER_REGEX_FORMAT_STRING[]; // Year folder

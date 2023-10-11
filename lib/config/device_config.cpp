@@ -243,7 +243,6 @@ void DeviceConfig::initialize_config_defaults()
     p_page->version         = VERSION_NUMBER;
     p_page->sequence_number = 1;
 
-    strncpy(p_page->device_name, "DEVXXXXXXX", sizeof(p_page->device_name));
     strncpy(p_page->serial_number,
             "000000000000000",
             sizeof(p_page->serial_number));
