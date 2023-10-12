@@ -595,7 +595,7 @@ w_hal_i2s_init_peripheral(DeviceConfig::config_page_st &device_config)
             const uint32_t pll_output_freq = 180633600;
             chip_pll_ctrl.bits.int_divisor = pll_output_freq / CODEC_MCLOCK;
 
-            uint32_t remainder =
+            uint64_t remainder =
                 pll_output_freq -
                 (chip_pll_ctrl.bits.int_divisor * CODEC_MCLOCK);
             chip_pll_ctrl.bits.frac_divisor = remainder * 2048 / CODEC_MCLOCK;
@@ -606,7 +606,7 @@ w_hal_i2s_init_peripheral(DeviceConfig::config_page_st &device_config)
             const uint32_t pll_output_freq = 196608000;
             chip_pll_ctrl.bits.int_divisor = pll_output_freq / CODEC_MCLOCK;
 
-            uint32_t remainder =
+            uint64_t remainder =
                 pll_output_freq -
                 (chip_pll_ctrl.bits.int_divisor * CODEC_MCLOCK);
             chip_pll_ctrl.bits.frac_divisor = remainder * 2048 / CODEC_MCLOCK;
