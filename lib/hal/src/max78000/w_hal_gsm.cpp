@@ -736,6 +736,8 @@ struct init_tracker_st
     bool   done;                                        // Indicates
                                                         // initialization
                                                         // is done
+    bool   gsm_sleep_flag;                              // Flag to check state
+                                                        // of the modem
 };
 
 /**
@@ -6435,7 +6437,7 @@ static wHalErrorCode handle_list_sms_message_response(char *   p_command_buffer,
                     skip_comma_spaces(p_response_buffer, response_length);
 
                     // Get phone number
-                    match_index = re_match("\"\\+\\d+\"",
+                    match_index = re_match("\"[^\",]*\"",
                                            p_response_buffer,
                                            response_length,
                                            &match_length);
@@ -8946,6 +8948,7 @@ wHalErrorCode w_hal_gsm_init(DeviceConfig::config_page_st &device_config)
     init_tracker.reattach_needed       = false;
     init_tracker.reattach_needed_time.invalidate();
     init_tracker.current_sms_cleanup_index = INVALID_SMS_INDEX;
+    init_tracker.gsm_sleep_flag            = false;
     memset(init_tracker.sms_index_cleanup_mask,
            0,
            sizeof(init_tracker.sms_index_cleanup_mask));
@@ -11238,7 +11241,10 @@ wHalErrorCode w_hal_gsm_sleep(bool sleep)
     if (error == wHalErrorCode::NO_ERROR)
     {
         w_hal_gsm_enter_sleep_mode(sleep);
+        // Setting the sleep flag
+        init_tracker.gsm_sleep_flag = sleep;
     }
+
     return error;
 }
 
@@ -11266,6 +11272,17 @@ bool w_hal_gsm_need_to_check_for_receive_sms()
 
         return (time_delta.seconds >= SMS_RECEIVE_CHECK_TIMEOUT_SECONDS);
     }
+}
+
+/**
+ * @brief To get the sleep state of an modem
+ *
+ * @return true: If it is in sleep
+ * @return false: If it is in wakeup state
+ */
+bool w_hal_gsm_get_sleep_state()
+{
+    return init_tracker.gsm_sleep_flag;
 }
 
 #endif // __CORE__ == COMM_CORE

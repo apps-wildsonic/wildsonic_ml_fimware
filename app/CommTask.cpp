@@ -373,7 +373,7 @@ void                   CommTask::initialize(queues_info_t &queues_info)
     m_state                         = State::FIRST;
     m_handle                        = INVALID_GSM_HANDLE;
     m_request_id                    = INVALID_COMM_MSG_ID;
-
+    m_empty_sms_count_before_sleep  = 0;
     m_comm_request_time_ms          = 0;
     m_comm_request_transfer_time_ms = 0;
 
@@ -1840,6 +1840,7 @@ TaskErrorCode CommTask::run()
                     {
                         // Wake up from sleep mode
                         w_hal_gsm_sleep(false);
+                        m_empty_sms_count_before_sleep = 0;
                         m_state = State::CHECK_FOR_RECEIVE_SMS;
                         break;
                     }
@@ -1857,15 +1858,32 @@ TaskErrorCode CommTask::run()
                     current_time.subtract(m_last_check_receive_sms_time,
                                           receive_delta);
 
-                    if ((send_delta.seconds >=
-                         IDLE_STATE_CHECK_TIMEOUT_SECONDS) &&
-                        (receive_delta.seconds >=
-                         IDLE_STATE_CHECK_TIMEOUT_SECONDS))
+                    // Check for empty sms at least twice consecutively before
+                    // going to sleep
+                    if (m_empty_sms_count_before_sleep <
+                        EMPTY_SMS_LIMIT_BEFORE_SLEEP)
                     {
-                        // enter sleep mode
-                        if (w_hal_gsm_sleep(true) == wHalErrorCode::NO_ERROR)
+                        if ((receive_delta.seconds >
+                             SMS_EMPTY_STATE_CHECK_TIMEOUT_SECONDS) &&
+                            !w_hal_gsm_get_sleep_state())
                         {
+                            m_state = State::CHECK_FOR_RECEIVE_SMS;
                             break;
+                        }
+                    }
+                    else
+                    {
+                        if ((send_delta.seconds >=
+                             IDLE_STATE_CHECK_TIMEOUT_SECONDS) &&
+                            (receive_delta.seconds >=
+                             IDLE_STATE_CHECK_TIMEOUT_SECONDS))
+                        {
+                            // enter sleep mode
+                            if (w_hal_gsm_sleep(true) ==
+                                wHalErrorCode::NO_ERROR)
+                            {
+                                break;
+                            }
                         }
                     }
                 }
@@ -2218,8 +2236,18 @@ TaskErrorCode CommTask::run()
 
             w_hal_rtc_get_time(m_last_check_receive_sms_time);
 
-            m_state = State::WAIT_FOR_COMM_REQUEST;
-            break;
+            if (sms_length != 0)
+            {
+                m_empty_sms_count_before_sleep = 0;
+                m_state                        = State::CHECK_FOR_RECEIVE_SMS;
+                break;
+            }
+            else
+            {
+                m_empty_sms_count_before_sleep++;
+                m_state = State::FIRST;
+                break;
+            }
         }
         default:
             break;

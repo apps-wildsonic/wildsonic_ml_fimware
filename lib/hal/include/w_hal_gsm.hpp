@@ -357,4 +357,12 @@ wHalErrorCode w_hal_gsm_sleep(bool sleep);
  */
 bool          w_hal_gsm_need_to_check_for_receive_sms();
 
+/**
+ * @brief To get the sleep state of an modem
+ *
+ * @return true: If it is in sleep
+ * @return false: If it is in wakeup state
+ */
+bool          w_hal_gsm_get_sleep_state();
+
 #endif // LIB_HAL_W_HAL_GSM_HPP

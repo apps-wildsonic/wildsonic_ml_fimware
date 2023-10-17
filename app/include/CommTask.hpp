@@ -152,13 +152,21 @@ class CommTask :
                                                                 // checking
                                                                 // for SMS
                                                                 // messages
-
-    static const uint32_t SMS_SEND_STATUS_TIMEOUT_SECONDS  = 15 * 60; // Timeout
-                                                                      // for
-                                                                      // sending
-                                                                      // status
-                                                                      // over
-                                                                      // SMS
+    static const uint32_t SMS_EMPTY_STATE_CHECK_TIMEOUT_SECONDS = 5; // Timeout
+                                                                     // to
+                                                                     // check
+                                                                     // empty
+                                                                     // SMS
+    static const uint32_t EMPTY_SMS_LIMIT_BEFORE_SLEEP    = 2; // Max limit
+                                                               // to check
+                                                               // for sms before
+                                                               // going to sleep
+    static const uint32_t SMS_SEND_STATUS_TIMEOUT_SECONDS = 15 * 60; // Timeout
+                                                                     // for
+                                                                     // sending
+                                                                     // status
+                                                                     // over
+                                                                     // SMS
 
     static const uint32_t START_END_DATE_STRING_SIZE  = 22; // Size of start/end
                                                             // date string
@@ -317,11 +325,12 @@ class CommTask :
     // Prepare a data buffer for transfer
     void                prepare_data_buffer();
 
-    State               m_state;      // State of execution
-                                      // in Comm Task
-    wGsmTransferHandle  m_handle;     // Transfer handle
-    comm_request_id_t   m_request_id; // Request tracker
-
+    State               m_state;                         // State of execution
+                                                         // in Comm Task
+    wGsmTransferHandle  m_handle;                        // Transfer handle
+    comm_request_id_t   m_request_id;                    // Request tracker
+    uint32_t            m_empty_sms_count_before_sleep;  // Count to check
+                                                         // for empty messages
     w_hal_rtc_time_st   m_last_check_receive_sms_time;   // Last time check
                                                          // for SMS  messages
                                                          // was performed

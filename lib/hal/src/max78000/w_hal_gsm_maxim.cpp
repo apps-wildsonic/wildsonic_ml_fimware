@@ -176,8 +176,12 @@ bool w_hal_gsm_has_ring()
 {
     bool ring = false;
 #if (SIMCOM)
+    __disable_irq();
+
     ring              = gsm_ring_received;
     gsm_ring_received = false;
+
+    __enable_irq();
 #endif
 
     // return the status of the interrupt
