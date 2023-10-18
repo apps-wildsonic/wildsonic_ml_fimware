@@ -49,6 +49,7 @@ enum class console_config_cmd_t : uint32_t
     REBOOT,                 // Reboot the device
     APPLY_REBOOT,           // Apply settings to flash and reboot
     SD_FORMAT,              // Format the SD card
+    ASSERT,                 // Provides info assert
     NUM_CMDS                // Number of Commands
 };
 
@@ -81,6 +82,7 @@ const char *console_cmd_lookup_table[] = {
     "RBT",       // REBOOT
     "ARBT",      // APPLY_REBOOT
     "SDFMT",     // SD_FORMAT
+    "ASSERT",    // ASSERT
 };
 
 const char *console_cmd_description_table[] = {
@@ -110,6 +112,7 @@ const char *console_cmd_description_table[] = {
     "Reboot the device",                             // REBOOT
     "Apply settings to flash and reboot",            // APPLY_REBOOT
     "SD card format and reboot",                     // SD_FORMAT
+    "Provides the information of assert"             // ASSERT
 };
 
 // Ensure the length of the string table matches the enum
@@ -912,6 +915,34 @@ static void sd_card_format()
 }
 
 /**
+ * @brief Prints the stored assert information
+ *
+ */
+static void assert_info()
+{
+    if (!shared_glbl.shared_assert_info.assert_in_set)
+    {
+        printf("ASSERT %s #%d: %s (Value:0x%llx) %s %s (Value:0x%llx)\n",
+               shared_glbl.shared_assert_info.file,
+               shared_glbl.shared_assert_info.line,
+               shared_glbl.shared_assert_info.expr1,
+               shared_glbl.shared_assert_info.value1,
+               shared_glbl.shared_assert_info.comparator,
+               shared_glbl.shared_assert_info.expr2,
+               shared_glbl.shared_assert_info.value2);
+    }
+    else
+    {
+        printf("ASSERT %s #%d: %s (Value:0x%llx) not in set of %lu values\n",
+               shared_glbl.shared_assert_info.file,
+               shared_glbl.shared_assert_info.line,
+               shared_glbl.shared_assert_info.expr1,
+               shared_glbl.shared_assert_info.value1,
+               shared_glbl.shared_assert_info.number_of_values);
+    }
+}
+
+/**
  * @brief Handling of full command string
  *
  * @param p_cmd command string
@@ -1039,6 +1070,11 @@ void new_console_command_handler(const char *p_cmd, uint32_t length)
         // Command to format the SD card
         case console_config_cmd_t::SD_FORMAT:
             sd_card_format();
+            break;
+
+        // Command to get assert information
+        case console_config_cmd_t::ASSERT:
+            assert_info();
             break;
 
         // Unknown command sequence

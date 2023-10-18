@@ -63,6 +63,40 @@
     };
 
 /**
+ * @brief Updates the assert information in shared global memory
+ * @param comparator compare operator expressed as a string
+ * @param expr1 first operand of test condition expressed as string
+ * @param expr2 second operand of test condition expressed as string
+ * @param value1 value after evaluating first expression
+ * @param value2 value after evaluating second expression
+ * @param file file in which assert occurred
+ * @param line line number in which assert occurred
+ */
+void        update_shared_assert_info(const char *           comparator,
+                                      const char *           expr1,
+                                      const char *           expr2,
+                                      unsigned long long int value1,
+                                      unsigned long long int value2,
+                                      const char *           file,
+                                      int                    line);
+
+/**
+ * @brief Fatal system error function
+ * @tparam T type of value
+ * @param expr operand of test condition expressed as string
+ * @param value value after evaluating expression
+ * @param values set of values
+ * @param number_of_values length of values set
+ * @param file file in which assert occurred
+ * @param line line number in which assert occurred
+ */
+void        update_shared_assert_in_set_info(const char *           expr,
+                                             unsigned long long int value,
+                                             unsigned long long int number_of_values,
+                                             const char *           file,
+                                             int                    line);
+
+/**
  * @brief Fatal system error function
  * @param comparator compare operator expressed as a string
  * @param expr1 first operand of test condition expressed as string
@@ -80,7 +114,14 @@ inline void _assert(const char *           comparator,
                     const char *           file,
                     int                    line)
 {
-    w_hal_system_set_error_led(true);
+
+    update_shared_assert_info(comparator,
+                              expr1,
+                              expr2,
+                              value1,
+                              value2,
+                              file,
+                              line);
 
     printf("ASSERT %s #%d: %s (Value:0x%llx) %s %s (Value:0x%llx)\n",
            file,
@@ -187,6 +228,13 @@ inline void _assert_in_set(const char * expr,
     }
 
     w_hal_system_set_error_led(true);
+
+    update_shared_assert_in_set_info(
+        expr,
+        static_cast<long long unsigned int>(value),
+        static_cast<long long unsigned int>(number_of_values),
+        file,
+        line);
 
     printf("ASSERT %s #%d: %s (Value:0x%llx) not in set of %lu values\n",
            file,

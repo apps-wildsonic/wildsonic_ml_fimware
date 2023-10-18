@@ -64,6 +64,30 @@ enum class shutdown_stage_t : uint8_t
 };
 
 /**
+ * @brief Structure containing all the information of assert
+ *
+ */
+struct shared_assert_info_st
+{
+    const char *           comparator;       // compare operator
+                                             // expressed as a string
+    const char *           expr1;            // first operand of test
+                                             // condition expressed as string
+    const char *           expr2;            // second operand of test
+                                             // condition expressed as string
+    unsigned long long int value1;           // value after evaluating
+                                             // first expression
+    unsigned long long int value2;           // value after evaluating
+                                             // second expression
+    unsigned long long int number_of_values; // length of values set
+    const char *           file;             // file in which assert occurred
+    int                    line;             // line number in which
+                                             // assert occurred
+    bool                   assert_in_set;    // Flag to check whether
+                                             // assert is in set or not
+};
+
+/**
  * @brief
  * Structure containing all global variables
  */
@@ -77,22 +101,24 @@ struct shared_t
     int                          core_init_done[NUM_CORES];
     int                          core_tasks_done[NUM_CORES];
     int                          core_shut_done[NUM_CORES];
-    DeviceConfig::config_page_st device_config;    // device configuration
-    shared_storage_info_st       storage_info;     // structure containing
-                                                   // Storage info
-    shared_power_mgmt_info_st    power_mgmt_info;  // structure containing
-                                                   // power mgmt info
-    shutdown_stage_t             shutdown_stage;   // enum containing different
-                                                   //  shutdown stages
-    int                          reboot_flag;      // flag to check
-                                                   // for tasks shutdown
-    int                          save_config_flag; // flag is set
-                                                   // when apply and
-                                                   // reboot is entered
-                                                   // to flash the
-                                                   // device config
-    int                          format_sd_card_flag; // needs to be
-                                                      // formatted on reboot
+    DeviceConfig::config_page_st device_config;   // device configuration
+    shared_storage_info_st       storage_info;    // structure containing
+                                                  // Storage info
+    shared_power_mgmt_info_st    power_mgmt_info; // structure containing
+                                                  // power mgmt info
+    shared_assert_info_st shared_assert_info;     // Structure containing assert
+                                                  // info
+    shutdown_stage_t      shutdown_stage;         // enum containing different
+                                                  //  shutdown stages
+    int                   reboot_flag;            // flag to check
+                                                  // for tasks shutdown
+    int                   save_config_flag;       // flag is set
+                                                  // when apply and
+                                                  // reboot is entered
+                                                  // to flash the
+                                                  // device config
+    int                   format_sd_card_flag;    // needs to be
+                                                  // formatted on reboot
 };
 
 struct shared_buffers_t
