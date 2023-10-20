@@ -109,7 +109,7 @@ endif
 PROJ_CFLAGS+=-D$(BOARD)
 
 # Enable all warnings
-PROJ_CFLAGS+=-Wall -Wcast-align
+PROJ_CFLAGS+=-Wall -Wcast-align -Werror
 
 # Specify STACK SIZE
 STACK_SIZE=4096
