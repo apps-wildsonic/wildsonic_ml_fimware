@@ -11037,7 +11037,7 @@ void w_hal_gsm_get_signal_quality(int32_t &rssi,
     }
     else
     {
-        rsrp = INT8_MIN;
+        rsrp = INT16_MIN;
     }
 
     // reference signal received quality

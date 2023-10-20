@@ -38,7 +38,8 @@ const char *CommTask::SECTION_NAMES[CommTask::NUM_DATA_SECTIONS] = {
     "ai_thresh",             // AI_SENSITIVITY
     "save_det",              // SAVE_ONLY_DETECTED_SOUNDS
     "xmit_det",              // TRANSMIT_ONLY_DETECTED_SOUNDS
-    "dlyfldr",               // ENABLE_DAILY_FOLDER_STRUCTURE
+    "fldr",                  // FOLDER_STRUCTURE
+    "g_mode",                // GSM_TRANSMISSION_MODE
     "g_modem",               // GSM_MODEM_NAME
     "g_fw",                  // GSM_FIRMWARE_VERSION
     "g_imei",                // GSM_IMEI_NUMBER
@@ -186,7 +187,12 @@ const CommTask::section_flags_st
                   .every_sms_status  = 0,
                   .every_sms_message = 0,
                   .first_sms_status  = 1,
-                  .reserved          = 0}}, // ENABLE_DAILY_FOLDER_STRUCTURE
+                  .reserved          = 0}}, // FOLDER_STRUCTURE
+        {.bits = {.data_status       = 1,
+                  .every_sms_status  = 0,
+                  .every_sms_message = 0,
+                  .first_sms_status  = 1,
+                  .reserved          = 0}}, // GSM_TRANSMISSION_MODE
         {.bits = {.data_status       = 1,
                   .every_sms_status  = 0,
                   .every_sms_message = 0,
@@ -639,19 +645,30 @@ void                   CommTask::initialize(queues_info_t &queues_info)
         data_section_t::TRANSMIT_ONLY_DETECTED_SOUNDS)] =
         bson_encode::type_t::BOOLEAN;
 
-    // Section pointers for daily folder structure enable
-    m_device_config.enable_daily_folder_structure =
-        (DeviceConfig::p_page->flags.flags.enable_daily_folder_structure == 1);
+    // Section pointers for daily folder structure configuration
+    DeviceConfig::get_folder_structure(
+        m_device_config.folder_structure_string,
+        sizeof(m_device_config.folder_structure_string));
     m_section_pointers[static_cast<uint32_t>(
-        data_section_t::ENABLE_DAILY_FOLDER_STRUCTURE)] =
-        reinterpret_cast<uint8_t *>(
-            &m_device_config.enable_daily_folder_structure);
+        data_section_t::FOLDER_STRUCTURE)] =
+        reinterpret_cast<uint8_t *>(m_device_config.folder_structure_string);
+    m_section_sizes[static_cast<uint32_t>(data_section_t::FOLDER_STRUCTURE)] =
+        sizeof(m_device_config.folder_structure_string);
+    m_section_types[static_cast<uint32_t>(data_section_t::FOLDER_STRUCTURE)] =
+        bson_encode::type_t::STRING;
+
+    // Section pointers for transmission mode
+    DeviceConfig::get_transmission_mode(
+        m_device_config.transmission_mode_string,
+        sizeof(m_device_config.transmission_mode_string));
+    m_section_pointers[static_cast<uint32_t>(
+        data_section_t::GSM_TRANSMISSION_MODE)] =
+        reinterpret_cast<uint8_t *>(&m_device_config.transmission_mode_string);
     m_section_sizes[static_cast<uint32_t>(
-        data_section_t::ENABLE_DAILY_FOLDER_STRUCTURE)] =
-        sizeof(m_device_config.enable_daily_folder_structure);
+        data_section_t::GSM_TRANSMISSION_MODE)] =
+        sizeof(m_device_config.transmission_mode_string);
     m_section_types[static_cast<uint32_t>(
-        data_section_t::ENABLE_DAILY_FOLDER_STRUCTURE)] =
-        bson_encode::type_t::BOOLEAN;
+        data_section_t::GSM_TRANSMISSION_MODE)] = bson_encode::type_t::STRING;
 
     // Section pointers for modem name
     p_section_pointer = reinterpret_cast<const char **>(
@@ -2027,15 +2044,19 @@ TaskErrorCode CommTask::run()
             SYSTEM_ASSERT_EQUAL(m_section_index, NUM_DATA_SECTIONS);
 
             SYSTEM_ASSERT_NOT_EQUAL(m_request_id, INVALID_COMM_MSG_ID);
-            CommRequestMsg *p_comm_request    = &m_p_comm_msgs[m_request_id];
+            CommRequestMsg *p_comm_request = &m_p_comm_msgs[m_request_id];
 
-            buffer_id_t     current_buffer_id = p_comm_request->get_buffer_id();
+            buffer_id_t     current_buffer_id;
+            uint16_t        current_buffer_length;
+
+            p_comm_request->get_buffer(current_buffer_id,
+                                       current_buffer_length);
             SYSTEM_ASSERT_NOT_EQUAL(current_buffer_id, INVALID_BUFFER_ID);
 
-            uint8_t *p_buffer = get_buffer_address(current_buffer_id);
+            const uint8_t *p_buffer = get_buffer_address(current_buffer_id);
 
             SYSTEM_ASSERT_NOT_EQUAL(m_handle, INVALID_GSM_HANDLE);
-            error = w_hal_gsm_upload(p_buffer, BUFFER_SIZE, m_handle);
+            error = w_hal_gsm_upload(p_buffer, current_buffer_length, m_handle);
 
             if (error == wHalErrorCode::BUSY)
             {

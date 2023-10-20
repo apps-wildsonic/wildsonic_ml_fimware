@@ -22,6 +22,10 @@ static constexpr uint32_t TIME_BASE_YEAR         = 1900; // The base offset year
 static constexpr uint32_t TIME_BASE_MONTH        = 1; // The base offset month
                                                       // to be used with
                                                       // time.h api
+static constexpr uint32_t MIN_CONFIGURATION_YEAR = 2023; // Minimum year
+                                                         // allowed for
+                                                         // configuration
+                                                         // time
 
 static constexpr uint32_t SECTOR_SIZE_512        = 512;
 static constexpr uint32_t SECTOR_SIZE_4K         = 4096;

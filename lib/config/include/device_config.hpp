@@ -23,6 +23,16 @@ class DeviceConfig
 {
   public:
     /**
+     * @brief Folder structure
+     */
+    enum folder_structure_t : uint8_t
+    {
+        FLAT = 0,
+        DAY,
+        HOUR,
+    };
+
+    /**
      * @brief Transmission mode
      */
     enum transmission_mode_t : uint8_t
@@ -52,8 +62,7 @@ class DeviceConfig
         {
             uint32_t save_only_detected_sounds     : 1;
             uint32_t transmit_only_detected_sounds : 1;
-            uint32_t enable_daily_folder_structure : 1;
-            uint32_t reserved                      : 29;
+            uint32_t reserved                      : 30;
         } flags;
     };
 
@@ -88,7 +97,7 @@ class DeviceConfig
         char                server_url[MAX_SERVER_URL_LENGTH];
         uint16_t            server_port;
         http_content_type_t http_content_type;
-        uint8_t             reserved1;
+        folder_structure_t  folder_structure;
 
         int16_t             mic_gain_times_ten;
         uint8_t             audio_sampling_width; // 8, 16, 24, 32
@@ -119,7 +128,7 @@ class DeviceConfig
 
         config_flags_t      flags;
 
-        uint32_t            reserved2[21];
+        uint32_t            reserved[21];
         uint32_t            checksum;
     };
 
@@ -127,6 +136,8 @@ class DeviceConfig
     static constexpr uint8_t  INVALID_MONTH        = 0xFF;
     static constexpr uint8_t  INVALID_DAY_IN_MONTH = 0xFF;
     static constexpr uint32_t NUM_SECONDS_IN_DAY   = 24 * 60 * 60;
+    static constexpr uint32_t NUM_DAYS_IN_WEEK     = 7;
+    static constexpr uint32_t FULL_WEEK_MASK = (1 << NUM_DAYS_IN_WEEK) - 1;
 
     // Validate HAL configuration
     static bool               hal_validate(bool fix);
@@ -139,6 +150,9 @@ class DeviceConfig
 
     // Write config page to flash.
     static void               write_config_page_to_flash();
+
+    // Get minimum start time for RTC
+    static time_t             get_minimum_start_time();
 
     // Get the data bit rate
     static uint32_t           get_data_bit_rate(config_page_st &config_page);
@@ -169,6 +183,12 @@ class DeviceConfig
 
     // Get detector in string format
     static void     get_detector(char *p_string, uint32_t size);
+
+    // Get folder structure configuration in string format
+    static void     get_folder_structure(char *p_string, uint32_t size);
+
+    // Get transmission mode configuration in string format
+    static void     get_transmission_mode(char *p_string, uint32_t size);
 
     // Initialize test server setting as device configuration.
     static void     initialize_test_server_setting();

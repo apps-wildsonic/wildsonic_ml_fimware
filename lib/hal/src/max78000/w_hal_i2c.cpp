@@ -136,9 +136,10 @@ wHalErrorCode w_hal_i2c_teardown(uint8_t channel)
 
     if (error != E_NO_ERROR)
     {
-        printf("Failed I2C teardown on channel %d with error 0x%x\n",
-               channel,
-               error);
+        LOG_MSG_WITH_ARGS(TraceFile::W_HAL_I2C_CPP,
+                          "Failed I2C teardown on channel %d with error 0x%x\n",
+                          channel,
+                          error);
         return wHalErrorCode::I2C_TEARDOWN_FAILED;
     }
 

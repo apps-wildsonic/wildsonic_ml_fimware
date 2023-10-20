@@ -37,6 +37,23 @@ uint32_t                      DeviceConfig::generate_checksum()
 }
 
 /**
+ * @brief Get minimum start time for RTC
+ *
+ * @return time_t the minimum start time
+ */
+time_t DeviceConfig::get_minimum_start_time()
+{
+    tm time_struct;
+
+    memset(&time_struct, 0, sizeof(time_struct));
+    time_struct.tm_year = MIN_CONFIGURATION_YEAR - TIME_BASE_YEAR;
+    time_struct.tm_mon  = 1 - TIME_BASE_MONTH;
+    time_struct.tm_mday = 1;
+
+    return w_hal_rtc_timegm(&time_struct);
+}
+
+/**
  * @brief Validate config page.
  *
  * @return true if valid
@@ -195,6 +212,62 @@ void DeviceConfig::get_detector(char *p_string, uint32_t size)
 }
 
 /**
+ * @brief Get folder structure configuration in string format
+ *
+ * @param p_string string buffer
+ * @param size size of the string buffer
+ */
+void DeviceConfig::get_folder_structure(char *p_string, uint32_t size)
+{
+    int ret_val = -1;
+
+    switch (p_page->folder_structure)
+    {
+        case folder_structure_t::HOUR:
+            ret_val = snprintf(p_string, size, "hourly");
+            break;
+        case folder_structure_t::DAY:
+            ret_val = snprintf(p_string, size, "daily");
+            break;
+        case folder_structure_t::FLAT:
+            ret_val = snprintf(p_string, size, "flat");
+            break;
+        default:
+            break;
+    }
+
+    SYSTEM_ASSERT_GT(ret_val, 0);
+}
+
+/**
+ * @brief Get transmission mode configuration in string format
+ *
+ * @param p_string string buffer
+ * @param size size of the string buffer
+ */
+void DeviceConfig::get_transmission_mode(char *p_string, uint32_t size)
+{
+    int ret_val = -1;
+
+    switch (p_page->transmission_mode)
+    {
+        case transmission_mode_t::MODE_2G:
+            ret_val = snprintf(p_string, size, "2G");
+            break;
+        case transmission_mode_t::MODE_3G:
+            ret_val = snprintf(p_string, size, "3G");
+            break;
+        case transmission_mode_t::MODE_4G:
+            ret_val = snprintf(p_string, size, "4G");
+            break;
+        default:
+            break;
+    }
+
+    SYSTEM_ASSERT_GT(ret_val, 0);
+}
+
+/**
  * @brief Initialize test server setting as device configuration.
  */
 void DeviceConfig::initialize_test_server_setting()
@@ -259,7 +332,9 @@ void DeviceConfig::initialize_config_defaults()
     p_page->recording_length       = DEFAULT_SECONDS_PER_AUDIO_FILE;
     p_page->sleep_pause_interval   = DEFAULT_SLEEP_PAUSE_INTERVAL;
 
-    p_page->program_time           = 0; // 00:00:00 UTC, January 1, 1970
+    p_page->folder_structure       = folder_structure_t::HOUR;
+
+    p_page->program_time           = get_minimum_start_time();
 
     p_page->start_date.year        = INVALID_YEAR;
     p_page->start_date.month       = INVALID_MONTH;
@@ -271,7 +346,7 @@ void DeviceConfig::initialize_config_defaults()
 
     p_page->start_time_of_day      = 0;
     p_page->end_time_of_day        = NUM_SECONDS_IN_DAY;
-    p_page->day_of_week_mask       = 0x7F; // All days of the week
+    p_page->day_of_week_mask       = FULL_WEEK_MASK; // All days of the week
 
     p_page->detector               = detector_select_t::NONE;
     p_page->ai_sensitivity         = 50; // Balanced sensitivity

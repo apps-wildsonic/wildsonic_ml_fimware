@@ -86,8 +86,9 @@ void AudioTask::initialize(queues_info_t &queues_info)
         m_comm_hp_request_pool.free(id);
     }
 
-    m_sample_rate = DeviceConfig::p_page->sampling_rate;
-    switch (DeviceConfig::p_page->audio_sampling_width)
+    m_device_params.sample_rate  = DeviceConfig::p_page->sampling_rate;
+    m_device_params.sample_width = DeviceConfig::p_page->audio_sampling_width;
+    switch (m_device_params.sample_width)
     {
         case BITS_PER_AUDIO_SAMPLE_8:
         {
@@ -117,12 +118,15 @@ void AudioTask::initialize(queues_info_t &queues_info)
     }
 
     // Divide by number of channels
-    m_samples_per_buffer /= DeviceConfig::p_page->num_audio_channels;
+    m_device_params.num_channels = DeviceConfig::p_page->num_audio_channels;
+    m_samples_per_buffer /= m_device_params.num_channels;
 
     const uint32_t milliseconds =
         1000 * BUFFER_SIZE / (DeviceConfig::get_data_bit_rate() / CHAR_BIT);
     m_buffer_time_delta.seconds      = milliseconds / 1000;
     m_buffer_time_delta.milliseconds = milliseconds % 1000;
+
+    m_nanoseconds_per_sample = 1000000000ULL / m_device_params.sample_rate;
 
     // Max comm requests to make that are related to each other.
     // Equal to Recording Length * Sample Rate * Sample Size / BUFFER_SIZE.
@@ -132,7 +136,66 @@ void AudioTask::initialize(queues_info_t &queues_info)
         total_wav_file_sample_data_size / BUFFER_SIZE +
         ((total_wav_file_sample_data_size % BUFFER_SIZE) != 0);
 
+    if ((DeviceConfig::p_page->start_date.year == DeviceConfig::INVALID_YEAR) ||
+        (DeviceConfig::p_page->start_date.month ==
+         DeviceConfig::INVALID_MONTH) ||
+        (DeviceConfig::p_page->start_date.day ==
+         DeviceConfig::INVALID_DAY_IN_MONTH))
+    {
+        m_device_params.start_date = 0;
+    }
+    else
+    {
+        tm tm_struct;
+        memset(&tm_struct, 0, sizeof(tm_struct));
+        tm_struct.tm_year          = DeviceConfig::p_page->start_date.year;
+        tm_struct.tm_mon           = DeviceConfig::p_page->start_date.month;
+        tm_struct.tm_mday          = DeviceConfig::p_page->start_date.day;
+        m_device_params.start_date = w_hal_rtc_timegm(&tm_struct);
+    }
+
+    if ((DeviceConfig::p_page->end_date.year == DeviceConfig::INVALID_YEAR) ||
+        (DeviceConfig::p_page->end_date.month == DeviceConfig::INVALID_MONTH) ||
+        (DeviceConfig::p_page->end_date.day ==
+         DeviceConfig::INVALID_DAY_IN_MONTH))
+    {
+        m_device_params.end_date = INT64_MAX;
+    }
+    else
+    {
+        tm tm_struct;
+        memset(&tm_struct, 0, sizeof(tm_struct));
+        tm_struct.tm_year        = DeviceConfig::p_page->end_date.year;
+        tm_struct.tm_mon         = DeviceConfig::p_page->end_date.month;
+        tm_struct.tm_mday        = DeviceConfig::p_page->end_date.day;
+        m_device_params.end_date = w_hal_rtc_timegm(&tm_struct);
+    }
+
+    m_device_params.record_length  = DeviceConfig::p_page->recording_length;
+    m_device_params.sleep_interval = DeviceConfig::p_page->sleep_pause_interval;
+    m_device_params.start_time_of_day = DeviceConfig::p_page->start_time_of_day;
+    m_device_params.end_time_of_day   = DeviceConfig::p_page->end_time_of_day;
+    m_device_params.day_of_week_mask  = DeviceConfig::p_page->day_of_week_mask;
+
+    for (uint32_t index = 0; index < MAX_NUM_RECORD_INTERVALS; index++)
+    {
+        m_record_interval[index].start_time.clear();
+        m_record_interval[index].num_samples = 0;
+    }
+    m_add_record_interval_tracker.samples                  = 0;
+    m_add_record_interval_tracker.record_interval_index    = 0;
+
+    m_filled_record_interval_tracker.samples               = 0;
+    m_filled_record_interval_tracker.record_interval_index = 0;
+
+    m_store_record_interval_tracker.samples                = 0;
+    m_store_record_interval_tracker.record_interval_index  = 0;
+
+    m_no_more_record_intervals                             = false;
+    m_first_record_interval_returned                       = false;
+
     m_audio_fill_state = audio_fill_state_t::FIRST;
+    m_add_buffer_start_time.invalidate();
     m_fill_start_time.clear();
     m_store_time.invalidate();
     m_led_sample_counter = 0;
@@ -176,6 +239,208 @@ void AudioTask::initialize(queues_info_t &queues_info)
 }
 
 /**
+ * @brief Calculate the number of samples to record and the number of seconds
+ * to sleep before recording.
+ *
+ * @param current_time the reference time for the calculation
+ * @param num_samples[out]: number of samples to record
+ * @param start_time[out]: start time of the recording
+ */
+void AudioTask::calculate_next_record_length(w_hal_rtc_time_st &current_time,
+                                             uint64_t &         num_samples,
+                                             w_hal_rtc_time_st &start_time)
+{
+    w_hal_rtc_time_st active_start_time;
+    w_hal_rtc_time_st active_end_time;
+
+    tm                tm_struct;
+
+    active_start_time.clear();
+    active_start_time.time_seconds = m_device_params.start_date;
+
+    active_end_time.clear();
+    active_end_time.time_seconds = m_device_params.end_date;
+
+    if (current_time.time_seconds >= active_start_time.time_seconds)
+    {
+        active_start_time = current_time;
+    }
+
+    if (active_end_time.time_seconds < active_start_time.time_seconds)
+    {
+        active_end_time = active_start_time;
+    }
+
+    // See if active range can be shortened due to day of week mask
+    if (m_device_params.day_of_week_mask == 0)
+    {
+        active_start_time = active_end_time;
+    }
+    else if (m_device_params.day_of_week_mask != DeviceConfig::FULL_WEEK_MASK)
+    {
+        gmtime_r(&active_start_time.time_seconds, &tm_struct);
+
+        // Lowest bit of mask in device config is Monday
+        // Lowest value of weekday in time struct corresponds to
+        // Sunday (0 value)
+        uint32_t current_weekday =
+            (tm_struct.tm_wday == 0) ?
+                (DeviceConfig::NUM_DAYS_IN_WEEK - 1) :
+                static_cast<uint32_t>(tm_struct.tm_wday - 1);
+        SYSTEM_ASSERT_LT(current_weekday, DeviceConfig::NUM_DAYS_IN_WEEK);
+
+        // Find first active day in week mask
+        uint32_t index;
+        for (index = 0; index < DeviceConfig::NUM_DAYS_IN_WEEK; index++)
+        {
+            if (m_device_params.day_of_week_mask & (1 << current_weekday))
+            {
+                break;
+            }
+
+            if (++current_weekday >= DeviceConfig::NUM_DAYS_IN_WEEK)
+            {
+                current_weekday = 0;
+            }
+        }
+
+        SYSTEM_ASSERT_LT(index, DeviceConfig::NUM_DAYS_IN_WEEK);
+
+        // Based on the first active day in week mask, calculate the
+        // start time of the first active day.
+        w_hal_rtc_time_st day_mask_begin_time = active_start_time;
+        day_mask_begin_time.time_seconds -= tm_struct.tm_hour * SECS_PER_HR +
+                                            tm_struct.tm_min * SECS_PER_MIN +
+                                            tm_struct.tm_sec;
+        day_mask_begin_time.time_milliseconds = 0;
+        day_mask_begin_time.time_seconds += index * SECS_PER_DAY;
+
+        // Count number of consecutive active days in week mask from the first
+        // discovered active day.
+        uint32_t num_consecutive_days = 0;
+        for (index = index; index < DeviceConfig::NUM_DAYS_IN_WEEK; index++)
+        {
+            if ((m_device_params.day_of_week_mask & (1 << current_weekday)) ==
+                0)
+            {
+                break;
+            }
+
+            ++num_consecutive_days;
+
+            if (++current_weekday >= DeviceConfig::NUM_DAYS_IN_WEEK)
+            {
+                current_weekday = 0;
+            }
+        }
+
+        // End time is at least the next day
+        w_hal_rtc_time_st day_mask_end_time = day_mask_begin_time;
+        day_mask_end_time.time_seconds += num_consecutive_days * SECS_PER_DAY;
+
+        if (day_mask_begin_time > active_start_time)
+        {
+            active_start_time = day_mask_begin_time;
+        }
+
+        if (day_mask_end_time < active_end_time)
+        {
+            active_end_time = day_mask_end_time;
+        }
+    }
+
+    if ((m_device_params.start_time_of_day > 0) ||
+        (m_device_params.end_time_of_day < SECS_PER_DAY))
+    {
+        gmtime_r(&active_start_time.time_seconds, &tm_struct);
+
+        w_hal_rtc_time_st active_start_time_day_begin = active_start_time;
+        active_start_time_day_begin.time_seconds -=
+            tm_struct.tm_hour * SECS_PER_HR + tm_struct.tm_min * SECS_PER_MIN +
+            tm_struct.tm_sec;
+        active_start_time_day_begin.time_milliseconds = 0;
+
+        w_hal_rtc_time_st active_time_interval_start =
+            active_start_time_day_begin;
+        active_time_interval_start.time_seconds +=
+            m_device_params.start_time_of_day;
+        if (active_time_interval_start > active_start_time)
+        {
+            active_start_time = active_time_interval_start;
+        }
+
+        w_hal_rtc_time_st active_time_interval_end =
+            active_start_time_day_begin;
+        active_time_interval_end.time_seconds +=
+            m_device_params.end_time_of_day;
+        if (active_time_interval_end < active_end_time)
+        {
+            active_end_time = active_time_interval_end;
+        }
+    }
+
+    if (m_device_params.sleep_interval > 0)
+    {
+        // If the first record interval has not been returned yet,
+        // then start immediately.
+        if (m_first_record_interval_returned)
+        {
+            // Delay start time by sleep interval
+            active_start_time.time_seconds += m_device_params.sleep_interval;
+        }
+
+        if (active_end_time > active_start_time)
+        {
+            // Shorten active time to record length
+            w_hal_rtc_time_delta_st time_delta;
+            active_end_time.subtract(active_start_time, time_delta);
+
+            if (time_delta.seconds >= m_device_params.record_length)
+            {
+                active_end_time.time_seconds = active_start_time.time_seconds +
+                                               m_device_params.record_length;
+                active_end_time.time_milliseconds =
+                    active_start_time.time_milliseconds;
+            }
+        }
+    }
+
+    SYSTEM_ASSERT_LTEQ(current_time.time_seconds,
+                       active_start_time.time_seconds);
+
+    if (active_end_time <= active_start_time)
+    {
+        // No active time, sleep forever
+        num_samples = 0;
+        start_time.invalidate();
+    }
+    else if ((active_end_time.time_seconds == INT64_MAX) ||
+             (active_end_time.time_seconds ==
+              w_hal_rtc_time_st::INVALID_SECONDS))
+    {
+        // Active time is forever
+        num_samples                      = UINT64_MAX;
+        start_time                       = active_start_time;
+        m_first_record_interval_returned = true;
+    }
+    else
+    {
+        start_time = active_start_time;
+
+        w_hal_rtc_time_delta_st active_delta;
+        active_end_time.subtract(active_start_time, active_delta);
+
+        // Calculate number of samples to sleep before record
+        num_samples =
+            static_cast<uint64_t>(active_delta.seconds) *
+                m_device_params.sample_rate +
+            active_delta.milliseconds * m_device_params.sample_rate / 1000;
+
+        m_first_record_interval_returned = true;
+    }
+}
+
+/**
  * @brief
  * Decrement active count for buffer. If active count reaches 0,
  * release it.
@@ -184,6 +449,7 @@ void AudioTask::initialize(queues_info_t &queues_info)
  */
 void AudioTask::decrement_active_count(buffer_id_t buffer_id)
 {
+    SYSTEM_ASSERT_NOT_EQUAL(buffer_id, INVALID_BUFFER_ID);
     SYSTEM_ASSERT_NOT_EQUAL(m_buffer_active_count[buffer_id], 0);
     if (--m_buffer_active_count[buffer_id] == 0)
     {
@@ -225,12 +491,15 @@ bool AudioTask::handle_detect_response()
                 // Detect done pointer may go past ocm write
                 // response pointer for a short time, but ocm
                 // write response pointer will catch up
+                SYSTEM_ASSERT_EQUAL(buffer_id, INVALID_BUFFER_ID);
                 m_ocm_detect_done_pointer =
                     m_ocm_detect_transfer_response_pointer;
                 break;
             }
             case MsgStatus::DETECT_SOUND_EVENT_NOT_DETECTED:
             {
+                SYSTEM_ASSERT_EQUAL(buffer_id, INVALID_BUFFER_ID);
+
                 // Discard this data
                 // Move store time counter
                 uint32_t diff = ocm_pointer_difference(
@@ -259,7 +528,7 @@ bool AudioTask::handle_detect_response()
                 // Use same msg to request detect result
                 w_hal_rtc_time_st time;
                 w_hal_rtc_get_time(time);
-                detect_msg.initialize(time, true);
+                detect_msg.initialize(time, true, INVALID_BUFFER_ID, 0, true);
                 bool result;
 #if DETECT_CORE == INVALID_CORE_NUM
                 detect_msg.set_status(MsgStatus::DETECT_SOUND_EVENT_DETECTED);
@@ -476,10 +745,10 @@ bool AudioTask::handle_ocm_response()
  * @brief
  * Handle all incoming responses from other tasks
  *
- * @param hadResponse [out] : indicates if any response was received from the
- * producing tasks
- * @param waitingForResponse [out] : indicates if a response is still expected
- * from the other tasks
+ * @param hadResponse [out] : indicates if any response was received from
+ * the producing tasks
+ * @param waitingForResponse [out] : indicates if a response is still
+ * expected from the other tasks
  */
 void AudioTask::handle_responses(bool &hadResponse, bool &waitingForResponse)
 {
@@ -502,36 +771,169 @@ void AudioTask::handle_responses(bool &hadResponse, bool &waitingForResponse)
 }
 
 /**
+ * @brief Convert number of samples to number of bytes
+ *
+ * @param num_samples number of samples.
+ * @return uint32_t number of bytes.
+ */
+uint32_t AudioTask::samples_to_bytes(uint64_t num_samples)
+{
+    uint32_t size = num_samples;
+    switch (m_device_params.sample_width)
+    {
+        case BITS_PER_AUDIO_SAMPLE_16:
+        {
+            size = num_samples * 2;
+            break;
+        }
+        case BITS_PER_AUDIO_SAMPLE_24:
+        {
+            size = num_samples * 3;
+            break;
+        }
+        case BITS_PER_AUDIO_SAMPLE_32:
+        {
+            size = num_samples * 4;
+            break;
+        }
+        default:
+        {
+            SYSTEM_ASSERT_TRUE(false);
+            break;
+        }
+    }
+
+    size *= m_device_params.num_channels;
+
+    return size;
+}
+
+/**
  * @brief Allocate buffers for HAL
  */
 void AudioTask::allocate_buffers_to_hal()
 {
-    if (!shared_glbl.reboot_flag)
+    if (shared_glbl.reboot_flag)
     {
-        while (m_num_buffers_in_hal < MAX_BUFFERS_IN_HAL)
+        return;
+    }
+
+    while ((m_num_buffers_in_hal < MAX_BUFFERS_IN_HAL) &&
+           !m_no_more_record_intervals)
+    {
+        record_interval_tracker_st &record_interval_tracker =
+            m_add_record_interval_tracker;
+
+        record_interval_st &record_interval =
+            m_record_interval[record_interval_tracker.record_interval_index];
+
+        if ((record_interval.num_samples == 0) && (m_num_buffers_in_hal == 0))
         {
-            buffer_id_t buffer_id;
-            if (!m_buffer_pool.allocate(buffer_id))
+            SYSTEM_ASSERT_EQUAL(record_interval_tracker.samples, 0);
+
+            // Wait to populate buffers until the start time
+            // of the current record interval
+            w_hal_rtc_time_st current_time;
+            w_hal_rtc_get_time(current_time);
+
+            if (!m_add_buffer_start_time.is_valid() ||
+                (m_add_buffer_start_time < current_time))
             {
-                // No buffers available
-                break;
+                m_add_buffer_start_time = current_time;
             }
 
-            wHalErrorCode error =
-                w_hal_i2s_add_rx_buffer(get_buffer_address(buffer_id),
-                                        BUFFER_SIZE);
-            if (error == wHalErrorCode::BUSY)
+            calculate_next_record_length(m_add_buffer_start_time,
+                                         record_interval.num_samples,
+                                         record_interval.start_time);
+        }
+
+        // No more record intervals to add
+        if (record_interval.num_samples == 0)
+        {
+            break;
+        }
+
+        // Wait to populate buffers until the start time
+        // of the current record interval
+        w_hal_rtc_time_st current_time;
+        w_hal_rtc_get_time(current_time);
+        if (current_time < record_interval.start_time)
+        {
+            break;
+        }
+
+        buffer_id_t buffer_id;
+        if (!m_buffer_pool.allocate(buffer_id))
+        {
+            // No buffers available
+            break;
+        }
+
+        uint32_t samples = m_samples_per_buffer;
+
+        SYSTEM_ASSERT_GT(record_interval.num_samples, 0);
+        if (record_interval_tracker.samples + m_samples_per_buffer >=
+            record_interval.num_samples)
+        {
+            // Truncate the last buffer to the number of samples remaining
+            samples =
+                record_interval.num_samples - record_interval_tracker.samples;
+        }
+
+        const uint32_t size = samples_to_bytes(samples);
+
+        wHalErrorCode  error =
+            w_hal_i2s_add_rx_buffer(get_buffer_address(buffer_id), size);
+        if (error == wHalErrorCode::BUSY)
+        {
+            // HAL has enough buffers
+            bool result = m_buffer_pool.free(buffer_id);
+            SYSTEM_ASSERT_TRUE(result);
+            break;
+        }
+        else
+        {
+            SYSTEM_ASSERT_EQUAL(error, wHalErrorCode::NO_ERROR);
+            ++m_num_buffers_in_hal;
+            ++m_num_buffers_audio_fill_to_ocm;
+
+            if (size == BUFFER_SIZE)
             {
-                // HAL has enough buffers
-                bool result = m_buffer_pool.free(buffer_id);
-                SYSTEM_ASSERT_TRUE(result);
-                break;
+                m_add_buffer_start_time += m_buffer_time_delta;
             }
             else
             {
-                SYSTEM_ASSERT_EQUAL(error, wHalErrorCode::NO_ERROR);
-                ++m_num_buffers_in_hal;
-                ++m_num_buffers_audio_fill_to_ocm;
+                // Need to calculate the time for the last buffer
+                const uint64_t buffer_time_milliseconds =
+                    samples * m_nanoseconds_per_sample / 1000000;
+
+                m_add_buffer_start_time.time_seconds +=
+                    static_cast<time_t>(buffer_time_milliseconds / 1000);
+                m_add_buffer_start_time.time_milliseconds =
+                    buffer_time_milliseconds % 1000;
+            }
+
+            SYSTEM_ASSERT_GT(samples, 0);
+            record_interval_tracker.samples += samples;
+            SYSTEM_ASSERT_LTEQ(record_interval_tracker.samples,
+                               record_interval.num_samples);
+            if (record_interval_tracker.samples == record_interval.num_samples)
+            {
+                record_interval_tracker.samples = 0;
+
+                // Increment the record interval index for adding buffers
+                if (++record_interval_tracker.record_interval_index ==
+                    MAX_NUM_RECORD_INTERVALS)
+                {
+                    record_interval_tracker.record_interval_index = 0;
+                }
+
+                if (record_interval_tracker.record_interval_index ==
+                    m_store_record_interval_tracker.record_interval_index)
+                {
+                    // No more record intervals to add
+                    m_no_more_record_intervals = true;
+                }
             }
         }
     }
@@ -554,8 +956,8 @@ void AudioTask::receive_filled_buffers_from_hal()
         case audio_fill_state_t::ACQUIRE:
         {
             m_audio_fill_state = audio_fill_state_t::FILL;
-            // If samples were dropped or this is the first buffer being filled
-            // since power-on, reacquire the current time.
+            // If samples were dropped or this is the first buffer being
+            // filled since power-on, reacquire the current time.
             if (m_capture_rtc_on_fill)
             {
                 w_hal_rtc_get_time(m_fill_start_time);
@@ -590,9 +992,57 @@ void AudioTask::receive_filled_buffers_from_hal()
                 get_buffer_id(static_cast<uint8_t *>(p_buffer));
             SYSTEM_ASSERT_LT(buffer_id, NUM_BUFFERS);
 
+            record_interval_tracker_st &record_interval_tracker =
+                m_filled_record_interval_tracker;
+            const record_interval_st &record_interval =
+                m_record_interval[record_interval_tracker
+                                      .record_interval_index];
+
+            uint32_t samples = m_samples_per_buffer;
+
+            SYSTEM_ASSERT_GT(record_interval.num_samples, 0);
+            if (record_interval_tracker.samples + m_samples_per_buffer >=
+                record_interval.num_samples)
+            {
+                // Truncate the last buffer to the number of samples remaining
+                samples = record_interval.num_samples -
+                          record_interval_tracker.samples;
+            }
+
+            if (m_capture_rtc_on_fill)
+            {
+                w_hal_rtc_get_time(m_fill_start_time);
+            }
+            else if (record_interval_tracker.samples == 0)
+            {
+                m_fill_start_time = record_interval.start_time;
+            }
+            else
+            {
+                m_fill_start_time = m_fill_start_time;
+            }
+
+            SYSTEM_ASSERT_GT(samples, 0);
+            record_interval_tracker.samples += samples;
+            SYSTEM_ASSERT_LTEQ(record_interval_tracker.samples,
+                               record_interval.num_samples);
+            if (record_interval_tracker.samples == record_interval.num_samples)
+            {
+                record_interval_tracker.samples = 0;
+
+                // Increment the record interval index for adding buffers
+                if (++record_interval_tracker.record_interval_index ==
+                    MAX_NUM_RECORD_INTERVALS)
+                {
+                    record_interval_tracker.record_interval_index = 0;
+                }
+            }
+
             // Add buffer id and timestamp to queue
+            uint32_t          buffer_size = samples_to_bytes(samples);
             buffer_tracker_st buffer_tracker;
             buffer_tracker.buffer_id = buffer_id;
+            buffer_tracker.size      = buffer_size;
             buffer_tracker.time      = m_fill_start_time;
 
             // Send buffers for detection and saving to OCM
@@ -656,6 +1106,8 @@ void AudioTask::process_ocm_write_requests()
                            m_ocm_size);
         ocm_msg.initialize(buffer_tracker.time,
                            buffer_tracker.buffer_id,
+                           BUFFER_SIZE,
+                           true,
                            m_ocm_start_pointer & ~OCM_POINTER_WRAP_BIT_MASK,
                            true);
 #if OFF_CHIP_MEMORY_CORE == INVALID_CORE_NUM
@@ -704,7 +1156,9 @@ void AudioTask::process_detect_requests()
         // Setup and send detect message
         detect_msg.initialize(buffer_tracker.time,
                               false,
-                              buffer_tracker.buffer_id);
+                              buffer_tracker.buffer_id,
+                              buffer_tracker.size,
+                              false);
 
 #if DETECT_CORE == INVALID_CORE_NUM
         detect_msg.set_status(MsgStatus::DETECT_BUFFER_FULLY_LOADED);
@@ -754,9 +1208,6 @@ bool AudioTask::process_ocm_reads()
             SYSTEM_ASSERT_NOT_EQUAL(buffer_id, INVALID_BUFFER_ID);
 
             // Setup and send ocm message
-            SYSTEM_ASSERT_FALSE(
-                ocm_pointers_check_full_condition(m_ocm_read_request_pointer,
-                                                  m_ocm_detect_done_pointer));
             SYSTEM_ASSERT_LTEQ(
                 (m_ocm_start_pointer & ~OCM_POINTER_WRAP_BIT_MASK) +
                     BUFFER_SIZE,
@@ -765,6 +1216,8 @@ bool AudioTask::process_ocm_reads()
             w_hal_rtc_get_time(time);
             ocm_msg.initialize(time,
                                buffer_id,
+                               BUFFER_SIZE,
+                               false,
                                m_ocm_read_request_pointer &
                                    ~OCM_POINTER_WRAP_BIT_MASK,
                                false);
@@ -797,9 +1250,13 @@ bool AudioTask::process_ocm_reads()
  *
  * @param time time
  * @param buffer_id id of the buffer
+ * @param size size of the buffer
+ * @param flush flush the storage file after this buffer
  */
 void AudioTask::send_storage_request(const w_hal_rtc_time_st &time,
-                                     buffer_id_t              buffer_id)
+                                     buffer_id_t              buffer_id,
+                                     uint32_t                 size,
+                                     bool                     flush)
 {
     // Get a storage message
     storage_request_id_t storage_request_id = INVALID_STORAGE_MSG_ID;
@@ -811,7 +1268,7 @@ void AudioTask::send_storage_request(const w_hal_rtc_time_st &time,
 
     SYSTEM_ASSERT_NOT_EQUAL(m_buffer_active_count[buffer_id], 0);
     // Setup and send storage message
-    storage_msg.initialize(time, buffer_id);
+    storage_msg.initialize(time, buffer_id, size, flush);
 #if STORAGE_CORE == INVALID_CORE_NUM
     // Fake response
     m_p_storage_response_queue->push(storage_request_id);
@@ -826,11 +1283,13 @@ void AudioTask::send_storage_request(const w_hal_rtc_time_st &time,
  *
  * @param time time
  * @param buffer_id id of the buffer
+ * @param size size of the buffer
  * @param remaining_buffers remaining buffers after this one in comm request
  * series
  */
 void AudioTask::send_comm_request(const w_hal_rtc_time_st &time,
                                   buffer_id_t              buffer_id,
+                                  uint32_t                 size,
                                   uint32_t                 remaining_buffers)
 {
     comm_request_id_t comm_request_id = INVALID_COMM_MSG_ID;
@@ -841,7 +1300,7 @@ void AudioTask::send_comm_request(const w_hal_rtc_time_st &time,
     CommRequestMsg &comm_msg = m_p_comm_msgs[comm_request_id];
 
     SYSTEM_ASSERT_NOT_EQUAL(m_buffer_active_count[buffer_id], 0);
-    comm_msg.initialize(time, buffer_id, remaining_buffers);
+    comm_msg.initialize(time, buffer_id, size, remaining_buffers);
 #if COMM_CORE == INVALID_CORE_NUM
     // Fake response
     m_p_comm_response_queue->push(comm_request_id);
@@ -862,7 +1321,8 @@ void AudioTask::send_hp_comm_request(MsgStatus message)
     bool                 result = m_comm_hp_request_pool.allocate(request_id);
 
     // If there are no more high priority requests available, then we can
-    // just wait until the next time we need to send a high priority request.
+    // just wait until the next time we need to send a high priority
+    // request.
     if (!result)
     {
         return;
@@ -874,7 +1334,7 @@ void AudioTask::send_hp_comm_request(MsgStatus message)
 
     w_hal_rtc_time_st time;
     w_hal_rtc_get_time(time);
-    comm_msg.initialize(time, INVALID_BUFFER_ID);
+    comm_msg.initialize(time, INVALID_BUFFER_ID, 0, false);
 #if COMM_CORE == INVALID_CORE_NUM
     // Fake response
     comm_msg.set_status(MsgStatus::COMM_OK);
@@ -925,12 +1385,12 @@ bool AudioTask::process_store_buffers()
 
         m_led_sample_counter += m_samples_per_buffer;
 
-        const uint32_t half_second_samples = m_sample_rate / 2;
+        const uint32_t half_second_samples = m_device_params.sample_rate / 2;
         const uint32_t coarse_time_seconds = 4;
 
         // The purpose of this is to speed up the time update
         const uint32_t coarse_time_samples =
-            m_sample_rate * coarse_time_seconds;
+            m_device_params.sample_rate * coarse_time_seconds;
 
         if (m_led_sample_counter >= half_second_samples)
         {
@@ -952,7 +1412,49 @@ bool AudioTask::process_store_buffers()
             m_led_toggle_time = m_store_time;
         }
 
-        send_storage_request(m_store_time, buffer_id);
+        record_interval_tracker_st &record_interval_tracker =
+            m_store_record_interval_tracker;
+        record_interval_st &record_interval =
+            m_record_interval[record_interval_tracker.record_interval_index];
+
+        uint32_t samples = m_samples_per_buffer;
+
+        SYSTEM_ASSERT_GT(record_interval.num_samples, 0);
+        if (record_interval_tracker.samples + m_samples_per_buffer >=
+            record_interval.num_samples)
+        {
+            // Truncate the last buffer to the number of samples remaining
+            samples =
+                record_interval.num_samples - record_interval_tracker.samples;
+        }
+
+        bool flush = false;
+        SYSTEM_ASSERT_GT(samples, 0);
+        record_interval_tracker.samples += samples;
+        if (record_interval_tracker.samples == record_interval.num_samples)
+        {
+            record_interval_tracker.samples = 0;
+
+            // This is the last stage for the record interval, so
+            // clear the record interval.
+            record_interval.num_samples     = 0;
+
+            // Increment the record interval index for adding buffers
+            if (++record_interval_tracker.record_interval_index ==
+                MAX_NUM_RECORD_INTERVALS)
+            {
+                record_interval_tracker.record_interval_index = 0;
+            }
+
+            // No more record intervals to add
+            m_no_more_record_intervals = false;
+
+            // If this is the end of the record interval, then flush the file.
+            flush                      = true;
+        }
+
+        uint32_t size = samples_to_bytes(samples);
+        send_storage_request(m_store_time, buffer_id, size, flush);
 
         if (m_suspend_comm_requests)
         {
@@ -965,7 +1467,8 @@ bool AudioTask::process_store_buffers()
             // remaining_buffers, but this is not available yet.
             send_comm_request(m_store_time,
                               buffer_id,
-                              m_max_connected_comm_requests - 1);
+                              size,
+                              flush ? 0 : (m_max_connected_comm_requests - 1));
         }
 
         // Increment store time

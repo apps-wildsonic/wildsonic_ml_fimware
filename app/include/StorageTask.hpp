@@ -43,21 +43,20 @@ class StorageTask :
                          // sector size used
                          // by FileSystem
 
-    static const uint32_t FOLDER_NAME_MAX_LENGTH          = 40;
-    static const uint32_t FILE_NAME_MAX_LENGTH            = 40;
-    static const uint32_t AUDIO_FILE_NAME_LENGTH          = 33;
-    static const uint32_t YEARMONTHDAY_FOLDER_NAME_LENGTH = 8;
+    static const uint32_t FOLDER_NAME_MAX_LENGTH              = 40;
+    static const uint32_t FILE_NAME_MAX_LENGTH                = 40;
+    static const uint32_t AUDIO_FILE_NAME_LENGTH              = 23;
+    static const uint32_t YEARMONTHDAY_FOLDER_NAME_LENGTH     = 8;
+    static const uint32_t YEARMONTHDAYHOUR_FOLDER_NAME_LENGTH = 11;
 
-    static const uint32_t MAX_DEQUEUED_REQUESTS           = 3;
+    static const uint32_t MAX_DEQUEUED_REQUESTS               = 3;
 
     static const char     ROOT_DIR[];           // Path to root
                                                 // directory of sd card
     static const char     TRACE_FILE_STRING[];  // Trace file format string
     static const char     FILE_FORMAT_STRING[]; // File name format string
 
-    static const char     FILE_FOLDER_SEARCH_PREFIX[]; // File or folder
-                                                       // search prefix
-    static const char     WAV_FILE_SEARCH_SUFFIX[];    // File search suffix
+    static const char     WAV_FILE_SEARCH_SUFFIX[]; // File search suffix
 
     static const char     YEARMONTHDAY_FOLDER_FORMAT_STRING[];   // Year folder
                                                                  // name format
@@ -66,6 +65,17 @@ class StorageTask :
                                                                  // name regex
                                                                  // format
                                                                  // string
+    static const char YEARMONTHDAYHOUR_FOLDER_FORMAT_STRING[];   // Hourly
+                                                                 // folder
+                                                                 // name
+                                                                 // format
+                                                                 // string
+    static const char YEARMONTHDAYHOUR_FOLDER_REGEX_FORMAT_STRING[]; // Hourly
+                                                                     // folder
+                                                                     // name
+                                                                     // regex
+                                                                     // format
+                                                                     // string
 
     /**
      * @brief State of execution in Storage Task
@@ -106,6 +116,18 @@ class StorageTask :
         WAIT_FOR_WRITE_FILE,  // Wait for data to finish writing
         SYNC_FILE,            // Sync file system
         WAIT_FOR_SYNC_FILE,   // Wait for sync file
+    };
+
+    /**
+     * @brief
+     * Folder level starting with deepest folder
+     */
+    enum class folder_level_t : uint8_t
+    {
+        FIRST,
+        YEAR_MONTH_DAY_HOUR = FIRST,
+        YEAR_MONTH_DAY,
+        NUM_LEVELS,
     };
 
     /**
@@ -162,73 +184,95 @@ class StorageTask :
     static bool
     is_year_month_day_folder_valid(w_hal_file_info_t *p_folder_info);
 
+    // Check if year-month-day-hour folder on file system a
+    // valid folder created by device.
+    static bool
+    is_year_month_day_hour_folder_valid(w_hal_file_info_t *p_folder_info);
+
     // Check if folder on file system a valid wav file written by device
-    static bool     is_wav_file_valid(w_hal_file_info_t *p_file_info);
+    static bool    is_wav_file_valid(w_hal_file_info_t *p_file_info);
 
     // Compare wav files to see which one is newer
-    static bool     compare_wav_files(w_hal_file_info_t *p_file_info_1,
-                                      w_hal_file_info_t *p_file_info_2);
+    static bool    compare_wav_files(w_hal_file_info_t *p_file_info_1,
+                                     w_hal_file_info_t *p_file_info_2);
 
     // Compare folders to see which one is newer
-    static bool     compare_folders(w_hal_file_info_t *p_folder_info_1,
-                                    w_hal_file_info_t *p_folder_info_2);
+    static bool    compare_folders(w_hal_file_info_t *p_folder_info_1,
+                                   w_hal_file_info_t *p_folder_info_2);
 
     // Setup current trace log file
-    void            setup_trace_log_file();
+    void           setup_trace_log_file();
 
     // Parse time from filename
-    void            parse_time_from_filename(char *p_filename, tm &time_struct);
+    void           parse_time_from_filename(char *p_filename, tm &time_struct);
 
     // Setup current timestamp
-    void            setup_current_time();
+    void           setup_current_time();
 
     // Check if new folder is needed and create one.
-    bool            check_new_folder();
+    bool           check_new_folder();
 
     // Update the bookkeeping for the SD card usage.
-    void            update_usage_stats_after_flush(uint32_t bytes);
+    void           update_usage_stats_after_flush(uint32_t bytes);
 
     // Check if a buffer has been fully processed.
     // If so, send response for request.
-    void            check_send_request_response();
+    bool           check_send_request_response();
 
     // Handle saving of trace log
-    bool            handle_save_trace_log();
+    bool           handle_save_trace_log();
 
     // check for available SD card space
-    void            check_for_available_space();
+    void           check_for_available_space();
 
-    bool            m_abort_requests;                // Flag to abort requests
-    bool            m_enable_daily_folder_structure; // Daily folder structure
-    uint32_t        m_recording_length;              // Recording length
-                                                     // in seconds
-    uint32_t        m_total_wav_file_size;           // Total size of wav file
-                                                     // to be written
-                                                     // to file system
-    uint32_t        m_sd_card_slack_space;           // The slack space to
-                                                     // check before the SD
-                                                     // card gets to full
-    uint32_t        m_slack_space_for_trace_log;     // The slack space to
-                                                     // check before the SD
-                                                     // card gets to full to
-                                                     // load trace log data
-    file_tracker_st m_file_tracker;                  // File tracker
-    request_tracker_st m_request_tracker;            // Request tracker
+    // Get the deepest folder level
+    folder_level_t get_deepest_folder_level();
 
-    TraceState         m_trace_state;            // Trace save flow state
-    file_tracker_st    m_trace_file_tracker;     // File tracker for trace file
-    uint8_t *          m_p_current_trace_buffer; // Trace buffer
-                                                 // currently being written.
-    uint32_t           m_trace_buffer_size;      // Trace buffer size
+    bool           m_abort_requests; // Flag to abort requests
 
-    wav_header_t       m_wav_header; // Header for WAV file
-    bool               m_wav_header_written;
+    DeviceConfig::folder_structure_t m_folder_structure;    // Folder structure
+    uint32_t                         m_recording_length;    // Recording length
+                                                            // in seconds
+    uint32_t                         m_total_wav_file_size; // Total size
+                                                            // of wav file
+                                                            // to be written
+                                                            // to file system
+    uint32_t                         m_sd_card_slack_space; // The slack
+                                                            // space to
+                                                            // check before
+                                                            // the SD card
+                                                            // gets to full
+    uint32_t                         m_slack_space_for_trace_log; // The slack
+                                                                  // space to
+                                                                  // check
+                                                                  // before the
+                                                                  // SD card
+                                                                  // gets to
+                                                                  // full to
+                                                                  // load
+                                                                  // trace
+                                                                  // log data
+    file_tracker_st                  m_file_tracker;    // File tracker
+    request_tracker_st               m_request_tracker; // Request tracker
+
+    TraceState                       m_trace_state; // Trace save flow state
+    file_tracker_st m_trace_file_tracker;     // File tracker for trace file
+    uint8_t *       m_p_current_trace_buffer; // Trace buffer
+                                              // currently being written.
+    uint32_t        m_trace_buffer_size;      // Trace buffer size
+
+    wav_header_t    m_wav_header; // Header for WAV file
+    bool            m_wav_header_written;
 
     char m_folder_name[FOLDER_NAME_MAX_LENGTH + 1]; // Folder name string
     char m_file_name[FILE_NAME_MAX_LENGTH + 1];     // File name string
 
     w_hal_rtc_time_st    m_current_time;       // Current time to use to
                                                // populate file and folder name
+    uint8_t              m_current_hour;       // Last seen hour of time.
+                                               // Used to compare against
+                                               // hour of current time
+                                               // after update.
     uint8_t              m_current_dayInMonth; // Last seen day of time.
                                                // Used to compare against
                                                // hour of current time
@@ -242,9 +286,10 @@ class StorageTask :
                                                // hour of current time
                                                // after update.
 
-    tm                   m_time_struct;        // Current time structure
-    folder_check_state_t m_folder_check_state; // Action to perform
-                                               // at current folder level
+    tm                   m_time_struct;          // Current time structure
+    folder_level_t       m_current_folder_level; // Current folder level
+    folder_check_state_t m_folder_check_state;   // Action to perform
+                                                 // at current folder level
 
     uint32_t             m_write_bytes_in_progress; // Number of bytes
                                                     // currently being

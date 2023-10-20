@@ -26,6 +26,8 @@ class AudioTask :
     TaskErrorCode run() override;
 
   private:
+    using date_st = DeviceConfig::date_st;
+
     // Number of expected responses from other modules per buffer
     static const uint32_t NUM_EXPECTED_DETECT_OCM_RESPONSES =
         2; // One OCM Write and Detect transfer response
@@ -51,6 +53,8 @@ class AudioTask :
 
     static const uint32_t OCM_LOW_SPACE_THRESHOLD         = 4 * BUFFER_SIZE;
 
+    static const uint32_t MAX_NUM_RECORD_INTERVALS        = 6;
+
     /**
      * @brief Audio fill routine state machine state
      */
@@ -61,6 +65,47 @@ class AudioTask :
         FILL,            // Fill buffer with audio samples
     };
 
+    struct device_params_st
+    {
+        uint32_t sample_rate;       // Sample rate of
+                                    // audio samples
+        uint8_t  num_channels;      // Number of audio
+                                    // channels
+        uint8_t  sample_width;      // Number of bits per
+                                    // audio sample
+        uint32_t record_length;     // Length of time to
+                                    // record in seconds
+        uint32_t sleep_interval;    // Length of time to
+                                    // sleep in seconds
+        time_t   start_date;        // Start
+                                    // date for
+                                    // recording
+        time_t   end_date;          // End date for
+                                    // recording
+        uint32_t start_time_of_day; // Start time of
+                                    // day for
+                                    // recording
+        uint32_t end_time_of_day;   // End time of day
+                                    // for recording
+        uint8_t  day_of_week_mask;  // Day of week mask
+                                    // for recording
+    };
+
+    struct record_interval_st
+    {
+        w_hal_rtc_time_st start_time;  // Start time of
+                                       // recording
+        uint64_t          num_samples; // Number of
+                                       // samples to
+                                       // record
+    };
+
+    struct record_interval_tracker_st
+    {
+        uint64_t samples;               // Number of samples accumulated
+        uint8_t  record_interval_index; // Record interval index
+    };
+
     /**
      * @brief
      * Tracker information for managing
@@ -69,6 +114,7 @@ class AudioTask :
     struct buffer_tracker_st
     {
         uint8_t           buffer_id; // buffer id number
+        uint16_t          size;      // size of buffer
         w_hal_rtc_time_st time;      // time when buffer was filled
     };
 
@@ -92,16 +138,28 @@ class AudioTask :
     uint32_t ocm_pointer_difference(ocm_pointer_t pointer1,
                                     ocm_pointer_t pointer2);
 
+    // Convert number of samples to number of bytes
+    uint32_t samples_to_bytes(uint64_t num_samples);
+
+    // Calculate the number of samples to record and the number of seconds to
+    // sleep before recording.
+    void     calculate_next_record_length(w_hal_rtc_time_st &current_time,
+                                          uint64_t &         num_samples,
+                                          w_hal_rtc_time_st &start_time);
+
     // Decrement active count for buffer
     void     decrement_active_count(buffer_id_t buffer_id);
 
     // Send storage request to Storage Task
     void     send_storage_request(const w_hal_rtc_time_st &time,
-                                  buffer_id_t              buffer_id);
+                                  buffer_id_t              buffer_id,
+                                  uint32_t                 size,
+                                  bool                     flush);
 
     // Send comm request to Comm Task
     void     send_comm_request(const w_hal_rtc_time_st &time,
                                buffer_id_t              buffer_id,
+                               uint32_t                 size,
                                uint32_t                 remaining_buffers);
 
     void     check_buffer_slowdown();
@@ -169,6 +227,7 @@ class AudioTask :
 
     audio_fill_state_t m_audio_fill_state; // Audio fill routine state
 
+    w_hal_rtc_time_st  m_add_buffer_start_time;  // Time when buffer was added
     w_hal_rtc_time_st  m_fill_start_time;        // Buffer fill start time
     w_hal_rtc_time_st  m_store_time;             // Time to use when sending
                                                  // next storage or comm request
@@ -177,11 +236,30 @@ class AudioTask :
     w_hal_rtc_time_st  m_led_toggle_time;        // Time to toggle activity led
     w_hal_rtc_time_delta_st m_buffer_time_delta; // Expected time elapsed since
                                                  // buffer fill start time
+    uint64_t           m_nanoseconds_per_sample; // Nanoseconds per audio sample
 
-    uint32_t                m_sample_rate;        // Sample rate of
-                                                  // audio samples
-    uint32_t                m_samples_per_buffer; // Number of audio
-                                                  // samples per buffer
+    device_params_st   m_device_params; // Device parameters
+
+    uint32_t           m_samples_per_buffer; // Number of audio
+                                             // samples per buffer
+
+    record_interval_st m_record_interval[MAX_NUM_RECORD_INTERVALS]; // Next
+                                                                    // start
+                                                                    // time for
+                                                                    // recording
+
+    record_interval_tracker_st m_add_record_interval_tracker;
+    record_interval_tracker_st m_filled_record_interval_tracker;
+    record_interval_tracker_st m_store_record_interval_tracker;
+
+    bool                       m_no_more_record_intervals; // Flag to indicate
+                                                           // no more record
+                                                           // intervals
+    bool                       m_first_record_interval_returned; // Flag to
+                                                                 // indicate
+                                                                 // first
+                                                                 // record
+                                                                 // interval
 
     FifoQueue<buffer_tracker_st, NUM_BUFFERS> m_ocm_buffers_queue;    // Send to
                                                                       // OCM

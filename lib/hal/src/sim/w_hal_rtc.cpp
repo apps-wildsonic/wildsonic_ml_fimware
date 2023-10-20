@@ -14,7 +14,8 @@ wHalErrorCode             w_hal_rtc_init(w_hal_rtc_time_st *p_time)
 {
     // Save pointer
     p_current_time = p_time;
-    *p_time        = 0;
+    p_time->clear();
+    p_time->time_seconds = time(0);
 
     return wHalErrorCode::NO_ERROR;
 }

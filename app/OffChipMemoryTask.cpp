@@ -98,13 +98,18 @@ TaskErrorCode OffChipMemoryTask::run()
             OCMRequestMsg *p_request =
                 &m_p_ocm_msgs[m_request_tracker.request_id];
 
-            uint8_t *p_buffer = get_buffer_address(p_request->get_buffer_id());
+            buffer_id_t buffer_id;
+            uint16_t    size;
+
+            p_request->get_buffer(buffer_id, size);
+
+            uint8_t *p_buffer = get_buffer_address(buffer_id);
 
             if (p_request->is_write())
             {
                 error = w_hal_ocm_write_data(p_request->get_external_address(),
                                              p_buffer,
-                                             BUFFER_SIZE);
+                                             size);
                 SYSTEM_ASSERT_EQUAL(error,
                                     wHalErrorCode::OCM_WRITE_IN_PROGRESS);
 
@@ -115,7 +120,7 @@ TaskErrorCode OffChipMemoryTask::run()
             {
                 error = w_hal_ocm_read_data(p_request->get_external_address(),
                                             p_buffer,
-                                            BUFFER_SIZE);
+                                            size);
                 SYSTEM_ASSERT_EQUAL(error, wHalErrorCode::OCM_READ_IN_PROGRESS);
 
                 // Toggle write

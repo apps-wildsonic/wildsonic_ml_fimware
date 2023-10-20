@@ -23,6 +23,8 @@
 
 static const uint32_t MAX_UART_CMD_LEN = 80;
 
+using date_st                          = DeviceConfig::date_st;
+
 enum class console_config_cmd_t : uint32_t
 {
     HELP, // Help function to understand console configuration
@@ -34,23 +36,26 @@ enum class console_config_cmd_t : uint32_t
     SERVER_POST_CONTENT_TYPE,
     SERVER_TEST_SETTING,
     SERVER_WILDSONIC_SETTING,
-    GSMMODE,                // GSM Transmission mode
-    SAMF,                   // Sampling frequency
-    RECT,                   // Recording time
-    SLEEP,                  // Sleep time
-    DATETIME,               // System Time
-    BTPS,                   // Bits per sample
-    NUMCH,                  // Number of channels
-    GAIN,                   // Audio gain
-    LOWER_CUTOFF,           // Lower cutoff frequency
-    UPPER_CUTOFF,           // Upper cutoff frequency
-    DAILY_FOLDER_STRUCTURE, // Daily folder structure
-    APPLY,                  // Apply settings to flash
-    REBOOT,                 // Reboot the device
-    APPLY_REBOOT,           // Apply settings to flash and reboot
-    SD_FORMAT,              // Format the SD card
-    ASSERT,                 // Provides info assert
-    NUM_CMDS                // Number of Commands
+    GSMMODE,          // GSM Transmission mode
+    SAMF,             // Sampling frequency
+    RECT,             // Recording time
+    SLEEP,            // Sleep time
+    DATE_RANGE,       // Recording date range
+    TIME_OF_DAY,      // Recording time of day
+    DAYS_OF_WEEK,     // Recording days of week
+    DATETIME,         // System Time
+    BTPS,             // Bits per sample
+    NUMCH,            // Number of channels
+    GAIN,             // Audio gain
+    LOWER_CUTOFF,     // Lower cutoff frequency
+    UPPER_CUTOFF,     // Upper cutoff frequency
+    FOLDER_STRUCTURE, // folder structure
+    APPLY,            // Apply settings to flash
+    REBOOT,           // Reboot the device
+    APPLY_REBOOT,     // Apply settings to flash and reboot
+    SD_FORMAT,        // Format the SD card
+    ASSERT,           // Provides info assert
+    NUM_CMDS          // Number of Commands
 };
 
 /**
@@ -58,31 +63,34 @@ enum class console_config_cmd_t : uint32_t
  *
  */
 const char *console_cmd_lookup_table[] = {
-    "HELP",      // HELP
-    "SN",        // SERIAL_NUMBER
-    "SPHONE",    // SERVER_PHONE_NUMBER
-    "SURL",      // SERVER_URL
-    "SPORT",     // SERVER_PORT
-    "POSTROUTE", // SERVER_POST_ROUTE
-    "POSTCTNT",  // SERVER_POST_CONTENT_TYPE
-    "STEST",     // SERVER_TEST_SETTING
-    "SWS",       // SERVER_WILDSONIC_SETTING
-    "GSM",       // GSMMODE
-    "SAMF",      // SAMF
-    "RECT",      // RECT
-    "SLEEP",     // SLEEP
-    "DATETIME",  // DATETIME
-    "BTPS",      // BTPS
-    "NUMCH",     // NUMCH
-    "GAIN",      // GAIN
-    "LCUTOFF",   // LOWER_CUTOFF
-    "UCUTOFF",   // UPPER_CUTOFF
-    "DLYFLDR",   // DAILY_FOLDER_STRUCTURE
-    "APPLY",     // APPLY
-    "RBT",       // REBOOT
-    "ARBT",      // APPLY_REBOOT
-    "SDFMT",     // SD_FORMAT
-    "ASSERT",    // ASSERT
+    "HELP",       // HELP
+    "SN",         // SERIAL_NUMBER
+    "SPHONE",     // SERVER_PHONE_NUMBER
+    "SURL",       // SERVER_URL
+    "SPORT",      // SERVER_PORT
+    "POSTROUTE",  // SERVER_POST_ROUTE
+    "POSTCTNT",   // SERVER_POST_CONTENT_TYPE
+    "STEST",      // SERVER_TEST_SETTING
+    "SWS",        // SERVER_WILDSONIC_SETTING
+    "GSM",        // GSMMODE
+    "SAMF",       // SAMF
+    "RECT",       // RECT
+    "SLEEP",      // SLEEP
+    "DATERANGE",  // DATE_RANGE
+    "TIMEOFDAY",  // TIME_OF_DAY
+    "DAYSOFWEEK", // DAYS_OF_WEEK
+    "DATETIME",   // DATETIME
+    "BTPS",       // BTPS
+    "NUMCH",      // NUMCH
+    "GAIN",       // GAIN
+    "LCUTOFF",    // LOWER_CUTOFF
+    "UCUTOFF",    // UPPER_CUTOFF
+    "FLDR",       // FOLDER_STRUCTURE
+    "APPLY",      // APPLY
+    "RBT",        // REBOOT
+    "ARBT",       // APPLY_REBOOT
+    "SDFMT",      // SD_FORMAT
+    "ASSERT",     // ASSERT
 };
 
 const char *console_cmd_description_table[] = {
@@ -96,23 +104,26 @@ const char *console_cmd_description_table[] = {
     "Quick command to set up url, "
     "port, api route for test server", // SERVER_TEST_SETTING
     "Quick command to set up url, "
-    "port, api route for demo server",               // SERVER_WILDSONIC_SETTING
-    "Set GSM transmission mode (e.g. 2G, 3G, 4G)",   // GSMMODE
-    "Set sampling frequency in Hz",                  // SAMF
-    "Set recording time in seconds",                 // RECT
-    "Set sleep time in seconds",                     // SLEEP
-    "Set system time in format YYYY-MM-DD HH:MM:SS", // DATETIME
-    "Set sample bit width",                          // BTPS
-    "Set number of channels",                        // NUMCH
-    "Set audio gain in dB",                          // GAIN
-    "Set lower cutoff frequency in Hz",              // LOWER_CUTOFF
-    "Set upper cutoff frequency in Hz",              // UPPER_CUTOFF
-    "Enable daily folder structure: 0=Dis, 1=En",    // DAILY_FOLDER_STRUCTURE
-    "Apply settings to flash",                       // APPLY
-    "Reboot the device",                             // REBOOT
-    "Apply settings to flash and reboot",            // APPLY_REBOOT
-    "SD card format and reboot",                     // SD_FORMAT
-    "Provides the information of assert"             // ASSERT
+    "port, api route for demo server",             // SERVER_WILDSONIC_SETTING
+    "Set GSM transmission mode (e.g. 2G, 3G, 4G)", // GSMMODE
+    "Set sampling frequency in Hz",                // SAMF
+    "Set recording time in seconds",               // RECT
+    "Set sleep time in seconds",                   // SLEEP
+    "Set recording date range (format YYYY/MM/DD-YYYY/MM/DD)", // DATE_RANGE
+    "Set recording time of day (format HH:MM:SS-HH:MM:SS)",    // TIME_OF_DAY
+    "Set recording days of the week (MTWRFSU)",                // DAYS_OF_WEEK
+    "Set system time in format YYYY-MM-DD HH:MM:SS",           // DATETIME
+    "Set sample bit width",                                    // BTPS
+    "Set number of channels",                                  // NUMCH
+    "Set audio gain in dB",                                    // GAIN
+    "Set lower cutoff frequency in Hz",                        // LOWER_CUTOFF
+    "Set upper cutoff frequency in Hz",                        // UPPER_CUTOFF
+    "Enable folder structure: hourly, daily, or flat", // FOLDER_STRUCTURE
+    "Apply settings to flash",                         // APPLY
+    "Reboot the device",                               // REBOOT
+    "Apply settings to flash and reboot",              // APPLY_REBOOT
+    "SD card format and reboot",                       // SD_FORMAT
+    "Provides the information of assert"               // ASSERT
 };
 
 // Ensure the length of the string table matches the enum
@@ -562,29 +573,10 @@ static void set_gsm_transmission_mode(const char * p_args,
         }
         else
         {
-            switch (DeviceConfig::p_page->transmission_mode)
-            {
-                case DeviceConfig::transmission_mode_t::MODE_2G:
-                {
-                    printf("\nValue is set to %s\n", p_two_g);
-                    break;
-                }
-                case DeviceConfig::transmission_mode_t::MODE_3G:
-                {
-                    printf("\nValue is set to %s\n", p_three_g);
-                    break;
-                }
-                case DeviceConfig::transmission_mode_t::MODE_4G:
-                {
-                    printf("\nValue is set to %s\n", p_four_g);
-                    break;
-                }
-                default:
-                {
-                    printf("\nValue is set to unknown\n");
-                    break;
-                }
-            }
+            char transmission_mode[10];
+            DeviceConfig::get_transmission_mode(transmission_mode,
+                                                sizeof(transmission_mode));
+            printf("\nValue is set to %s\n", p_args);
         }
     }
 }
@@ -735,47 +727,60 @@ static void set_recording_sleep_time(const char * p_args,
 }
 
 /**
- * @brief Set the daily folder structure flag
+ * @brief Set the folder structure option
  *
  * @param p_args arguments to the command
  * @param args_length  number of characters in the arguments
  */
-static void set_daily_folder_structure(const char * p_args,
-                                       const size_t args_length)
+static void set_folder_structure(const char *p_args, const size_t args_length)
 {
-    int  match_length = 0;
-    int  match_index;
-    bool updated = false;
+    const char *p_flat   = "flat";
+    const char *p_daily  = "daily";
+    const char *p_hourly = "hourly";
 
-    match_index  = re_match("\\d+", p_args, args_length, &match_length);
+    bool        update   = false;
 
-    if (match_index != RE_NO_MATCH_INDEX)
+    if ((args_length == strlen(p_flat)) &&
+        strncmp(p_args, p_flat, args_length) == 0)
     {
-        // Parse the value from the string
-        uint32_t new_value = static_cast<uint32_t>(atoi(p_args));
-
-        if (new_value > 1)
-        {
-            printf("\nInvalid value %d\n", new_value);
-            return;
-        }
-
-        // Keep the old value in case the new value is invalid
-        if (new_value !=
-            DeviceConfig::p_page->flags.flags.enable_daily_folder_structure)
-        {
-            DeviceConfig::p_page->flags.flags.enable_daily_folder_structure =
-                new_value;
-            updated = true;
-        }
+        DeviceConfig::p_page->folder_structure =
+            DeviceConfig::folder_structure_t::FLAT;
+        update = true;
+    }
+    else if ((args_length == strlen(p_daily)) &&
+             strncmp(p_args, p_daily, args_length) == 0)
+    {
+        DeviceConfig::p_page->folder_structure =
+            DeviceConfig::folder_structure_t::DAY;
+        update = true;
+    }
+    else if ((args_length == strlen(p_hourly)) &&
+             strncmp(p_args, p_hourly, args_length) == 0)
+    {
+        DeviceConfig::p_page->folder_structure =
+            DeviceConfig::folder_structure_t::HOUR;
+        update = true;
     }
 
-    printf("\nValue is set to %d\n",
-           DeviceConfig::p_page->flags.flags.enable_daily_folder_structure);
-
-    if (updated)
+    if (update)
     {
+        printf("\nValue is updated to %s\n", p_args);
         printf("\nSend APPLY command and reboot for changes to take effect\n");
+    }
+    else
+    {
+        if (args_length > 0)
+        {
+            printf("\nInvalid value %s\n", p_args);
+        }
+        else
+        {
+            char folder_structure[10];
+            DeviceConfig::get_folder_structure(folder_structure,
+                                               sizeof(folder_structure));
+
+            printf("\nValue is set to %s\n", folder_structure);
+        }
     }
 }
 
@@ -864,6 +869,289 @@ static void set_start_datetime(const char *p_args, const size_t args_length)
     if (updated)
     {
         printf("\nSend APPLY command and reboot for changes to take effect\n");
+    }
+}
+
+/**
+ * @brief Set the recording start and end date
+ *
+ * @param p_args arguments to the command
+ * @param args_length  number of characters in the arguments
+ */
+static void set_begin_end_date(const char *p_args, const size_t args_length)
+{
+    // Format is YYYY/MM/DD-YYYY/MM/DD
+
+    int  match_length = 0;
+    int  match_index;
+    bool updated = false;
+
+    match_index =
+        re_match("\\d\\d\\d\\d/\\d\\d/\\d\\d-\\d\\d\\d\\d/\\d\\d/\\d\\d",
+                 p_args,
+                 args_length,
+                 &match_length);
+
+    if ((match_index == 0) &&
+        (static_cast<size_t>(match_length) == args_length))
+    {
+        date_st old_start_date = DeviceConfig::p_page->start_date;
+        date_st old_end_date   = DeviceConfig::p_page->end_date;
+
+        date_st new_start_date;
+
+        // Parse the value from the string
+        new_start_date.year =
+            atoi(&p_args[0]) - static_cast<int>(TIME_BASE_YEAR);
+        new_start_date.month =
+            atoi(&p_args[5]) - static_cast<int>(TIME_BASE_MONTH);
+        new_start_date.day = atoi(&p_args[8]);
+
+        date_st new_end_date;
+
+        // Parse the value from the string
+        new_end_date.year =
+            atoi(&p_args[11]) - static_cast<int>(TIME_BASE_YEAR);
+        new_end_date.month =
+            atoi(&p_args[16]) - static_cast<int>(TIME_BASE_MONTH);
+        new_end_date.day                 = atoi(&p_args[19]);
+
+        DeviceConfig::p_page->start_date = new_start_date;
+        DeviceConfig::p_page->end_date   = new_end_date;
+
+        if (!DeviceConfig::hal_validate(true))
+        {
+            printf("\nInvalid begin end date %s\n", p_args);
+            DeviceConfig::p_page->start_date = old_start_date;
+            DeviceConfig::p_page->end_date   = old_end_date;
+        }
+        else
+        {
+            DeviceConfig::write_config_page_to_flash();
+
+            updated = true;
+        }
+    }
+    else if (args_length > 0)
+    {
+        printf("\nInvalid begin end date %s\n", p_args);
+    }
+
+    printf("\nBegin end date set to %04d/%02d/%02d-%04d/%02d/%02d\n",
+           static_cast<uint32_t>(DeviceConfig::p_page->start_date.year) +
+               TIME_BASE_YEAR,
+           static_cast<uint32_t>(DeviceConfig::p_page->start_date.month) +
+               TIME_BASE_MONTH,
+           DeviceConfig::p_page->start_date.day,
+           static_cast<uint32_t>(DeviceConfig::p_page->end_date.year) +
+               TIME_BASE_YEAR,
+           static_cast<uint32_t>(DeviceConfig::p_page->end_date.month) +
+               TIME_BASE_MONTH,
+           DeviceConfig::p_page->end_date.day);
+
+    if (updated)
+    {
+        printf("\nReboot to apply changes\n");
+    }
+}
+
+/**
+ * @brief Set the recording time of day
+ *
+ * @param p_args arguments to the command
+ * @param args_length  number of characters in the arguments
+ */
+static void set_begin_end_time(const char *p_args, const size_t args_length)
+{
+    // Format is HH:MM::SS-HH:MM:SS
+    int  match_length = 0;
+    int  match_index;
+    bool updated = false;
+
+    match_index  = re_match("\\d\\d:\\d\\d:\\d\\d-\\d\\d:\\d\\d:\\d\\d",
+                           p_args,
+                           args_length,
+                           &match_length);
+
+    if ((match_index == 0) &&
+        (static_cast<size_t>(match_length) == args_length))
+    {
+        // Hold the old value in case the new value is invalid
+        uint32_t old_start_value = DeviceConfig::p_page->start_time_of_day;
+        uint32_t old_end_value   = DeviceConfig::p_page->end_time_of_day;
+
+        // Parse the value from the string
+        uint32_t new_start_value = static_cast<uint32_t>(
+            atoi(&p_args[0]) * SECS_PER_HR + atoi(&p_args[3]) * SECS_PER_MIN +
+            atoi(&p_args[6]));
+        uint32_t new_end_value = static_cast<uint32_t>(
+            atoi(&p_args[9]) * SECS_PER_HR + atoi(&p_args[12]) * SECS_PER_MIN +
+            atoi(&p_args[15]));
+
+        DeviceConfig::p_page->start_time_of_day = new_start_value;
+        DeviceConfig::p_page->end_time_of_day   = new_end_value;
+
+        if (!DeviceConfig::hal_validate(true))
+        {
+            printf("\nInvalid begin end time %s\n", p_args);
+            DeviceConfig::p_page->start_time_of_day = old_start_value;
+            DeviceConfig::p_page->end_time_of_day   = old_end_value;
+        }
+        else
+        {
+            DeviceConfig::write_config_page_to_flash();
+
+            updated = true;
+        }
+    }
+    else if (args_length > 0)
+    {
+        printf("\nInvalid begin end time %s\n", p_args);
+    }
+
+    uint32_t start_minutes =
+        DeviceConfig::p_page->start_time_of_day / SECS_PER_MIN;
+    uint32_t end_minutes = DeviceConfig::p_page->end_time_of_day / SECS_PER_MIN;
+    printf("\nBegin end time set to %02d:%02d:%02d-%02d:%02d:%02d\n",
+           start_minutes / MINS_PER_HR,
+           start_minutes % MINS_PER_HR,
+           DeviceConfig::p_page->start_time_of_day % SECS_PER_MIN,
+           end_minutes / MINS_PER_HR,
+           end_minutes % MINS_PER_HR,
+           DeviceConfig::p_page->end_time_of_day % SECS_PER_MIN);
+
+    if (updated)
+    {
+        printf("\nReboot to apply changes\n");
+    }
+}
+
+/**
+ * @brief Set the recording days of the week
+ *
+ * @param p_args arguments to the command
+ * @param args_length  number of characters in the arguments
+ */
+static void set_recording_days_of_week(const char * p_args,
+                                       const size_t args_length)
+{
+    // Format can be M,T,W,R,F,S,U
+    // M = Monday, T = Tuesday, W = Wednesday, R = Thursday, F = Friday,
+    // S = Saturday, U = Sunday
+    int  match_length = 0;
+    int  match_index;
+    bool updated = false;
+
+    match_index  = re_match("[MTWRFSU]+", p_args, args_length, &match_length);
+
+    if ((match_index == 0) &&
+        (static_cast<size_t>(match_length) == args_length))
+    {
+        // Hold the old value in case the new value is invalid
+        uint8_t old_value = DeviceConfig::p_page->day_of_week_mask;
+
+        uint8_t new_value = 0;
+
+        for (uint32_t index = 0; index < args_length; index++)
+        {
+            switch (p_args[index])
+            {
+                case 'M':
+                {
+                    new_value |= 0x01;
+                    break;
+                }
+                case 'T':
+                {
+                    new_value |= 0x02;
+                    break;
+                }
+                case 'W':
+                {
+                    new_value |= 0x04;
+                    break;
+                }
+                case 'R':
+                {
+                    new_value |= 0x08;
+                    break;
+                }
+                case 'F':
+                {
+                    new_value |= 0x10;
+                    break;
+                }
+                case 'S':
+                {
+                    new_value |= 0x20;
+                    break;
+                }
+                case 'U':
+                {
+                    new_value |= 0x40;
+                    break;
+                }
+                default:
+                {
+                    printf("\nInvalid day of week %s\n", p_args);
+                    return;
+                }
+            }
+        }
+
+        DeviceConfig::p_page->day_of_week_mask = new_value;
+
+        if (!DeviceConfig::hal_validate(true))
+        {
+            printf("\nInvalid day of week %s\n", p_args);
+            DeviceConfig::p_page->day_of_week_mask = old_value;
+        }
+        else
+        {
+            DeviceConfig::write_config_page_to_flash();
+
+            updated = true;
+        }
+    }
+    else if (args_length > 0)
+    {
+        printf("\nInvalid days of week %s\n", p_args);
+    }
+
+    printf("\nDays of week set to ", p_args);
+    if (DeviceConfig::p_page->day_of_week_mask & 0x01)
+    {
+        printf("M");
+    }
+    if (DeviceConfig::p_page->day_of_week_mask & 0x02)
+    {
+        printf("T");
+    }
+    if (DeviceConfig::p_page->day_of_week_mask & 0x04)
+    {
+        printf("W");
+    }
+    if (DeviceConfig::p_page->day_of_week_mask & 0x08)
+    {
+        printf("R");
+    }
+    if (DeviceConfig::p_page->day_of_week_mask & 0x10)
+    {
+        printf("F");
+    }
+    if (DeviceConfig::p_page->day_of_week_mask & 0x20)
+    {
+        printf("S");
+    }
+    if (DeviceConfig::p_page->day_of_week_mask & 0x40)
+    {
+        printf("U");
+    }
+    printf("\n");
+
+    if (updated)
+    {
+        printf("\nReboot to apply changes\n");
     }
 }
 
@@ -1038,8 +1326,24 @@ void new_console_command_handler(const char *p_cmd, uint32_t length)
             set_recording_sleep_time(p_args, args_length);
             break;
 
-        case console_config_cmd_t::DAILY_FOLDER_STRUCTURE:
-            set_daily_folder_structure(p_args, args_length);
+        // Command to Read/Set daily folder structure flag
+        case console_config_cmd_t::FOLDER_STRUCTURE:
+            set_folder_structure(p_args, args_length);
+            break;
+
+        // Command to Read recording start and end dates
+        case console_config_cmd_t::DATE_RANGE:
+            set_begin_end_date(p_args, args_length);
+            break;
+
+        // Command to Read recording start and end times
+        case console_config_cmd_t::TIME_OF_DAY:
+            set_begin_end_time(p_args, args_length);
+            break;
+
+        // Command to Read recording days of week
+        case console_config_cmd_t::DAYS_OF_WEEK:
+            set_recording_days_of_week(p_args, args_length);
             break;
 #endif
 
@@ -1048,6 +1352,7 @@ void new_console_command_handler(const char *p_cmd, uint32_t length)
             set_start_datetime(p_args, args_length);
             break;
 
+        // Unknown command sequence
         case console_config_cmd_t::NUM_CMDS:
             display_console_commands();
             break;

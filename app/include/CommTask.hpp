@@ -49,7 +49,8 @@ class CommTask :
         AI_SENSITIVITY,
         SAVE_ONLY_DETECTED_SOUNDS,
         TRANSMIT_ONLY_DETECTED_SOUNDS,
-        ENABLE_DAILY_FOLDER_STRUCTURE,
+        FOLDER_STRUCTURE,
+        GSM_TRANSMISSION_MODE,
         GSM_MODEM_NAME,
         GSM_FIRMWARE_VERSION,
         GSM_IMEI_NUMBER,
@@ -177,6 +178,12 @@ class CommTask :
                                                             // e.g "MTWRFSU"
     static const uint32_t DETECTOR_SELECT_STRING_SIZE = 30; // Size of detector
                                                             // select string
+    static const uint32_t FOLDER_STRUCTURE_STRING_SIZE  = 10; // Size of folder
+                                                              // structure
+                                                              // string
+    static const uint32_t TRANSMISSION_MODE_STRING_SIZE = 10; // Size of
+                                                              // transmission
+                                                              // mode string
 
     /**
      * @brief State of execution in Comm Task
@@ -275,13 +282,18 @@ class CommTask :
             start_end_time_string[START_END_TIME_STRING_SIZE]; // Start/end time
         char day_of_week_string[DAY_OF_WEEK_STRING_SIZE];      // Day of week
                                                                // mask
-        char detector_select_string[DETECTOR_SELECT_STRING_SIZE]; // Detector
-                                                                  // select
-                                                                  // string
+        char detector_select_string[DETECTOR_SELECT_STRING_SIZE];   // Detector
+                                                                    // select
+                                                                    // string
+        char folder_structure_string[FOLDER_STRUCTURE_STRING_SIZE]; // folder
+                                                                    // structure
+        char transmission_mode_string
+            [TRANSMISSION_MODE_STRING_SIZE];    // Transmission
+                                                // mode
+                                                // string
         uint32_t ai_sensitivity;                // AI sensitivity
         bool     save_only_detected_sounds;     // Save only detected sounds
         bool     transmit_only_detected_sounds; // Transmit only detected sounds
-        bool     enable_daily_folder_structure; // Daily folder structure
     };
 
     // Parse and process received SMS
