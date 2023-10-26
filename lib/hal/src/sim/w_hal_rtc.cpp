@@ -49,7 +49,7 @@ time_t w_hal_rtc_get_time()
 }
 
 /**
- * @brief Get the time in milliseconds from the system
+ * @brief Get the time in nanoseconds from the system
  *
  * @param time [out]: time structure to populate
  */
@@ -59,8 +59,8 @@ void w_hal_rtc_get_time(w_hal_rtc_time_st &time)
     // For now, just increment second counter every call to this function
     if (p_current_time == nullptr)
     {
-        time.time_seconds      = static_cast<time_t>(0);
-        time.time_milliseconds = 0;
+        time.time_seconds     = static_cast<time_t>(0);
+        time.time_nanoseconds = 0;
 
         return;
     }

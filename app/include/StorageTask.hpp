@@ -51,6 +51,10 @@ class StorageTask :
 
     static const uint32_t MAX_DEQUEUED_REQUESTS               = 3;
 
+    static const uint32_t NS_PRECISION_BITS = 20; // Number of bits of
+                                                  // precision for
+                                                  // nanoseconds
+
     static const char     ROOT_DIR[];           // Path to root
                                                 // directory of sd card
     static const char     TRACE_FILE_STRING[];  // Trace file format string
@@ -313,7 +317,12 @@ class StorageTask :
                                                       // used space
                                                       // was logged
     w_hal_rtc_time_st    m_last_flush_time;           // Last time WAV file
-                                                      // flushed to file system
+                                                      // flushed to
+                                                      // file system
+    uint64_t             m_nanoseconds_per_byte;      // Nanoseconds per
+                                                      // byte shifted up
+                                                      // to preserve
+                                                      // precision
 
     // Array of storage request messages
     StorageRequestMsg *  m_p_storage_msgs;

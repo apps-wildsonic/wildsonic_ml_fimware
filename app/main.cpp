@@ -43,9 +43,9 @@ static void                    hal_init()
     time_t            current_time = w_hal_gsm_get_init_time();
 
     w_hal_rtc_time_st rtc_time;
-    rtc_time.time_seconds      = current_time;
-    rtc_time.time_milliseconds = 0;
-    error_code                 = w_hal_rtc_set_time(rtc_time);
+    rtc_time.time_seconds     = current_time;
+    rtc_time.time_nanoseconds = 0;
+    error_code                = w_hal_rtc_set_time(rtc_time);
     SYSTEM_ASSERT_EQUAL(error_code, wHalErrorCode::NO_ERROR);
 
     w_hal_gsm_print_info();

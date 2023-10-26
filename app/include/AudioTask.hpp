@@ -55,6 +55,8 @@ class AudioTask :
 
     static const uint32_t MAX_NUM_RECORD_INTERVALS        = 6;
 
+    static const uint32_t NS_PRECISION_BITS               = 20;
+
     /**
      * @brief Audio fill routine state machine state
      */
@@ -236,14 +238,18 @@ class AudioTask :
     w_hal_rtc_time_st  m_led_toggle_time;        // Time to toggle activity led
     w_hal_rtc_time_delta_st m_buffer_time_delta; // Expected time elapsed since
                                                  // buffer fill start time
-    uint64_t           m_nanoseconds_per_sample; // Nanoseconds per audio sample
+    uint64_t                m_nanoseconds_per_sample; // Nanoseconds per
+                                                      // audio sample
+                                                      // shifted up
+                                                      // to preserve
+                                                      // precision
 
-    device_params_st   m_device_params; // Device parameters
+    device_params_st        m_device_params; // Device parameters
 
-    uint32_t           m_samples_per_buffer; // Number of audio
-                                             // samples per buffer
+    uint32_t                m_samples_per_buffer; // Number of audio
+                                                  // samples per buffer
 
-    record_interval_st m_record_interval[MAX_NUM_RECORD_INTERVALS]; // Next
+    record_interval_st      m_record_interval[MAX_NUM_RECORD_INTERVALS]; // Next
                                                                     // start
                                                                     // time for
                                                                     // recording

@@ -17,16 +17,15 @@ static_assert(
     "SSEC_ALARM_TICKS_PER_SEC must be divisible by ALARMS_PER_SECOND");
 
 static const uint32_t MILLISECONDS_PER_SECOND = 1000;
-static const uint32_t SUBSECOND_MSEC_0 =
-    MILLISECONDS_PER_SECOND / ALARMS_PER_SECOND;
-static const uint32_t SUBSECOND_MSEC_REM_0 =
-    MILLISECONDS_PER_SECOND % ALARMS_PER_SECOND;
+static const uint32_t MICROSECONDS_PER_SECOND = 1000 * MILLISECONDS_PER_SECOND;
+static const uint32_t NANOSECONDS_PER_SECOND  = 1000 * MICROSECONDS_PER_SECOND;
+static const uint32_t SUBSECOND_NSEC_0 =
+    NANOSECONDS_PER_SECOND / ALARMS_PER_SECOND;
 
 // pointer to time variable to update
 static w_hal_rtc_time_st *p_current_time = nullptr;
 
 #if __CORE__ == RTC_CORE
-static uint32_t alarm_index_in_sec;
 
 /**
  * @brief
@@ -42,44 +41,11 @@ extern "C" void __attribute__((interrupt("machine"))) RTC_IRQHandler(void)
     {
         MXC_RTC_ClearFlags(MXC_F_RTC_CTRL_SSEC_ALARM);
 
-        uint32_t increment = SUBSECOND_MSEC_0;
-        if ((ALARMS_PER_SECOND % SUBSECOND_MSEC_REM_0) == 0)
-        {
-            // Spread the remainder evenly over all the alarms
-            if ((alarm_index_in_sec %
-                 (ALARMS_PER_SECOND / SUBSECOND_MSEC_REM_0)) == 0)
-            {
-                increment++;
-            }
-        }
-        else if (SUBSECOND_MSEC_REM_0 > (ALARMS_PER_SECOND / 2))
-        {
-            // Spread the remainder evenly over the first set of the alarms
-            if (alarm_index_in_sec < SUBSECOND_MSEC_REM_0)
-            {
-                increment++;
-            }
-        }
-        else
-        {
-            // Spread the remainder evenly towards the last set of alarms
-            if (alarm_index_in_sec >=
-                (ALARMS_PER_SECOND - SUBSECOND_MSEC_REM_0))
-            {
-                increment++;
-            }
-        }
-
-        p_current_time->time_milliseconds += increment;
-        if (p_current_time->time_milliseconds >= 1000)
+        p_current_time->time_nanoseconds += SUBSECOND_NSEC_0;
+        if (p_current_time->time_nanoseconds >= NANOSECONDS_PER_SECOND)
         {
             p_current_time->time_seconds++;
-            p_current_time->time_milliseconds -= 1000;
-        }
-
-        if (++alarm_index_in_sec >= ALARMS_PER_SECOND)
-        {
-            alarm_index_in_sec = 0;
+            p_current_time->time_nanoseconds -= NANOSECONDS_PER_SECOND;
         }
     }
 
@@ -103,7 +69,6 @@ wHalErrorCode w_hal_rtc_init(w_hal_rtc_time_st *p_time)
     p_current_time = p_time;
 
 #if __CORE__ == RTC_CORE
-    alarm_index_in_sec = 0;
 
     // stop all interrupts while setting up RTC
     __disable_irq();
@@ -121,7 +86,7 @@ wHalErrorCode w_hal_rtc_init(w_hal_rtc_time_st *p_time)
         return wHalErrorCode::BUSY;
     }
 
-    // Converts a time in milliseconds to the equivalent register value.
+    // Converts a time to the equivalent register value.
     const uint32_t start_value = static_cast<uint32_t>(
         0x100000000ULL - (SSEC_ALARM_TICKS_PER_SEC / ALARMS_PER_SECOND));
     if (MXC_RTC_SetSubsecondAlarm(start_value) != E_NO_ERROR)
@@ -174,9 +139,7 @@ wHalErrorCode w_hal_rtc_set_time(w_hal_rtc_time_st &time)
     // stop all interrupts
     __disable_irq();
 
-#if __CORE__ == RTC_CORE
-    alarm_index_in_sec = 0;
-#else
+#if __CORE__ != RTC_CORE
     // Wait for interrupts to clear on RTC core
     w_hal_system_delay_ms(20);
 #endif
@@ -209,7 +172,7 @@ time_t w_hal_rtc_get_time()
 }
 
 /**
- * @brief Get the time in milliseconds from the system
+ * @brief Get the time in nanoseconds from the system
  *
  * @param time [out]: time structure to populate
  */
@@ -217,13 +180,13 @@ void w_hal_rtc_get_time(w_hal_rtc_time_st &time)
 {
     if (p_current_time == nullptr)
     {
-        time.time_seconds      = 0;
-        time.time_milliseconds = 0;
+        time.time_seconds     = 0;
+        time.time_nanoseconds = 0;
         return;
     }
 
-    time.time_seconds      = p_current_time->time_seconds;
-    time.time_milliseconds = p_current_time->time_milliseconds;
+    time.time_seconds     = p_current_time->time_seconds;
+    time.time_nanoseconds = p_current_time->time_nanoseconds;
 }
 
 /**

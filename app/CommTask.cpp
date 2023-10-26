@@ -795,7 +795,7 @@ void                   CommTask::initialize(queues_info_t &queues_info)
         bson_encode::type_t::INT32;
 
     // Setup for boot date and time
-    m_gsm_info.boot_time_ms = w_hal_gsm_get_init_time() * 1000;
+    m_gsm_info.boot_time_ms = w_hal_gsm_get_init_time() * MSEC_PER_SEC;
     m_section_pointers[static_cast<uint32_t>(data_section_t::GSM_BOOT_TIME)] =
         reinterpret_cast<uint8_t *>(&m_gsm_info.boot_time_ms);
     m_section_sizes[static_cast<uint32_t>(data_section_t::GSM_BOOT_TIME)] =
@@ -1129,7 +1129,7 @@ void CommTask::prepare_gsm_status_info()
                                  m_gsm_info.rsrq);
 
     // Setup for carrier date and time
-    m_gsm_info.carrier_time_ms     = 1000 * w_hal_gsm_get_carrier_time();
+    m_gsm_info.carrier_time_ms = MSEC_PER_SEC * w_hal_gsm_get_carrier_time();
 
     // Setup for PDP address
     const char **p_section_pointer = reinterpret_cast<const char **>(
@@ -1151,8 +1151,8 @@ void CommTask::prepare_sms_source_data()
     w_hal_rtc_time_st transfer_time;
     w_hal_rtc_get_time(transfer_time);
     m_comm_request_transfer_time_ms =
-        static_cast<uint64_t>(transfer_time.time_seconds) * 1000 +
-        transfer_time.time_milliseconds;
+        static_cast<uint64_t>(transfer_time.time_seconds) * MSEC_PER_SEC +
+        (transfer_time.time_nanoseconds / NSEC_PER_MSEC);
 }
 
 /**
@@ -1171,31 +1171,31 @@ uint32_t CommTask::prepare_data_header()
     w_hal_rtc_time_st record_time;
     p_comm_request->get_time(record_time);
     m_comm_request_time_ms =
-        static_cast<uint64_t>(record_time.time_seconds) * 1000 +
-        record_time.time_milliseconds;
+        static_cast<uint64_t>(record_time.time_seconds) * MSEC_PER_SEC +
+        (record_time.time_nanoseconds / NSEC_PER_MSEC);
 
     // Setup transfer time
     w_hal_rtc_time_st transfer_time;
     w_hal_rtc_get_time(transfer_time);
     m_comm_request_transfer_time_ms =
-        static_cast<uint64_t>(transfer_time.time_seconds) * 1000 +
-        transfer_time.time_milliseconds;
+        static_cast<uint64_t>(transfer_time.time_seconds) * MSEC_PER_SEC +
+        (transfer_time.time_nanoseconds / NSEC_PER_MSEC);
 
     tm tm_struct;
     gmtime_r(&transfer_time.time_seconds, &tm_struct);
 
     // Set up file name
-    int retval =
-        snprintf(m_file_name,
-                 FILE_NAME_MAX_LENGTH,
-                 FILE_FORMAT_STRING,
-                 TIME_BASE_YEAR + static_cast<uint32_t>(tm_struct.tm_year),
-                 TIME_BASE_MONTH + static_cast<uint32_t>(tm_struct.tm_mon),
-                 tm_struct.tm_mday,
-                 tm_struct.tm_hour,
-                 tm_struct.tm_min,
-                 tm_struct.tm_sec,
-                 transfer_time.time_milliseconds);
+    int retval = snprintf(
+        m_file_name,
+        FILE_NAME_MAX_LENGTH,
+        FILE_FORMAT_STRING,
+        TIME_BASE_YEAR + static_cast<uint32_t>(tm_struct.tm_year),
+        TIME_BASE_MONTH + static_cast<uint32_t>(tm_struct.tm_mon),
+        tm_struct.tm_mday,
+        tm_struct.tm_hour,
+        tm_struct.tm_min,
+        tm_struct.tm_sec,
+        static_cast<uint32_t>(transfer_time.time_nanoseconds / NSEC_PER_MSEC));
 
     SYSTEM_ASSERT_GT(retval, 0);
     SYSTEM_ASSERT_LT(static_cast<uint32_t>(retval), FILE_NAME_MAX_LENGTH);

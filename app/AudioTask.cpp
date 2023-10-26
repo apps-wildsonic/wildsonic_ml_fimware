@@ -121,12 +121,14 @@ void AudioTask::initialize(queues_info_t &queues_info)
     m_device_params.num_channels = DeviceConfig::p_page->num_audio_channels;
     m_samples_per_buffer /= m_device_params.num_channels;
 
-    const uint32_t milliseconds =
-        1000 * BUFFER_SIZE / (DeviceConfig::get_data_bit_rate() / CHAR_BIT);
-    m_buffer_time_delta.seconds      = milliseconds / 1000;
-    m_buffer_time_delta.milliseconds = milliseconds % 1000;
+    const uint64_t nanoseconds = NSEC_PER_SEC * BUFFER_SIZE /
+                                 (DeviceConfig::get_data_bit_rate() / CHAR_BIT);
+    m_buffer_time_delta.seconds =
+        static_cast<int64_t>(nanoseconds / NSEC_PER_SEC);
+    m_buffer_time_delta.nanoseconds = nanoseconds % NSEC_PER_SEC;
 
-    m_nanoseconds_per_sample = 1000000000ULL / m_device_params.sample_rate;
+    m_nanoseconds_per_sample =
+        (NSEC_PER_SEC << NS_PRECISION_BITS) / m_device_params.sample_rate;
 
     // Max comm requests to make that are related to each other.
     // Equal to Recording Length * Sample Rate * Sample Size / BUFFER_SIZE.
@@ -312,7 +314,7 @@ void AudioTask::calculate_next_record_length(w_hal_rtc_time_st &current_time,
         day_mask_begin_time.time_seconds -= tm_struct.tm_hour * SECS_PER_HR +
                                             tm_struct.tm_min * SECS_PER_MIN +
                                             tm_struct.tm_sec;
-        day_mask_begin_time.time_milliseconds = 0;
+        day_mask_begin_time.time_nanoseconds = 0;
         day_mask_begin_time.time_seconds += index * SECS_PER_DAY;
 
         // Count number of consecutive active days in week mask from the first
@@ -358,7 +360,7 @@ void AudioTask::calculate_next_record_length(w_hal_rtc_time_st &current_time,
         active_start_time_day_begin.time_seconds -=
             tm_struct.tm_hour * SECS_PER_HR + tm_struct.tm_min * SECS_PER_MIN +
             tm_struct.tm_sec;
-        active_start_time_day_begin.time_milliseconds = 0;
+        active_start_time_day_begin.time_nanoseconds = 0;
 
         w_hal_rtc_time_st active_time_interval_start =
             active_start_time_day_begin;
@@ -399,8 +401,8 @@ void AudioTask::calculate_next_record_length(w_hal_rtc_time_st &current_time,
             {
                 active_end_time.time_seconds = active_start_time.time_seconds +
                                                m_device_params.record_length;
-                active_end_time.time_milliseconds =
-                    active_start_time.time_milliseconds;
+                active_end_time.time_nanoseconds =
+                    active_start_time.time_nanoseconds;
             }
         }
     }
@@ -431,10 +433,10 @@ void AudioTask::calculate_next_record_length(w_hal_rtc_time_st &current_time,
         active_end_time.subtract(active_start_time, active_delta);
 
         // Calculate number of samples to sleep before record
-        num_samples =
-            static_cast<uint64_t>(active_delta.seconds) *
-                m_device_params.sample_rate +
-            active_delta.milliseconds * m_device_params.sample_rate / 1000;
+        num_samples = static_cast<uint64_t>(active_delta.seconds) *
+                          m_device_params.sample_rate +
+                      static_cast<uint64_t>(active_delta.nanoseconds) *
+                          m_device_params.sample_rate / NSEC_PER_SEC;
 
         m_first_record_interval_returned = true;
     }
@@ -845,6 +847,11 @@ void AudioTask::allocate_buffers_to_hal()
             calculate_next_record_length(m_add_buffer_start_time,
                                          record_interval.num_samples,
                                          record_interval.start_time);
+
+            if (record_interval.num_samples > 0)
+            {
+                m_add_buffer_start_time = record_interval.start_time;
+            }
         }
 
         // No more record intervals to add
@@ -904,13 +911,16 @@ void AudioTask::allocate_buffers_to_hal()
             else
             {
                 // Need to calculate the time for the last buffer
-                const uint64_t buffer_time_milliseconds =
-                    samples * m_nanoseconds_per_sample / 1000000;
+                const uint64_t buffer_time_nanoseconds =
+                    (samples * m_nanoseconds_per_sample) >> NS_PRECISION_BITS;
 
-                m_add_buffer_start_time.time_seconds +=
-                    static_cast<time_t>(buffer_time_milliseconds / 1000);
-                m_add_buffer_start_time.time_milliseconds =
-                    buffer_time_milliseconds % 1000;
+                m_add_buffer_start_time.time_nanoseconds +=
+                    buffer_time_nanoseconds;
+                while (m_add_buffer_start_time.time_nanoseconds >= NSEC_PER_SEC)
+                {
+                    m_add_buffer_start_time.time_seconds++;
+                    m_add_buffer_start_time.time_nanoseconds -= NSEC_PER_SEC;
+                }
             }
 
             SYSTEM_ASSERT_GT(samples, 0);
@@ -1497,7 +1507,7 @@ void AudioTask::check_buffer_slowdown()
         time.subtract(m_last_comm_status_query_time, delta);
 
         // Only do this query every 0.5 seconds
-        if ((delta.seconds > 0) || (delta.milliseconds >= 500))
+        if ((delta.seconds > 0) || (delta.nanoseconds >= (NSEC_PER_SEC / 2)))
         {
             send_hp_comm_request(MsgStatus::COMM_STATUS_QUERY);
 

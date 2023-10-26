@@ -5,6 +5,10 @@
 
 #include <time.h>
 
+#define NSEC_PER_MSEC (1000000ULL)
+#define NSEC_PER_SEC  (1000000000ULL)
+#define USEC_PER_SEC  (1000000)
+#define MSEC_PER_SEC  (1000)
 #define SECS_PER_MIN  (60)
 #define MINS_PER_HR   (60)
 #define HOURS_PER_DAY (24)
@@ -23,65 +27,63 @@ class w_hal_rtc_time_delta_st
     // Default copy constructor
     w_hal_rtc_time_delta_st(const w_hal_rtc_time_delta_st &delta) = default;
 
-    // Constructor from seconds and milliseconds
-    w_hal_rtc_time_delta_st(const time_t &time, const uint32_t ms)
+    // Constructor from seconds and nanoseconds
+    w_hal_rtc_time_delta_st(const time_t &time, const uint32_t ns)
     {
-        seconds      = time;
-        milliseconds = ms;
+        seconds     = time;
+        nanoseconds = ns;
     }
 
     bool operator>(const w_hal_rtc_time_delta_st &delta)
     {
-        return (seconds > delta.seconds) ||
-               ((seconds == delta.seconds) &&
-                (milliseconds > delta.milliseconds));
+        return (seconds > delta.seconds) || ((seconds == delta.seconds) &&
+                                             (nanoseconds > delta.nanoseconds));
     }
 
     bool operator>=(const w_hal_rtc_time_delta_st &delta)
     {
         return (seconds > delta.seconds) ||
                ((seconds == delta.seconds) &&
-                (milliseconds >= delta.milliseconds));
+                (nanoseconds >= delta.nanoseconds));
     }
 
     bool operator<(const w_hal_rtc_time_delta_st &delta)
     {
-        return (seconds < delta.seconds) ||
-               ((seconds == delta.seconds) &&
-                (milliseconds < delta.milliseconds));
+        return (seconds < delta.seconds) || ((seconds == delta.seconds) &&
+                                             (nanoseconds < delta.nanoseconds));
     }
 
     bool operator<=(const w_hal_rtc_time_delta_st &delta)
     {
         return (seconds < delta.seconds) ||
                ((seconds == delta.seconds) &&
-                (milliseconds <= delta.milliseconds));
+                (nanoseconds <= delta.nanoseconds));
     }
 
     w_hal_rtc_time_delta_st &operator=(const w_hal_rtc_time_delta_st &delta)
     {
-        seconds      = delta.seconds;
-        milliseconds = delta.milliseconds;
+        seconds     = delta.seconds;
+        nanoseconds = delta.nanoseconds;
         return *this;
     }
 
     w_hal_rtc_time_delta_st &operator+=(const w_hal_rtc_time_delta_st &delta)
     {
         seconds += delta.seconds;
-        milliseconds += delta.milliseconds;
+        nanoseconds += delta.nanoseconds;
 
         // check if we need to carry to seconds
-        if (milliseconds >= 1000)
+        if (nanoseconds >= NSEC_PER_SEC)
         {
             seconds++;
-            milliseconds -= 1000;
+            nanoseconds -= NSEC_PER_SEC;
         }
 
         return *this;
     }
 
     int64_t  seconds;
-    uint32_t milliseconds;
+    uint32_t nanoseconds;
 };
 
 /**
@@ -103,20 +105,20 @@ class w_hal_rtc_time_st
 
     void clear()
     {
-        time_seconds      = 0;
-        time_milliseconds = 0;
+        time_seconds     = 0;
+        time_nanoseconds = 0;
     }
 
     void invalidate()
     {
-        time_seconds      = INVALID_SECONDS;
-        time_milliseconds = INVALID_MILLISECONDS;
+        time_seconds     = INVALID_SECONDS;
+        time_nanoseconds = INVALID_NANOSECONDS;
     }
 
     bool is_valid() const
     {
         return (time_seconds != INVALID_SECONDS) &&
-               (time_milliseconds != INVALID_MILLISECONDS);
+               (time_nanoseconds != INVALID_NANOSECONDS);
     }
 
     w_hal_rtc_time_st &operator+=(const w_hal_rtc_time_delta_st &delta)
@@ -124,13 +126,13 @@ class w_hal_rtc_time_st
         if (is_valid())
         {
             time_seconds += delta.seconds;
-            time_milliseconds += delta.milliseconds;
+            time_nanoseconds += delta.nanoseconds;
 
             // check if we need to carry to seconds
-            if (time_milliseconds >= 1000)
+            if (time_nanoseconds >= NSEC_PER_SEC)
             {
                 time_seconds++;
-                time_milliseconds -= 1000;
+                time_nanoseconds -= NSEC_PER_SEC;
             }
         }
 
@@ -142,20 +144,20 @@ class w_hal_rtc_time_st
         if (is_valid())
         {
             // check if we need to borrow from seconds
-            if (time_milliseconds < delta.milliseconds)
+            if (time_nanoseconds < delta.nanoseconds)
             {
                 time_seconds--;
-                time_milliseconds += 1000;
+                time_nanoseconds += NSEC_PER_SEC;
             }
 
             time_seconds -= delta.seconds;
-            time_milliseconds -= delta.milliseconds;
+            time_nanoseconds -= delta.nanoseconds;
 
             // check if we need to carry to seconds
-            if (time_milliseconds >= 1000)
+            if (time_nanoseconds >= NSEC_PER_SEC)
             {
                 time_seconds++;
-                time_milliseconds -= 1000;
+                time_nanoseconds -= NSEC_PER_SEC;
             }
         }
 
@@ -164,56 +166,56 @@ class w_hal_rtc_time_st
 
     w_hal_rtc_time_st &operator=(const time_t &time)
     {
-        time_seconds      = time;
-        time_milliseconds = 0;
+        time_seconds     = time;
+        time_nanoseconds = 0;
         return *this;
     }
 
     w_hal_rtc_time_st &operator=(const w_hal_rtc_time_st &time)
     {
-        time_seconds      = time.time_seconds;
-        time_milliseconds = time.time_milliseconds;
+        time_seconds     = time.time_seconds;
+        time_nanoseconds = time.time_nanoseconds;
         return *this;
     }
 
     bool operator==(const w_hal_rtc_time_st &time)
     {
         return (time_seconds == time.time_seconds) &&
-               (time_milliseconds == time.time_milliseconds);
+               (time_nanoseconds == time.time_nanoseconds);
     }
 
     bool operator!=(const w_hal_rtc_time_st &time)
     {
         return (time_seconds != time.time_seconds) ||
-               (time_milliseconds != time.time_milliseconds);
+               (time_nanoseconds != time.time_nanoseconds);
     }
 
     bool operator<(const w_hal_rtc_time_st &time)
     {
         return (time_seconds < time.time_seconds) ||
                ((time_seconds == time.time_seconds) &&
-                (time_milliseconds < time.time_milliseconds));
+                (time_nanoseconds < time.time_nanoseconds));
     }
 
     bool operator<=(const w_hal_rtc_time_st &time)
     {
         return (time_seconds < time.time_seconds) ||
                ((time_seconds == time.time_seconds) &&
-                (time_milliseconds <= time.time_milliseconds));
+                (time_nanoseconds <= time.time_nanoseconds));
     }
 
     bool operator>(const w_hal_rtc_time_st &time)
     {
         return (time_seconds > time.time_seconds) ||
                ((time_seconds == time.time_seconds) &&
-                (time_milliseconds > time.time_milliseconds));
+                (time_nanoseconds > time.time_nanoseconds));
     }
 
     bool operator>=(const w_hal_rtc_time_st &time)
     {
         return (time_seconds > time.time_seconds) ||
                ((time_seconds == time.time_seconds) &&
-                (time_milliseconds >= time.time_milliseconds));
+                (time_nanoseconds >= time.time_nanoseconds));
     }
 
     /**
@@ -227,30 +229,30 @@ class w_hal_rtc_time_st
     {
         if (!is_valid() || !time.is_valid())
         {
-            delta.seconds      = 0;
-            delta.milliseconds = 0;
+            delta.seconds     = 0;
+            delta.nanoseconds = 0;
             return;
         }
 
         if ((time_seconds < time.time_seconds) ||
             ((time_seconds == time.time_seconds) &&
-             (time_milliseconds < time.time_milliseconds)))
+             (time_nanoseconds < time.time_nanoseconds)))
         {
-            delta.seconds      = 0;
-            delta.milliseconds = 0;
+            delta.seconds     = 0;
+            delta.nanoseconds = 0;
             return;
         }
 
-        if (time_milliseconds < time.time_milliseconds)
+        if (time_nanoseconds < time.time_nanoseconds)
         {
             delta.seconds = time_seconds - time.time_seconds - 1;
-            delta.milliseconds =
-                time_milliseconds + 1000 - time.time_milliseconds;
+            delta.nanoseconds =
+                time_nanoseconds + (NSEC_PER_SEC - time.time_nanoseconds);
         }
         else
         {
-            delta.seconds      = time_seconds - time.time_seconds;
-            delta.milliseconds = time_milliseconds - time.time_milliseconds;
+            delta.seconds     = time_seconds - time.time_seconds;
+            delta.nanoseconds = time_nanoseconds - time.time_nanoseconds;
         }
     }
 
@@ -281,11 +283,11 @@ class w_hal_rtc_time_st
         result += delta;
     }
 
-    static const time_t   INVALID_SECONDS      = static_cast<time_t>(-1LL);
-    static const uint32_t INVALID_MILLISECONDS = static_cast<uint32_t>(-1);
+    static const time_t   INVALID_SECONDS     = static_cast<time_t>(-1LL);
+    static const uint32_t INVALID_NANOSECONDS = static_cast<uint32_t>(-1);
 
-    time_t                time_seconds;      // seconds since 1970
-    uint32_t              time_milliseconds; // milliseconds since last second
+    time_t                time_seconds;     // seconds since 1970
+    uint32_t              time_nanoseconds; // nanoseconds since last second
 };
 
 /**
@@ -312,7 +314,7 @@ wHalErrorCode w_hal_rtc_set_time(w_hal_rtc_time_st &time);
 time_t        w_hal_rtc_get_time();
 
 /**
- * @brief Get the time in milliseconds from the system
+ * @brief Get the time in nanoseconds from the system
  */
 void          w_hal_rtc_get_time(w_hal_rtc_time_st &time);
 

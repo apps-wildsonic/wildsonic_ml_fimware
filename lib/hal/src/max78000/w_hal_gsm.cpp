@@ -118,8 +118,8 @@ static const uint32_t MAX_PDP_ADDRESS_LENGTH = 80; // Max PDP Address length
 
 // Minimum idle time after last response before sending next command
 static const w_hal_rtc_time_delta_st MIN_IDLE_TIME_AFTER_LAST_RESPONSE = {
-    .seconds      = 0,
-    .milliseconds = 20};
+    .seconds     = 0,
+    .nanoseconds = 20 * NSEC_PER_MSEC};
 
 static const uint32_t LAC_LENGTH = 4; // Buffer size for
                                       // location area code string
@@ -8318,7 +8318,8 @@ static void send_sequence(command_sequence_tracker_st &command_sequence_tracker,
                     w_hal_system_delay(
                         MIN_IDLE_TIME_AFTER_LAST_RESPONSE.seconds);
                     w_hal_system_delay_ms(
-                        MIN_IDLE_TIME_AFTER_LAST_RESPONSE.milliseconds);
+                        MIN_IDLE_TIME_AFTER_LAST_RESPONSE.nanoseconds /
+                        NSEC_PER_MSEC);
                 }
                 else
                 {
@@ -9107,8 +9108,8 @@ wHalErrorCode w_hal_gsm_init(DeviceConfig::config_page_st &device_config)
 
         // Wait some time for additional registration URCs
         const int delay_ms = 100;
-        for (int delay_index = 0;
-             delay_index < MAX_REGISTRATION_TIME_SECONDS * 1000 / delay_ms;
+        for (int delay_index = 0; delay_index < MAX_REGISTRATION_TIME_SECONDS *
+                                                    MSEC_PER_SEC / delay_ms;
              delay_index++)
         {
             if ((ublox_info.network.registration_status ==

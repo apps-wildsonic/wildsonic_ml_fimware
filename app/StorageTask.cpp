@@ -456,8 +456,8 @@ void StorageTask::setup_current_time()
                       m_folder_name);
 
     // Compare latest file time in root and folder
-    bool latest_time_from_file       = false;
-    m_current_time.time_milliseconds = 0;
+    bool latest_time_from_file      = false;
+    m_current_time.time_nanoseconds = 0;
     if ((latest_file_time_in_root > latest_file_time_in_folder) &&
         (latest_file_time_in_root > latest_folder_time))
     {
@@ -588,9 +588,9 @@ void StorageTask::setup_current_time()
     else
     {
         w_hal_rtc_time_st rtc_time_struct;
-        rtc_time_struct.time_seconds      = m_current_time;
-        rtc_time_struct.time_milliseconds = 0;
-        error_code                        = w_hal_rtc_set_time(rtc_time_struct);
+        rtc_time_struct.time_seconds     = m_current_time;
+        rtc_time_struct.time_nanoseconds = 0;
+        error_code                       = w_hal_rtc_set_time(rtc_time_struct);
         SYSTEM_ASSERT_EQUAL(error_code, wHalErrorCode::NO_ERROR);
     }
 }
@@ -679,11 +679,14 @@ void StorageTask::initialize(queues_info_t &queues_info)
     m_last_flush_time           = rtc_time;
     m_last_logged_capacity_time = rtc_time;
 
-    m_abort_requests            = false;
+    m_nanoseconds_per_byte      = (NSEC_PER_SEC << NS_PRECISION_BITS) /
+                             (DeviceConfig::get_data_bit_rate() / CHAR_BIT);
 
-    m_write_bytes_in_progress   = 0;
-    m_unflushed_write_bytes     = 0;
-    m_unflushed_trace_bytes     = 0;
+    m_abort_requests          = false;
+
+    m_write_bytes_in_progress = 0;
+    m_unflushed_write_bytes   = 0;
+    m_unflushed_trace_bytes   = 0;
 
     // Get format of the file system
     w_hal_sd_card_get_file_system_format(
@@ -1225,6 +1228,19 @@ TaskErrorCode StorageTask::run()
                 &m_p_storage_msgs[m_request_tracker.request_id[0]];
 
             p_storage_request->get_time(m_current_time);
+            // Convert current buffer offset to nanoseconds
+            const uint64_t nanoseconds =
+                (m_request_tracker.current_offset_in_buffer *
+                 m_nanoseconds_per_byte) >>
+                NS_PRECISION_BITS;
+
+            m_current_time.time_nanoseconds += nanoseconds;
+            while (m_current_time.time_nanoseconds >= NSEC_PER_SEC)
+            {
+                m_current_time.time_seconds++;
+                m_current_time.time_nanoseconds -= NSEC_PER_SEC;
+            }
+
             gmtime_r(&m_current_time.time_seconds, &m_time_struct);
 
             // Set up file name and create file
@@ -1238,7 +1254,8 @@ TaskErrorCode StorageTask::run()
                 m_time_struct.tm_hour,
                 m_time_struct.tm_min,
                 m_time_struct.tm_sec,
-                m_current_time.time_milliseconds);
+                static_cast<uint32_t>(m_current_time.time_nanoseconds /
+                                      NSEC_PER_MSEC));
 
             SYSTEM_ASSERT_GT(retval, 0);
             SYSTEM_ASSERT_LT(static_cast<uint32_t>(retval),
