@@ -45,7 +45,7 @@ class AudioTask :
     static const ocm_pointer_t OCM_POINTER_WRAP_BIT_MASK =
         1ull << OCM_POINTER_WRAP_BIT;
 
-    static const uint32_t MAX_BUFFERS_IN_HAL              = 3;
+    static const uint32_t MAX_BUFFERS_IN_HAL              = 5;
 
     static const uint32_t MAX_BUFFERS_OCM_TO_COMM_STORAGE = 3;
     static const uint32_t MAX_ACTIVE_COMM_REQUESTS        = 3;

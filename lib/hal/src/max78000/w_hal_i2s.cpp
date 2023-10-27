@@ -28,7 +28,7 @@
 #define USE_DMA
 
 // MAX I2S Buffers in HAL
-static const uint32_t MAX_I2S_BUFFERS            = 4;
+static const uint32_t MAX_I2S_BUFFERS            = 5;
 static const uint32_t INVALID_BUFFER_STATE_INDEX = MAX_I2S_BUFFERS;
 
 #ifdef USE_DMA
