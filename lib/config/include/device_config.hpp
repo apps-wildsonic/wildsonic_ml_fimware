@@ -92,6 +92,8 @@ class DeviceConfig
                                              // change
 
         char                serial_number[MAX_SERIAL_NUMBER_LENGTH];
+        char                device_password[MAX_PASSWORD_LENGTH];
+        char                sms_key[MAX_SMS_KEY_LENGTH];
         char                server_post_route[MAX_SERVER_POST_ROUTE_LENGTH];
         char                server_phone_number[MAX_PHONE_NUMBER_LENGTH];
         char                server_url[MAX_SERVER_URL_LENGTH];
@@ -128,7 +130,9 @@ class DeviceConfig
 
         config_flags_t      flags;
 
-        uint32_t            reserved[21];
+        uint32_t            sms_send_upload_frequency_seconds;
+
+        uint32_t            reserved[36];
         uint32_t            checksum;
     };
 
@@ -140,7 +144,7 @@ class DeviceConfig
     static constexpr uint32_t FULL_WEEK_MASK = (1 << NUM_DAYS_IN_WEEK) - 1;
 
     // Validate HAL configuration
-    static bool               hal_validate(bool fix);
+    static bool               param_validate(bool fix);
 
     // Read and initialize device config.
     static void               initialize(config_page_st &config_page);
@@ -213,7 +217,7 @@ class DeviceConfig
 
 static_assert(sizeof(DeviceConfig::config_flags_t) == sizeof(uint32_t),
               "config_flags_t size mismatch");
-static_assert(sizeof(DeviceConfig::config_page_st) == 320,
+static_assert(sizeof(DeviceConfig::config_page_st) == 512,
               "config_page_st size mismatch");
 
 /**

@@ -30,11 +30,12 @@ class CommTask :
     enum class data_section_t : uint8_t
     {
         SERIAL_NUMBER,
+        SMS_KEY,
         RECORD_TIME,
         CREATED_AT,
         DEVICE_ID,
         DEVICE_UNIQUE_ID,
-        MIC_GAIN_TIMES_TEN,
+        MIC_GAIN,
         SAMPLE_WIDTH,
         NUM_CHANNELS,
         SAMPLING_RATE,
@@ -268,14 +269,16 @@ class CommTask :
      */
     struct device_config_params_st
     {
-        uint32_t mic_gain_times_ten;
-        uint32_t sample_width;           // Sample width
-        uint32_t num_audio_channels;     // Number of audio channels
-        uint32_t sampling_rate;          // Sampling rate
-        uint32_t lower_cutoff_frequency; // Lower cutoff frequency
-        uint32_t upper_cutoff_frequency; // Upper cutoff frequency
-        uint32_t recording_length;       // Recording length
-        uint32_t sleep_pause_interval;   // Sleep pause interval
+        double   mic_gain;                          // Mic gain
+        uint32_t sample_width;                      // Sample width
+        uint32_t num_audio_channels;                // Number of audio channels
+        uint32_t sampling_rate;                     // Sampling rate
+        uint32_t lower_cutoff_frequency;            // Lower cutoff frequency
+        uint32_t upper_cutoff_frequency;            // Upper cutoff frequency
+        uint32_t recording_length;                  // Recording length
+        uint32_t sleep_pause_interval;              // Sleep pause interval
+        uint32_t sms_send_upload_frequency_seconds; // SMS send/upload
+                                                    // frequency in seconds
         char
             start_end_date_string[START_END_DATE_STRING_SIZE]; // Start/end date
         char
@@ -404,6 +407,7 @@ class CommTask :
                                              // device config
 
     char m_serial_number[MAX_SERIAL_NUMBER_LENGTH]; // Serial number string
+    char m_sms_key[MAX_SMS_KEY_LENGTH];             // Device key string
     char m_file_name[FILE_NAME_MAX_LENGTH];         // File name string
 
     char m_server_api_route[MAX_SERVER_POST_ROUTE_LENGTH]; // Server post

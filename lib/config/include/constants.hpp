@@ -53,6 +53,10 @@ static constexpr uint16_t DEFAULT_NUM_AUDIO_CHANNELS     = 1;
 
 static constexpr int      DEFAULT_MIC_GAIN_TIMES_TEN     = 0;
 
+static constexpr uint32_t MIN_SMS_UPLOAD_FREQUENCY     = 300; // Min SMS upload
+                                                              // frequency
+static constexpr uint32_t DEFAULT_SMS_UPLOAD_FREQUENCY = 900;
+
 // Size of audio sample to store in buffer
 static constexpr uint32_t DEFAULT_BITS_PER_AUDIO_SAMPLE =
     BITS_PER_AUDIO_SAMPLE_16;
@@ -67,6 +71,12 @@ static constexpr uint32_t MAX_SERVER_POST_ROUTE_LENGTH  = 64; // Max server post
 
 static constexpr uint32_t MAX_SERIAL_NUMBER_LENGTH      = 16; // Max serial
                                                               // number length
+
+static constexpr uint32_t MAX_PASSWORD_LENGTH           = 64; // Max password
+                                                              // length
+
+static constexpr uint32_t MAX_SMS_KEY_LENGTH            = 64; // Max device
+                                                              // key length
 
 static constexpr uint32_t MAX_FILE_SYSTEM_FORMAT_LENGTH = 10; // MAX sd card
                                                               // file format

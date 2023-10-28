@@ -29,6 +29,8 @@ enum class console_config_cmd_t : uint32_t
 {
     HELP, // Help function to understand console configuration
     SERIAL_NUMBER,
+    PASSWORD,
+    SMS_KEY,
     SERVER_PHONE_NUMBER,
     SERVER_URL,
     SERVER_PORT,
@@ -54,6 +56,7 @@ enum class console_config_cmd_t : uint32_t
     REBOOT,           // Reboot the device
     APPLY_REBOOT,     // Apply settings to flash and reboot
     SD_FORMAT,        // Format the SD card
+    SMS_FREQ,         // SMS upload frequency
     ASSERT,           // Provides info assert
     NUM_CMDS          // Number of Commands
 };
@@ -65,6 +68,8 @@ enum class console_config_cmd_t : uint32_t
 const char *console_cmd_lookup_table[] = {
     "HELP",       // HELP
     "SN",         // SERIAL_NUMBER
+    "PW",         // PASSWORD
+    "SMSKEY",     // SMS_KEY
     "SPHONE",     // SERVER_PHONE_NUMBER
     "SURL",       // SERVER_URL
     "SPORT",      // SERVER_PORT
@@ -90,12 +95,15 @@ const char *console_cmd_lookup_table[] = {
     "RBT",        // REBOOT
     "ARBT",       // APPLY_REBOOT
     "SDFMT",      // SD_FORMAT
+    "SMSFREQ",    // SMS_FREQ
     "ASSERT",     // ASSERT
 };
 
 const char *console_cmd_description_table[] = {
     "Display list of commands",                       // HELP
     "Set serial number",                              // SERIAL_NUMBER
+    "Set device password for server authentication",  // PASSWORD
+    "Set sms key for manufacturing",                  // SMS_KEY
     "Set server phone number (format +XXXXXXXXXXXX)", // SERVER_PHONE_NUMBER
     "Set server URL (without http:// or https://)",   // SERVER_URL
     "Set server port",                                // SERVER_PORT
@@ -123,6 +131,7 @@ const char *console_cmd_description_table[] = {
     "Reboot the device",                               // REBOOT
     "Apply settings to flash and reboot",              // APPLY_REBOOT
     "SD card format and reboot",                       // SD_FORMAT
+    "SMS upload frequency in seconds",                 // SMS_FREQ
     "Provides the information of assert"               // ASSERT
 };
 
@@ -286,7 +295,7 @@ static void set_value(const char *p_args, const size_t args_length, T &value)
         T old_value = value;
         value       = new_value;
 
-        if (!DeviceConfig::hal_validate(true))
+        if (!DeviceConfig::param_validate(true))
         {
             printf("\nInvalid value %d\n", new_value);
             value = old_value;
@@ -340,7 +349,7 @@ static void set_value(const char * p_args,
                 std::min(string_length - 1, static_cast<size_t>(match_length)));
         p_string[match_length] = '\0';
 
-        if (!DeviceConfig::hal_validate(true))
+        if (!DeviceConfig::param_validate(true))
         {
             printf("\nInvalid value %s\n", p_string);
             p_string[0] = '\0';
@@ -372,6 +381,42 @@ static void set_serial_number(const char *p_args, const size_t args_length)
               DeviceConfig::p_page->serial_number,
               sizeof(DeviceConfig::p_page->serial_number),
               "\\d+");
+}
+
+/**
+ * @brief Set the device password object
+ *
+ * @param p_args arguments to the command
+ * @param args_length number of characters in the arguments
+ */
+static void set_device_password(const char *p_args, const size_t args_length)
+{
+    // regex for device password
+    const char *p_regex = ".+";
+
+    set_value(p_args,
+              args_length,
+              DeviceConfig::p_page->device_password,
+              sizeof(DeviceConfig::p_page->device_password),
+              p_regex);
+}
+
+/**
+ * @brief Set the sms key object
+ *
+ * @param p_args arguments to the command
+ * @param args_length number of characters in the arguments
+ */
+static void set_sms_key(const char *p_args, const size_t args_length)
+{
+    // regex for basic character set in SMS, including special characters
+    const char *p_regex = "[a-zA-Z0-9!@#$%&*();:./<>?]+";
+
+    set_value(p_args,
+              args_length,
+              DeviceConfig::p_page->sms_key,
+              sizeof(DeviceConfig::p_page->sms_key),
+              p_regex);
 }
 
 #if COMM_CORE != INVALID_CORE_NUM
@@ -581,6 +626,20 @@ static void set_gsm_transmission_mode(const char * p_args,
     }
 }
 
+/**
+ * @brief Set the sms upload frequency object
+ *
+ * @param p_args arguments to the command
+ * @param args_length number of characters in the arguments
+ */
+static void set_sms_upload_frequency(const char * p_args,
+                                     const size_t args_length)
+{
+    set_value(p_args,
+              args_length,
+              DeviceConfig::p_page->sms_send_upload_frequency_seconds);
+}
+
 #endif // COMM_CORE != INVALID_CORE_NUM
 
 #if AUDIO_CORE != INVALID_CORE_NUM
@@ -651,7 +710,7 @@ static void set_audio_gain(const char *p_args, const size_t args_length)
         int old_value = DeviceConfig::p_page->mic_gain_times_ten;
         DeviceConfig::p_page->mic_gain_times_ten = audio_gain_times_ten;
 
-        if (!DeviceConfig::hal_validate(true))
+        if (!DeviceConfig::param_validate(true))
         {
             printf("\nInvalid audio gain 0.1*%d\n", audio_gain_times_ten);
             audio_gain_times_ten                     = 0;
@@ -827,7 +886,7 @@ static void set_start_datetime(const char *p_args, const size_t args_length)
         // Set the new time
         DeviceConfig::p_page->program_time = new_time;
 
-        if (!DeviceConfig::hal_validate(true))
+        if (!DeviceConfig::param_validate(true))
         {
             printf("\nInvalid date time %s\n", p_args);
             DeviceConfig::p_page->program_time = old_time;
@@ -919,7 +978,7 @@ static void set_begin_end_date(const char *p_args, const size_t args_length)
         DeviceConfig::p_page->start_date = new_start_date;
         DeviceConfig::p_page->end_date   = new_end_date;
 
-        if (!DeviceConfig::hal_validate(true))
+        if (!DeviceConfig::param_validate(true))
         {
             printf("\nInvalid begin end date %s\n", p_args);
             DeviceConfig::p_page->start_date = old_start_date;
@@ -991,7 +1050,7 @@ static void set_begin_end_time(const char *p_args, const size_t args_length)
         DeviceConfig::p_page->start_time_of_day = new_start_value;
         DeviceConfig::p_page->end_time_of_day   = new_end_value;
 
-        if (!DeviceConfig::hal_validate(true))
+        if (!DeviceConfig::param_validate(true))
         {
             printf("\nInvalid begin end time %s\n", p_args);
             DeviceConfig::p_page->start_time_of_day = old_start_value;
@@ -1101,7 +1160,7 @@ static void set_recording_days_of_week(const char * p_args,
 
         DeviceConfig::p_page->day_of_week_mask = new_value;
 
-        if (!DeviceConfig::hal_validate(true))
+        if (!DeviceConfig::param_validate(true))
         {
             printf("\nInvalid day of week %s\n", p_args);
             DeviceConfig::p_page->day_of_week_mask = old_value;
@@ -1198,7 +1257,7 @@ static void sd_card_format()
     if (!shared_glbl.format_sd_card_flag)
     {
         shared_glbl.format_sd_card_flag = true;
-        reboot();
+        printf("\nSD card format will happen during reboot\n");
     }
 }
 
@@ -1256,6 +1315,14 @@ void new_console_command_handler(const char *p_cmd, uint32_t length)
             set_serial_number(p_args, args_length);
             break;
 
+        case console_config_cmd_t::PASSWORD:
+            set_device_password(p_args, args_length);
+            break;
+
+        case console_config_cmd_t::SMS_KEY:
+            set_sms_key(p_args, args_length);
+            break;
+
 #if COMM_CORE != INVALID_CORE_NUM
         case console_config_cmd_t::SERVER_PHONE_NUMBER:
             set_server_phone_number(p_args, args_length);
@@ -1288,6 +1355,10 @@ void new_console_command_handler(const char *p_cmd, uint32_t length)
 
         case console_config_cmd_t::GSMMODE:
             set_gsm_transmission_mode(p_args, args_length);
+            break;
+
+        case console_config_cmd_t::SMS_FREQ:
+            set_sms_upload_frequency(p_args, args_length);
             break;
 #endif
 

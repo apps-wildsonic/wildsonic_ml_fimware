@@ -19,11 +19,12 @@ const char CommTask::FILE_FORMAT_STRING[] =
 
 const char *CommTask::SECTION_NAMES[CommTask::NUM_DATA_SECTIONS] = {
     "sn",                    // SERIAL_NUMBER
+    "smskey",                // SMS_KEY
     "rec_time",              // RECORD_TIME
     "created_at",            // CREATED_AT
     "dev_id",                // DEVICE_ID
     "dev_unique_id",         // DEVICE_UNIQUE_ID
-    "gainx10",               // MIC_GAIN_TIMES_TEN
+    "gain",                  // MIC_GAIN
     "btps",                  // SAMPLE_WIDTH
     "numch",                 // NUM_CHANNELS
     "samf",                  // SAMPLING_RATE
@@ -91,6 +92,11 @@ const CommTask::section_flags_st
         {.bits = {.data_status       = 1,
                   .every_sms_status  = 0,
                   .every_sms_message = 0,
+                  .first_sms_status  = 1,
+                  .reserved          = 0}}, // SMS_KEY
+        {.bits = {.data_status       = 1,
+                  .every_sms_status  = 0,
+                  .every_sms_message = 0,
                   .first_sms_status  = 0,
                   .reserved          = 0}}, // RECORD_TIME
         {.bits = {.data_status       = 1,
@@ -112,7 +118,7 @@ const CommTask::section_flags_st
                   .every_sms_status  = 0,
                   .every_sms_message = 0,
                   .first_sms_status  = 1,
-                  .reserved          = 0}}, // MIC_GAIN_TIMES_TEN
+                  .reserved          = 0}}, // MIC_GAIN
         {.bits = {.data_status       = 1,
                   .every_sms_status  = 0,
                   .every_sms_message = 0,
@@ -410,19 +416,24 @@ void                   CommTask::initialize(queues_info_t &queues_info)
         m_http_content_type = DeviceConfig::p_page->http_content_type;
 
         // Try sending status over data first, then if that times out,
-        // send over SMS
+        // send over SMS. Give 10 seconds for status to be sent over
+        // data before sending over SMS.
         w_hal_rtc_get_time(m_last_send_status_time);
-        const uint32_t sms_boot_timeout_seconds = 10;
-        static_assert(SMS_SEND_STATUS_TIMEOUT_SECONDS >
-                          sms_boot_timeout_seconds,
-                      "SMS_SEND_STATUS_TIMEOUT_SECONDS must be greater than "
-                      "sms_boot_timeout_seconds");
-        SYSTEM_ASSERT_GTEQ(m_last_send_status_time.time_seconds,
-                           static_cast<time_t>(SMS_SEND_STATUS_TIMEOUT_SECONDS -
-                                               sms_boot_timeout_seconds));
-        m_last_send_status_time.time_seconds -=
-            SMS_SEND_STATUS_TIMEOUT_SECONDS - sms_boot_timeout_seconds;
+        const uint32_t first_sms_timeout_seconds = 10;
+        if ((DeviceConfig::p_page->sms_send_upload_frequency_seconds >
+             first_sms_timeout_seconds) &&
+            (m_last_send_status_time.time_seconds >
+             DeviceConfig::p_page->sms_send_upload_frequency_seconds -
+                 first_sms_timeout_seconds))
+        {
+            m_last_send_status_time.time_seconds -=
+                DeviceConfig::p_page->sms_send_upload_frequency_seconds -
+                first_sms_timeout_seconds;
+        }
     }
+
+    m_device_config.sms_send_upload_frequency_seconds =
+        DeviceConfig::p_page->sms_send_upload_frequency_seconds;
 
     // Save pointer to message array
     m_p_comm_msgs              = queues_info.comm_msgs;
@@ -454,6 +465,16 @@ void                   CommTask::initialize(queues_info_t &queues_info)
     m_section_types[static_cast<uint32_t>(data_section_t::SERIAL_NUMBER)] =
         bson_encode::type_t::STRING;
 
+    // Set up sms key
+    strncpy(m_sms_key, DeviceConfig::p_page->sms_key, MAX_SMS_KEY_LENGTH);
+
+    m_section_pointers[static_cast<uint32_t>(data_section_t::SMS_KEY)] =
+        reinterpret_cast<uint8_t *>(m_sms_key);
+    m_section_sizes[static_cast<uint32_t>(data_section_t::SMS_KEY)] =
+        strlen(m_sms_key) + 1;
+    m_section_types[static_cast<uint32_t>(data_section_t::SMS_KEY)] =
+        bson_encode::type_t::STRING;
+
     const char **p_section_pointer; // section pointer to get gsm string
                                     // parameter information
     uint32_t *   p_size; // section pointer to get size of gsm information
@@ -481,15 +502,14 @@ void                   CommTask::initialize(queues_info_t &queues_info)
         bson_encode::type_t::STRING;
 
     // Section pointers for mic gain
-    m_device_config.mic_gain_times_ten =
-        static_cast<uint32_t>(DeviceConfig::p_page->mic_gain_times_ten);
-    m_section_pointers[static_cast<uint32_t>(
-        data_section_t::MIC_GAIN_TIMES_TEN)] =
-        reinterpret_cast<uint8_t *>(&m_device_config.mic_gain_times_ten);
-    m_section_sizes[static_cast<uint32_t>(data_section_t::MIC_GAIN_TIMES_TEN)] =
-        sizeof(m_device_config.mic_gain_times_ten);
-    m_section_types[static_cast<uint32_t>(data_section_t::MIC_GAIN_TIMES_TEN)] =
-        bson_encode::type_t::INT32;
+    m_device_config.mic_gain =
+        static_cast<double>(0.1F * (DeviceConfig::p_page->mic_gain_times_ten));
+    m_section_pointers[static_cast<uint32_t>(data_section_t::MIC_GAIN)] =
+        reinterpret_cast<uint8_t *>(&m_device_config.mic_gain);
+    m_section_sizes[static_cast<uint32_t>(data_section_t::MIC_GAIN)] =
+        sizeof(m_device_config.mic_gain);
+    m_section_types[static_cast<uint32_t>(data_section_t::MIC_GAIN)] =
+        bson_encode::type_t::DOUBLE;
 
     // Section pointers for sampling width
     m_device_config.sample_width = DeviceConfig::p_page->audio_sampling_width;
@@ -1310,7 +1330,7 @@ bool CommTask::fill_sms_field_in_buffer(char *              p_buffer,
             ret_val =
                 snprintf(p_buffer,
                          buffer_size,
-                         "\"%s\":%lf,",
+                         "\"%s\":%g,",
                          p_section_name,
                          *reinterpret_cast<const double *>(p_section_pointer));
             break;
@@ -1864,7 +1884,8 @@ TaskErrorCode CommTask::run()
 
                     // Check if it is time to send status
                     current_time.subtract(m_last_send_status_time, send_delta);
-                    if (send_delta.seconds >= SMS_SEND_STATUS_TIMEOUT_SECONDS)
+                    if (send_delta.seconds >=
+                        m_device_config.sms_send_upload_frequency_seconds)
                     {
                         // Wake up from sleep mode
                         w_hal_gsm_sleep(false);

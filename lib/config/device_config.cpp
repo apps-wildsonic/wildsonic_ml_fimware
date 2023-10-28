@@ -75,7 +75,7 @@ bool DeviceConfig::validate()
         return false;
     }
 
-    return hal_validate(false);
+    return param_validate(false);
 }
 
 /**
@@ -316,36 +316,42 @@ void DeviceConfig::initialize_config_defaults()
     p_page->version         = VERSION_NUMBER;
     p_page->sequence_number = 1;
 
+    // No serial number, password, or device key until it is assigned during
+    // manufacturing.
     strncpy(p_page->serial_number,
             "000000000000000",
             sizeof(p_page->serial_number));
+
+    strncpy(p_page->device_password, "", sizeof(p_page->device_password));
+    strncpy(p_page->sms_key, "", sizeof(p_page->sms_key));
 
     p_page->server_phone_number[0] = '\0';
 
     // Test server is the default server for now.
     initialize_test_server_setting();
 
-    p_page->mic_gain_times_ten     = DEFAULT_MIC_GAIN_TIMES_TEN;
-    p_page->audio_sampling_width   = DEFAULT_BITS_PER_AUDIO_SAMPLE;
-    p_page->num_audio_channels     = DEFAULT_NUM_AUDIO_CHANNELS;
-    p_page->sampling_rate          = DEFAULT_AUDIO_SAMPLE_RATE;
-    p_page->recording_length       = DEFAULT_SECONDS_PER_AUDIO_FILE;
-    p_page->sleep_pause_interval   = DEFAULT_SLEEP_PAUSE_INTERVAL;
+    p_page->sms_send_upload_frequency_seconds = DEFAULT_SMS_UPLOAD_FREQUENCY;
+    p_page->mic_gain_times_ten                = DEFAULT_MIC_GAIN_TIMES_TEN;
+    p_page->audio_sampling_width              = DEFAULT_BITS_PER_AUDIO_SAMPLE;
+    p_page->num_audio_channels                = DEFAULT_NUM_AUDIO_CHANNELS;
+    p_page->sampling_rate                     = DEFAULT_AUDIO_SAMPLE_RATE;
+    p_page->recording_length                  = DEFAULT_SECONDS_PER_AUDIO_FILE;
+    p_page->sleep_pause_interval              = DEFAULT_SLEEP_PAUSE_INTERVAL;
 
-    p_page->folder_structure       = folder_structure_t::HOUR;
+    p_page->folder_structure                  = folder_structure_t::HOUR;
 
-    p_page->program_time           = get_minimum_start_time();
+    p_page->program_time                      = get_minimum_start_time();
 
-    p_page->start_date.year        = INVALID_YEAR;
-    p_page->start_date.month       = INVALID_MONTH;
-    p_page->start_date.day         = INVALID_DAY_IN_MONTH;
+    p_page->start_date.year                   = INVALID_YEAR;
+    p_page->start_date.month                  = INVALID_MONTH;
+    p_page->start_date.day                    = INVALID_DAY_IN_MONTH;
 
-    p_page->end_date.year          = INVALID_YEAR;
-    p_page->end_date.month         = INVALID_MONTH;
-    p_page->end_date.day           = INVALID_DAY_IN_MONTH;
+    p_page->end_date.year                     = INVALID_YEAR;
+    p_page->end_date.month                    = INVALID_MONTH;
+    p_page->end_date.day                      = INVALID_DAY_IN_MONTH;
 
-    p_page->start_time_of_day      = 0;
-    p_page->end_time_of_day        = NUM_SECONDS_IN_DAY;
+    p_page->start_time_of_day                 = 0;
+    p_page->end_time_of_day                   = NUM_SECONDS_IN_DAY;
     p_page->day_of_week_mask       = FULL_WEEK_MASK; // All days of the week
 
     p_page->detector               = detector_select_t::NONE;
@@ -365,7 +371,7 @@ void DeviceConfig::initialize_config_defaults()
  * @return true if valid
  * @return false otherwise
  */
-bool DeviceConfig::hal_validate(bool fix)
+bool DeviceConfig::param_validate(bool fix)
 {
     wHalErrorCode error;
 
@@ -397,6 +403,20 @@ bool DeviceConfig::hal_validate(bool fix)
 #endif
 
 #if COMM_CORE != INVALID_CORE_NUM
+    if (DeviceConfig::p_page->sms_send_upload_frequency_seconds <
+        MIN_SMS_UPLOAD_FREQUENCY)
+    {
+        if (fix)
+        {
+            DeviceConfig::p_page->sms_send_upload_frequency_seconds =
+                MIN_SMS_UPLOAD_FREQUENCY;
+        }
+        else
+        {
+            return false;
+        }
+    }
+
     error = w_hal_gsm_validate_config(*DeviceConfig::p_page, fix);
 
     if (error != wHalErrorCode::NO_ERROR)
