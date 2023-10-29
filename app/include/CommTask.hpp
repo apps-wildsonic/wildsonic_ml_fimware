@@ -31,6 +31,7 @@ class CommTask :
     {
         SERIAL_NUMBER,
         SMS_KEY,
+        SMS_UPLOAD_FREQUENCY_SECONDS,
         GIT_SHA,
         FW_VERSION,
         RECORD_TIME,

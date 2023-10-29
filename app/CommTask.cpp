@@ -21,6 +21,7 @@ const char CommTask::FILE_FORMAT_STRING[] =
 const char *CommTask::SECTION_NAMES[CommTask::NUM_DATA_SECTIONS] = {
     "sn",                    // SERIAL_NUMBER
     "smskey",                // SMS_KEY
+    "smsfreq",               // SMS_UPLOAD_FREQUENCY_SECONDS
     "sha",                   // GIT_SHA
     "fw",                    // FW_VERSION
     "rec_time",              // RECORD_TIME
@@ -97,6 +98,11 @@ const CommTask::section_flags_st
                   .every_sms_message = 0,
                   .first_sms_status  = 1,
                   .reserved          = 0}}, // SMS_KEY
+        {.bits = {.data_status       = 1,
+                  .every_sms_status  = 0,
+                  .every_sms_message = 0,
+                  .first_sms_status  = 1,
+                  .reserved          = 0}}, // SMS_UPLOAD_FREQUENCY_SECONDS
         {.bits = {.data_status       = 1,
                   .every_sms_status  = 0,
                   .every_sms_message = 0,
@@ -445,9 +451,6 @@ void                   CommTask::initialize(queues_info_t &queues_info)
         }
     }
 
-    m_device_config.sms_send_upload_frequency_seconds =
-        DeviceConfig::p_page->sms_send_upload_frequency_seconds;
-
     // Save pointer to message array
     m_p_comm_msgs              = queues_info.comm_msgs;
     m_p_comm_hp_msgs           = queues_info.comm_hp_msgs;
@@ -487,6 +490,21 @@ void                   CommTask::initialize(queues_info_t &queues_info)
         strlen(m_sms_key) + 1;
     m_section_types[static_cast<uint32_t>(data_section_t::SMS_KEY)] =
         bson_encode::type_t::STRING;
+
+    // Set up sms upload frequency
+    m_device_config.sms_send_upload_frequency_seconds =
+        DeviceConfig::p_page->sms_send_upload_frequency_seconds;
+
+    m_section_pointers[static_cast<uint32_t>(
+        data_section_t::SMS_UPLOAD_FREQUENCY_SECONDS)] =
+        reinterpret_cast<uint8_t *>(
+            &m_device_config.sms_send_upload_frequency_seconds);
+    m_section_sizes[static_cast<uint32_t>(
+        data_section_t::SMS_UPLOAD_FREQUENCY_SECONDS)] =
+        sizeof(m_device_config.sms_send_upload_frequency_seconds);
+    m_section_types[static_cast<uint32_t>(
+        data_section_t::SMS_UPLOAD_FREQUENCY_SECONDS)] =
+        bson_encode::type_t::INT32;
 
     // Set up git sha
     m_section_pointers[static_cast<uint32_t>(data_section_t::GIT_SHA)] =
