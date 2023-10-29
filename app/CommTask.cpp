@@ -7,6 +7,7 @@
 #include "constants.hpp"
 #include "shared.hpp"
 #include "trace.hpp"
+#include "version.hpp"
 
 #include "w_hal_gsm.hpp"
 #include "w_hal_rtc.hpp"
@@ -20,6 +21,8 @@ const char CommTask::FILE_FORMAT_STRING[] =
 const char *CommTask::SECTION_NAMES[CommTask::NUM_DATA_SECTIONS] = {
     "sn",                    // SERIAL_NUMBER
     "smskey",                // SMS_KEY
+    "sha",                   // GIT_SHA
+    "fw",                    // FW_VERSION
     "rec_time",              // RECORD_TIME
     "created_at",            // CREATED_AT
     "dev_id",                // DEVICE_ID
@@ -94,6 +97,16 @@ const CommTask::section_flags_st
                   .every_sms_message = 0,
                   .first_sms_status  = 1,
                   .reserved          = 0}}, // SMS_KEY
+        {.bits = {.data_status       = 1,
+                  .every_sms_status  = 0,
+                  .every_sms_message = 0,
+                  .first_sms_status  = 1,
+                  .reserved          = 0}}, // GIT_SHA
+        {.bits = {.data_status       = 1,
+                  .every_sms_status  = 0,
+                  .every_sms_message = 0,
+                  .first_sms_status  = 1,
+                  .reserved          = 0}}, // FW_VERSION
         {.bits = {.data_status       = 1,
                   .every_sms_status  = 0,
                   .every_sms_message = 0,
@@ -473,6 +486,22 @@ void                   CommTask::initialize(queues_info_t &queues_info)
     m_section_sizes[static_cast<uint32_t>(data_section_t::SMS_KEY)] =
         strlen(m_sms_key) + 1;
     m_section_types[static_cast<uint32_t>(data_section_t::SMS_KEY)] =
+        bson_encode::type_t::STRING;
+
+    // Set up git sha
+    m_section_pointers[static_cast<uint32_t>(data_section_t::GIT_SHA)] =
+        const_cast<uint8_t *>(reinterpret_cast<const uint8_t *>(git_sha));
+    m_section_sizes[static_cast<uint32_t>(data_section_t::GIT_SHA)] =
+        strlen(git_sha) + 1;
+    m_section_types[static_cast<uint32_t>(data_section_t::GIT_SHA)] =
+        bson_encode::type_t::STRING;
+
+    // Set up firmware version
+    m_section_pointers[static_cast<uint32_t>(data_section_t::FW_VERSION)] =
+        const_cast<uint8_t *>(reinterpret_cast<const uint8_t *>(fw_version));
+    m_section_sizes[static_cast<uint32_t>(data_section_t::FW_VERSION)] =
+        strlen(fw_version) + 1;
+    m_section_types[static_cast<uint32_t>(data_section_t::FW_VERSION)] =
         bson_encode::type_t::STRING;
 
     const char **p_section_pointer; // section pointer to get gsm string

@@ -3,6 +3,12 @@ ifeq "$(TARGET)" ""
 TARGET=SIM
 endif
 
+GIT:=/mnt/c/Program\ Files/Git/bin/git.exe
+
+FW_VERSION=1.0.0
+GIT_BRANCH:=$(shell $(GIT) rev-parse --abbrev-ref HEAD)
+GIT_SHA:=$(shell  $(GIT) rev-parse --short HEAD)
+
 # Create Target name variables
 TARGET_UC:=$(shell echo $(TARGET) | tr a-z A-Z)
 TARGET_LC:=$(shell echo $(TARGET) | tr A-Z a-z)
@@ -24,4 +30,34 @@ PROJ_FOLDERS=$(APP_FOLDERS) $(TINY_REGEX_FOLDER) $(PRINTF_FOLDER)
 PROJ_OUT_DIR=out
 PROJ_OBJ_DIR=obj
 
+.PHONY: force
+
+GIT_PATCH_FILE:=$(PROJ_OUT_DIR)/$(TARGET)/diff.patch
+
+VERSION_CPP=../app/version.cpp
+PROJ_CXX_FILES+=$(VERSION_CPP)
+
+EXTRA_BUILD_DEPENDENCIES=$(GIT_PATCH_FILE) $(VERSION_CPP)
+
 include $(TARGET_LC).mk
+
+$(GIT_PATCH_FILE): force
+	$(shell [ -d $(dir $@) ] || mkdir -p $(dir $@))
+	@$(GIT) diff HEAD > $(GIT_PATCH_FILE)
+
+$(VERSION_CPP): $(GIT_PATCH_FILE)
+	$(shell [ -d $(dir $@) ] || mkdir -p $(dir $@))
+	@echo "#include \"version.hpp\"" > $@
+	@echo >> $@
+
+	@echo "const char* const fw_version = \"$(FW_VERSION)\";" >> $@
+	@echo "const char* const git_branch = \"$(GIT_BRANCH)\";" >> $@
+	@echo "const char* const git_sha = \"$(GIT_SHA)\";" >> $@
+	@echo "const char* const build_datetime = \"$(shell date)\";" >> $@
+
+	@# Copy version.cpp to out directory
+	$(shell [ -d $(PROJ_OUT_DIR)/$(TARGET) ] || mkdir -p $(PROJ_OUT_DIR)/$(TARGET))
+	@cp $@ $(PROJ_OUT_DIR)/$(TARGET)/version.cpp
+
+force:
+	@true

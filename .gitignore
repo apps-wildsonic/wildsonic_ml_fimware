@@ -51,3 +51,4 @@ lib/bson_encode/test/out
 tools/bin_unpack/out
 tools/trace_parse/out
 *.log
+app/version.cpp

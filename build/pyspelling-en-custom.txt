@@ -181,6 +181,7 @@ SDIO
 sdk
 selectiveness
 sgtl
+sha
 SIMCOM
 spi
 smbus

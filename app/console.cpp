@@ -2,6 +2,7 @@
 #include "constants.hpp"
 #include "device_config.hpp"
 #include "shared.hpp"
+#include "version.hpp"
 
 #if AUDIO_CORE != INVALID_CORE_NUM
 #include "w_hal_i2s.hpp"
@@ -58,6 +59,7 @@ enum class console_config_cmd_t : uint32_t
     SD_FORMAT,        // Format the SD card
     SMS_FREQ,         // SMS upload frequency
     ASSERT,           // Provides info assert
+    VERSION,          // Provides version info
     NUM_CMDS          // Number of Commands
 };
 
@@ -97,6 +99,7 @@ const char *console_cmd_lookup_table[] = {
     "SDFMT",      // SD_FORMAT
     "SMSFREQ",    // SMS_FREQ
     "ASSERT",     // ASSERT
+    "VERSION"     // VERSION
 };
 
 const char *console_cmd_description_table[] = {
@@ -132,7 +135,8 @@ const char *console_cmd_description_table[] = {
     "Apply settings to flash and reboot",              // APPLY_REBOOT
     "SD card format and reboot",                       // SD_FORMAT
     "SMS upload frequency in seconds",                 // SMS_FREQ
-    "Provides the information of assert"               // ASSERT
+    "Provides the information of assert",              // ASSERT
+    "Provides the version information",                // VERSION
 };
 
 // Ensure the length of the string table matches the enum
@@ -1290,6 +1294,14 @@ static void assert_info()
 }
 
 /**
+ * @brief Get the firmware version information
+ */
+static void fw_version_info()
+{
+    print_fw_version_information();
+}
+
+/**
  * @brief Handling of full command string
  *
  * @param p_cmd command string
@@ -1451,6 +1463,11 @@ void new_console_command_handler(const char *p_cmd, uint32_t length)
         // Command to get assert information
         case console_config_cmd_t::ASSERT:
             assert_info();
+            break;
+
+        // Command to get version information
+        case console_config_cmd_t::VERSION:
+            fw_version_info();
             break;
 
         // Unknown command sequence

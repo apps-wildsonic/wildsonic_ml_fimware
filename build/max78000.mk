@@ -17,7 +17,7 @@ endif
 .PHONY: all arm clean distclean riscv
 all: $(BUILD_DIR)/$(PROJECT)-combined.elf
 
-$(BUILD_DIR)/$(PROJECT)-combined.elf: $(BUILD_ARM_DIR)/$(PROJECT).0.elf $(BUILD_RV_DIR)/$(PROJECT).1.elf arm riscv
+$(BUILD_DIR)/$(PROJECT)-combined.elf: $(BUILD_ARM_DIR)/$(PROJECT).0.elf $(BUILD_RV_DIR)/$(PROJECT).1.elf arm riscv $(EXTRA_BUILD_DEPENDENCIES)
 	@arm-none-eabi-objcopy -I elf32-littlearm $(BUILD_ARM_DIR)/$(PROJECT).0.elf -O ihex $(BUILD_ARM_DIR)/$(PROJECT)-arm.hex
 	@arm-none-eabi-objcopy --only-keep-debug $(BUILD_ARM_DIR)/$(PROJECT).0.elf $(BUILD_ARM_DIR)/$(PROJECT).0.debug
 #	@cat $(BUILD_ARM_DIR)/$(PROJECT)-arm.hex | sed '/^:00000001FF/d' > $(BUILD_ARM_DIR)/$(PROJECT)-arm-cleaned.hex

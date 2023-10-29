@@ -4,6 +4,7 @@
 #include "globals.hpp"
 #include "shared.hpp"
 #include "trace.hpp"
+#include "version.hpp"
 
 #if __CORE__ == COMM_CORE
 #include "w_hal_gsm.hpp"
@@ -283,6 +284,10 @@ static void wait_for_other_cores_terminate()
  */
 int main()
 {
+#if __CORE__ == CORE_0
+    print_fw_version_information();
+#endif
+
     // Perform setup
     initialize();
     LOG_MSG(TraceFile::MAIN_CPP, "Initialization Complete\n");
