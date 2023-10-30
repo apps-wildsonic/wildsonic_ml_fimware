@@ -1195,6 +1195,14 @@ void CommTask::prepare_gsm_status_info()
                                  m_gsm_info.rsrp,
                                  m_gsm_info.rsrq);
 
+    // Save signal quality info to shared memory also
+    w_hal_gsm_get_signal_quality(shared_glbl.shared_gsm_signal_info.rssi,
+                                 shared_glbl.shared_gsm_signal_info.rxqual,
+                                 shared_glbl.shared_gsm_signal_info.rscp,
+                                 shared_glbl.shared_gsm_signal_info.ecno,
+                                 shared_glbl.shared_gsm_signal_info.rsrp,
+                                 shared_glbl.shared_gsm_signal_info.rsrq);
+
     // Setup for carrier date and time
     m_gsm_info.carrier_time_ms = MSEC_PER_SEC * w_hal_gsm_get_carrier_time();
 

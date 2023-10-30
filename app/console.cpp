@@ -59,6 +59,9 @@ enum class console_config_cmd_t : uint32_t
     SD_FORMAT,        // Format the SD card
     SMS_FREQ,         // SMS upload frequency
     ASSERT,           // Provides info assert
+    BATTERY_STATUS,   // Provides battery status
+    SIGNAL_QUALITY,   // Provides signal quality
+    STORAGE_FILLED,   // Provides number of bytes filled in SD card
     VERSION,          // Provides version info
     NUM_CMDS          // Number of Commands
 };
@@ -99,6 +102,9 @@ const char *console_cmd_lookup_table[] = {
     "SDFMT",      // SD_FORMAT
     "SMSFREQ",    // SMS_FREQ
     "ASSERT",     // ASSERT
+    "BATT",       // BATTERY_STATUS
+    "SIG",        // SIGNAL_QUALITY
+    "STOR",       // STORAGE_FILLED
     "VERSION"     // VERSION
 };
 
@@ -136,6 +142,9 @@ const char *console_cmd_description_table[] = {
     "SD card format and reboot",                       // SD_FORMAT
     "SMS upload frequency in seconds",                 // SMS_FREQ
     "Provides the information of assert",              // ASSERT
+    "Provides battery status",                         // BATTERY_STATUS
+    "Provides signal quality",                         // SIGNAL_QUALITY
+    "Provides number of bytes filled in SD card",      // STORAGE_FILLED
     "Provides the version information",                // VERSION
 };
 
@@ -1316,6 +1325,56 @@ static void assert_info()
 }
 
 /**
+ * @brief Get the battery status object
+ *
+ */
+static void get_battery_status()
+{
+    printf(
+        "Battery_voltage: %d, Battery_current: %d, Battery_remaining_capacity: "
+        "%d, Battery_full_charge_capacity: %d, Battery_average_current: %d, "
+        "Battery_time_to_empty: %d, Battery_average_power: %d, "
+        "Battery_temperature: %d\n",
+        shared_glbl.power_mgmt_info.voltage,
+        shared_glbl.power_mgmt_info.current,
+        shared_glbl.power_mgmt_info.remaining_capacity,
+        shared_glbl.power_mgmt_info.full_charge_capacity,
+        shared_glbl.power_mgmt_info.average_current,
+        shared_glbl.power_mgmt_info.time_to_empty,
+        shared_glbl.power_mgmt_info.average_power * 10,
+        ((shared_glbl.power_mgmt_info.temperature - 2732) / 10));
+}
+
+/**
+ * @brief Get the sd card storage status object
+ *
+ */
+static void get_sd_card_storage_status()
+{
+    printf("The total number of bytes written: %lld and the available space: "
+           "%lld\n",
+           shared_glbl.storage_info.total_bytes_written,
+           (shared_glbl.storage_info.total_sd_card_capacity -
+            shared_glbl.storage_info.total_bytes_written));
+}
+
+/**
+ * @brief Get the gsm signal quality object
+ *
+ */
+static void get_gsm_signal_quality()
+{
+    printf(" RSSI index: %d, BER: %d, RSCP: %d, ECNO :%d, RSRQ: %d, RSRP: "
+           "%d\n",
+           shared_glbl.shared_gsm_signal_info.rssi,
+           shared_glbl.shared_gsm_signal_info.rxqual,
+           shared_glbl.shared_gsm_signal_info.rscp,
+           shared_glbl.shared_gsm_signal_info.ecno,
+           shared_glbl.shared_gsm_signal_info.rsrq,
+           shared_glbl.shared_gsm_signal_info.rsrp);
+}
+
+/**
  * @brief Get the firmware version information
  */
 static void fw_version_info()
@@ -1394,6 +1453,10 @@ void new_console_command_handler(const char *p_cmd, uint32_t length)
         case console_config_cmd_t::SMS_FREQ:
             set_sms_upload_frequency(p_args, args_length);
             break;
+
+        case console_config_cmd_t::SIGNAL_QUALITY:
+            get_gsm_signal_quality();
+            break;
 #endif
 
 #if AUDIO_CORE != INVALID_CORE_NUM
@@ -1450,6 +1513,11 @@ void new_console_command_handler(const char *p_cmd, uint32_t length)
         case console_config_cmd_t::DAYS_OF_WEEK:
             set_recording_days_of_week(p_args, args_length);
             break;
+
+        // Command to get battery status information
+        case console_config_cmd_t::STORAGE_FILLED:
+            get_sd_card_storage_status();
+            break;
 #endif
 
         // Command to read or set system time
@@ -1485,6 +1553,11 @@ void new_console_command_handler(const char *p_cmd, uint32_t length)
         // Command to get assert information
         case console_config_cmd_t::ASSERT:
             assert_info();
+            break;
+
+        // Command to get battery status information
+        case console_config_cmd_t::BATTERY_STATUS:
+            get_battery_status();
             break;
 
         // Command to get version information

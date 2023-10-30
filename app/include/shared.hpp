@@ -39,6 +39,22 @@ struct shared_power_mgmt_info_st
 };
 
 /**
+ * @brief Structure containing GSM signal quality info
+ *
+ */
+struct shared_gsm_signal_info_st
+{
+    int32_t rssi;   // received signal strength indication
+    int32_t rxqual; // bit error rate
+    int32_t rscp;   // received signal code power
+    int32_t ecno;   // Ratio of received energy per
+                    // PN chip to the total received
+                    // power spectral density
+    int32_t rsrp;   // reference signal received power
+    int32_t rsrq;   // reference signal received quality
+};
+
+/**
  * @brief different shutdown stages
  *
  */
@@ -106,24 +122,27 @@ struct shared_t
     int                          core_init_done[NUM_CORES];
     int                          core_tasks_done[NUM_CORES];
     int                          core_shut_done[NUM_CORES];
-    DeviceConfig::config_page_st device_config;   // device configuration
-    shared_storage_info_st       storage_info;    // structure containing
-                                                  // Storage info
-    shared_power_mgmt_info_st    power_mgmt_info; // structure containing
-                                                  // power mgmt info
-    shared_assert_info_st shared_assert_info;     // Structure containing assert
-                                                  // info
-    shutdown_stage_t      shutdown_stage;         // enum containing different
-                                                  //  shutdown stages
-    int                   reboot_flag;            // flag to check
-                                                  // for tasks shutdown
-    int                   save_config_flag;       // flag is set
-                                                  // when apply and
-                                                  // reboot is entered
-                                                  // to flash the
-                                                  // device config
-    int                   format_sd_card_flag;    // needs to be
-                                                  // formatted on reboot
+    DeviceConfig::config_page_st device_config;          // device configuration
+    shared_storage_info_st       storage_info;           // structure containing
+                                                         // Storage info
+    shared_power_mgmt_info_st    power_mgmt_info;        // structure containing
+                                                         // power mgmt info
+    shared_gsm_signal_info_st    shared_gsm_signal_info; // Structure containing
+                                                         // gsm signal quality
+                                                         // information
+    shared_assert_info_st shared_assert_info;  // Structure containing assert
+                                               // info
+    shutdown_stage_t      shutdown_stage;      // enum containing different
+                                               //  shutdown stages
+    int                   reboot_flag;         // flag to check
+                                               // for tasks shutdown
+    int                   save_config_flag;    // flag is set
+                                               // when apply and
+                                               // reboot is entered
+                                               // to flash the
+                                               // device config
+    int                   format_sd_card_flag; // needs to be
+                                               // formatted on reboot
 };
 
 struct shared_buffers_t
