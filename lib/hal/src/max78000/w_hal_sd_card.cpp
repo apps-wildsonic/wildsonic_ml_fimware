@@ -93,9 +93,11 @@ static wHalErrorCode                 w_hal_sd_card_unmount()
  * filesystem doesn't match
  *
  * @param device_config device configuration
+ * @param p_time time variable to update
  * @return wHalErrorCode : return enum type error code value
  */
-wHalErrorCode w_hal_sd_card_init(DeviceConfig::config_page_st &device_config)
+wHalErrorCode w_hal_sd_card_init(DeviceConfig::config_page_st &device_config,
+                                 w_hal_rtc_time_st *           p_time)
 {
     p_device_config = &device_config;
 
@@ -111,6 +113,10 @@ wHalErrorCode w_hal_sd_card_init(DeviceConfig::config_page_st &device_config)
     const uint32_t data_bit_rate =
         DeviceConfig::get_data_bit_rate(device_config);
     disk_set_min_spi_frequency(data_bit_rate * 2);
+    if (p_time != nullptr)
+    {
+        disk_set_time_pointer(&p_time->time_seconds);
+    }
 
     // If mounting failed mount to default or unmount
     if ((err = f_mount(file_system, "", 1)) != FR_OK)
@@ -993,7 +999,7 @@ wHalErrorCode w_hal_sd_card_format()
         else
         {
             // Mount the SD card
-            w_hal_sd_card_init(*p_device_config);
+            w_hal_sd_card_init(*p_device_config, nullptr);
 
             // Set the label for the SD card
             f_setlabel("WILDSONIC");

@@ -335,8 +335,8 @@ inline time_t w_hal_rtc_timegm(tm *__time_pointer)
 /**
  * @brief Teardown of the RTC
  *
- * @return wHalErrorCode BUSY if teardown cannot be completed, No_ERROR
- * otherwise
+ * @return wHalErrorCode RTC_TERMINATION_FAILED if teardown cannot be completed,
+ * BUSY if busy, NO_ERROR otherwise
  */
 wHalErrorCode w_hal_rtc_teardown();
 

@@ -1411,7 +1411,9 @@ bool AudioTask::process_store_buffers()
             }
 
             // Update time finely
-            const w_hal_rtc_time_delta_st half_second_time_delta(0, 500);
+            const w_hal_rtc_time_delta_st half_second_time_delta(
+                0,
+                (NSEC_PER_SEC / 2));
             while (m_led_sample_counter >= half_second_samples)
             {
                 m_led_sample_counter -= half_second_samples;

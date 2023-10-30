@@ -59,7 +59,7 @@ static void                    hal_init()
 #endif
 
 #if __CORE__ == STORAGE_CORE
-    error_code = w_hal_sd_card_init(*DeviceConfig::p_page);
+    error_code = w_hal_sd_card_init(*DeviceConfig::p_page, &shared_glbl.time);
     SYSTEM_ASSERT_EQUAL(error_code, wHalErrorCode::NO_ERROR);
 #endif // __CORE__ == STORAGE_CORE
 

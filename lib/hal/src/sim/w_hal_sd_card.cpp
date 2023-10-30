@@ -59,9 +59,11 @@ w_hal_sd_card_validate_config(DeviceConfig::config_page_st &device_config,
  * filesystem doesn't match
  *
  * @param device_config device configuration
+ * @param p_time time variable to update
  * @return wHalErrorCode : return enum type error code value
  */
-wHalErrorCode w_hal_sd_card_init(DeviceConfig::config_page_st &device_config)
+wHalErrorCode w_hal_sd_card_init(DeviceConfig::config_page_st &device_config,
+                                 w_hal_rtc_time_st *           p_time)
 {
     file.open                         = false;
     file.remainingExpectedBytes       = 0;
