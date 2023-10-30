@@ -69,6 +69,9 @@ enum class shutdown_stage_t : uint8_t
  */
 struct shared_assert_info_st
 {
+    int                    core;             // The variable to store
+                                             // core number in
+                                             // which assert is occurred
     const char *           comparator;       // compare operator
                                              // expressed as a string
     const char *           expr1;            // first operand of test
@@ -83,6 +86,8 @@ struct shared_assert_info_st
     const char *           file;             // file in which assert occurred
     int                    line;             // line number in which
                                              // assert occurred
+    bool                   asserted;         // to check whether
+                                             // assert occurred or not
     bool                   assert_in_set;    // Flag to check whether
                                              // assert is in set or not
 };

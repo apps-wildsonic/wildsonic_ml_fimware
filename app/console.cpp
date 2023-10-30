@@ -1271,25 +1271,47 @@ static void sd_card_format()
  */
 static void assert_info()
 {
-    if (!shared_glbl.shared_assert_info.assert_in_set)
+    if (!shared_glbl.shared_assert_info.asserted)
     {
-        printf("ASSERT %s #%d: %s (Value:0x%llx) %s %s (Value:0x%llx)\n",
-               shared_glbl.shared_assert_info.file,
-               shared_glbl.shared_assert_info.line,
-               shared_glbl.shared_assert_info.expr1,
-               shared_glbl.shared_assert_info.value1,
-               shared_glbl.shared_assert_info.comparator,
-               shared_glbl.shared_assert_info.expr2,
-               shared_glbl.shared_assert_info.value2);
+        printf("There is no assert information \n");
     }
     else
     {
-        printf("ASSERT %s #%d: %s (Value:0x%llx) not in set of %lu values\n",
-               shared_glbl.shared_assert_info.file,
-               shared_glbl.shared_assert_info.line,
-               shared_glbl.shared_assert_info.expr1,
-               shared_glbl.shared_assert_info.value1,
-               shared_glbl.shared_assert_info.number_of_values);
+        if (shared_glbl.shared_assert_info.core != CORE_0)
+        {
+            printf("ASSERT IN CORE %d %s #%d\n",
+                   shared_glbl.shared_assert_info.core,
+                   shared_glbl.shared_assert_info.file,
+                   shared_glbl.shared_assert_info.line);
+        }
+        else
+        {
+            if (!shared_glbl.shared_assert_info.assert_in_set)
+            {
+                printf("ASSERT IN CORE %d %s #%d: %s (Value:0x%llx) %s %s "
+                       "(Value:0x%llx)\n",
+                       shared_glbl.shared_assert_info.core,
+                       shared_glbl.shared_assert_info.file,
+                       shared_glbl.shared_assert_info.line,
+                       shared_glbl.shared_assert_info.expr1,
+                       shared_glbl.shared_assert_info.value1,
+                       shared_glbl.shared_assert_info.comparator,
+                       shared_glbl.shared_assert_info.expr2,
+                       shared_glbl.shared_assert_info.value2);
+            }
+            else
+            {
+                printf("ASSERT IN CORE %d %s #%d: %s (Value:0x%llx) not in set "
+                       "of %lu "
+                       "values\n",
+                       shared_glbl.shared_assert_info.core,
+                       shared_glbl.shared_assert_info.file,
+                       shared_glbl.shared_assert_info.line,
+                       shared_glbl.shared_assert_info.expr1,
+                       shared_glbl.shared_assert_info.value1,
+                       shared_glbl.shared_assert_info.number_of_values);
+            }
+        }
     }
 }
 

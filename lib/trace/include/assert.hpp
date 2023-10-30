@@ -64,6 +64,7 @@
 
 /**
  * @brief Updates the assert information in shared global memory
+ * @param core core number in which assert is occurred
  * @param comparator compare operator expressed as a string
  * @param expr1 first operand of test condition expressed as string
  * @param expr2 second operand of test condition expressed as string
@@ -72,7 +73,8 @@
  * @param file file in which assert occurred
  * @param line line number in which assert occurred
  */
-void        update_shared_assert_info(const char *           comparator,
+void        update_shared_assert_info(int                    core,
+                                      const char *           comparator,
                                       const char *           expr1,
                                       const char *           expr2,
                                       unsigned long long int value1,
@@ -83,6 +85,7 @@ void        update_shared_assert_info(const char *           comparator,
 /**
  * @brief Fatal system error function
  * @tparam T type of value
+ * @param core core number in which assert is occurred
  * @param expr operand of test condition expressed as string
  * @param value value after evaluating expression
  * @param values set of values
@@ -90,7 +93,8 @@ void        update_shared_assert_info(const char *           comparator,
  * @param file file in which assert occurred
  * @param line line number in which assert occurred
  */
-void        update_shared_assert_in_set_info(const char *           expr,
+void        update_shared_assert_in_set_info(int                    core,
+                                             const char *           expr,
                                              unsigned long long int value,
                                              unsigned long long int number_of_values,
                                              const char *           file,
@@ -115,7 +119,8 @@ inline void _assert(const char *           comparator,
                     int                    line)
 {
 
-    update_shared_assert_info(comparator,
+    update_shared_assert_info(__CORE__,
+                              comparator,
                               expr1,
                               expr2,
                               value1,
@@ -230,6 +235,7 @@ inline void _assert_in_set(const char * expr,
     w_hal_system_set_error_led(true);
 
     update_shared_assert_in_set_info(
+        __CORE__,
         expr,
         static_cast<long long unsigned int>(value),
         static_cast<long long unsigned int>(number_of_values),
