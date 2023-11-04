@@ -6,9 +6,13 @@
 #include "device_config.hpp"
 #include "trace.hpp"
 
-static const bool I2S_PERIPHERAL_MASTER = true;
+#include <math.h>
 
-static const int  MAX_GAIN_TIMES_TEN =
+static const bool     I2S_PERIPHERAL_MASTER = true;
+
+static const uint32_t BIQUAD_QUALITY_FACTOR = 1; // Quality factor of an filter
+
+static const int      MAX_GAIN_TIMES_TEN =
     225; // Max Gain in multiple of ten in normal operation
 static const int MIN_GAIN_TIMES_TEN =
     0; // Min Gain in multiple of ten in normal operation
@@ -46,30 +50,65 @@ static const uint8_t  SGTL5000_REG_DATA_SIZE_BYTES    = 2;
  */
 enum class SGTL5000_CMD : uint16_t
 {
-    CHIP_ID            = 0x0000,
-    CHIP_DIG_POWER     = 0x0002,
-    CHIP_CLK_CTRL      = 0x0004,
-    CHIP_I2S_CTRL      = 0x0006,
-    CHIP_SSS_CTRL      = 0x000A,
-    CHIP_ADCDAC_CTRL   = 0x000E,
-    CHIP_DAC_VOL       = 0x0010,
-    CHIP_PAD_STRENGTH  = 0x0014,
-    CHIP_ANA_ADC_CTRL  = 0x0020,
-    CHIP_ANA_HP_CTRL   = 0x0022,
-    CHIP_ANA_CTRL      = 0x0024,
-    CHIP_LINREG_CTRL   = 0x0026,
-    CHIP_REF_CTRL      = 0x0028,
-    CHIP_MIC_CTRL      = 0x002A,
-    CHIP_LINE_OUT_CTRL = 0x002C,
-    CHIP_LINE_OUT_VOL  = 0x002E,
-    CHIP_ANA_POWER     = 0x0030,
-    CHIP_PLL_CTRL      = 0x0032,
-    CHIP_CLK_TOP_CTRL  = 0x0034,
-    CHIP_ANA_STATUS    = 0x0036,
-    CHIP_ANA_TEST1     = 0x0038,
-    CHIP_ANA_TEST2     = 0x003A,
-    CHIP_SHORT_CTRL    = 0x003C,
-    DAP_CONTROL        = 0x0100,
+    CHIP_ID                   = 0x0000,
+    CHIP_DIG_POWER            = 0x0002,
+    CHIP_CLK_CTRL             = 0x0004,
+    CHIP_I2S_CTRL             = 0x0006,
+    CHIP_SSS_CTRL             = 0x000A,
+    CHIP_ADCDAC_CTRL          = 0x000E,
+    CHIP_DAC_VOL              = 0x0010,
+    CHIP_PAD_STRENGTH         = 0x0014,
+    CHIP_ANA_ADC_CTRL         = 0x0020,
+    CHIP_ANA_HP_CTRL          = 0x0022,
+    CHIP_ANA_CTRL             = 0x0024,
+    CHIP_LINREG_CTRL          = 0x0026,
+    CHIP_REF_CTRL             = 0x0028,
+    CHIP_MIC_CTRL             = 0x002A,
+    CHIP_LINE_OUT_CTRL        = 0x002C,
+    CHIP_LINE_OUT_VOL         = 0x002E,
+    CHIP_ANA_POWER            = 0x0030,
+    CHIP_PLL_CTRL             = 0x0032,
+    CHIP_CLK_TOP_CTRL         = 0x0034,
+    CHIP_ANA_STATUS           = 0x0036,
+    CHIP_ANA_TEST1            = 0x0038,
+    CHIP_ANA_TEST2            = 0x003A,
+    CHIP_SHORT_CTRL           = 0x003C,
+    DAP_CONTROL               = 0x0100,
+    DAP_PEQ                   = 0x0102,
+    DAP_BASS_ENHANCE          = 0x0104,
+    DAP_BASS_ENHANCE_CTRL     = 0x0106,
+    DAP_AUDIO_EQ              = 0x0108,
+    DAP_SGTL_SURROUND         = 0x010A,
+    DAP_FILTER_COEF_ACCESS    = 0x010C,
+    DAP_COEF_WR_B0_MSB        = 0x010E,
+    DAP_COEF_WR_B0_LSB        = 0x0110,
+    DAP_AUDIO_EQ_BASS_BAND0   = 0x0116,
+    DAP_AUDIO_EQ_BAND1        = 0x0118,
+    DAP_AUDIO_EQ_BAND2        = 0x011A,
+    DAP_AUDIO_EQ_BAND3        = 0x011C,
+    DAP_AUDIO_EQ_TREBLE_BAND4 = 0x011E,
+    DAP_MAIN_CHAN             = 0x0120,
+    DAP_MIX_CHAN              = 0x0122,
+    DAP_AVC_CTRL              = 0x0124,
+    DAP_AVC_THRESHOLD         = 0x0126,
+    DAP_AVC_ATTACK            = 0x0128,
+    DAP_AVC_DECAY             = 0x012A,
+    DAP_COEF_WR_B1_MSB        = 0x012C,
+    DAP_COEF_WR_B1_LSB        = 0x012E,
+    DAP_COEF_WR_B2_MSB        = 0x0130,
+    DAP_COEF_WR_B2_LSB        = 0x0132,
+    DAP_COEF_WR_A1_MSB        = 0x0134,
+    DAP_COEF_WR_A1_LSB        = 0x0136,
+    DAP_COEF_WR_A2_MSB        = 0x0138,
+    DAP_COEF_WR_A2_LSB        = 0x013A,
+};
+
+enum class filter_type_t : uint32_t
+{
+    NONE,
+    LOW_PASS_FILTER,
+    HIGH_PASS_FILTER,
+    BAND_PASS_FILTER,
 };
 
 /**
@@ -418,6 +457,385 @@ union dap_control_st
         uint16_t rsvd1  : 11;
     } bits;
 };
+/**
+ * @brief Register address 0x0102
+ *
+ */
+union dap_peq_st
+{
+    uint16_t dw;
+    struct
+    {
+        uint16_t en    : 3;
+        uint16_t rsvd0 : 13;
+    } bits;
+};
+
+/**
+ * @brief Register address 0x0104
+ */
+union dap_bass_enhance_st
+{
+    uint16_t dw;
+    struct
+    {
+        uint16_t en         : 1;
+        uint16_t rsvd0      : 3;
+        uint16_t cutoff     : 3;
+        uint16_t rsvd1      : 1;
+        uint16_t bypass_hpf : 1;
+        uint16_t rsvd3      : 7;
+    } bits;
+};
+
+/**
+ * @brief Register address 0x0106
+ */
+union dap_bass_enhance_ctrl_st
+{
+    uint16_t dw;
+    struct
+    {
+        uint16_t bass_level : 7;
+        uint16_t rsvd0      : 1;
+        uint16_t lr_level   : 6;
+        uint16_t rsvd1      : 2;
+    } bits;
+};
+
+/**
+ * @brief Register address 0x0108
+ */
+union dap_audio_eq_st
+{
+    uint16_t dw;
+    struct
+    {
+        uint16_t en    : 2;
+        uint16_t rsvd0 : 14;
+    } bits;
+};
+
+/**
+ * @brief Register address 0x010A
+ */
+union dap_sgtl_surround_st
+{
+    uint16_t dw;
+    struct
+    {
+        uint16_t select     : 2;
+        uint16_t rsvd0      : 2;
+        uint16_t width_ctrl : 3;
+        uint16_t rsvd1      : 9;
+    } bits;
+};
+
+/**
+ * @brief Register address 0x010C
+ */
+union dap_filter_coef_access_st
+{
+    uint16_t dw;
+    struct
+    {
+        uint16_t index : 8;
+        uint16_t wr    : 1;
+        uint16_t rsvd0 : 7;
+    } bits;
+};
+
+/**
+ * @brief Register address 0x010E
+ */
+union dap_coef_wr_b0_msb_st
+{
+    uint16_t dw;
+    struct
+    {
+        uint16_t msb : 16;
+    } bits;
+};
+
+/**
+ * @brief Register address 0x0110
+ */
+union dap_coef_wr_b0_lsb_st
+{
+    uint16_t dw;
+    struct
+    {
+        uint16_t lsb   : 4;
+        uint16_t rsvd0 : 12;
+    } bits;
+};
+
+/**
+ * @brief Register address 0x0116
+ */
+union dap_audio_eq_bass_band0_st
+{
+    uint16_t dw;
+    struct
+    {
+        uint16_t volume : 7;
+        uint16_t rsvd0  : 9;
+    } bits;
+};
+
+/**
+ * @brief Register address 0x0118
+ */
+union dap_audio_eq_band1_st
+{
+    uint16_t dw;
+    struct
+    {
+        uint16_t volume : 7;
+        uint16_t rsvd0  : 9;
+    } bits;
+};
+
+/**
+ * @brief Register address 0x011A
+ */
+union dap_audio_eq_band2_st
+{
+    uint16_t dw;
+    struct
+    {
+        uint16_t volume : 7;
+        uint16_t rsvd0  : 9;
+    } bits;
+};
+
+/**
+ * @brief Register address 0x011C
+ */
+union dap_audio_eq_band3_st
+{
+    uint16_t dw;
+    struct
+    {
+        uint16_t volume : 7;
+        uint16_t rsvd0  : 9;
+    } bits;
+};
+
+/**
+ * @brief Register address 0x011E
+ */
+union dap_audio_eq_treble_band4_st
+{
+    uint16_t dw;
+    struct
+    {
+        uint16_t volume : 7;
+        uint16_t rsvd0  : 9;
+    } bits;
+};
+
+/**
+ * @brief Register address 0x0120
+ *
+ */
+union dap_main_chan_st
+{
+    uint16_t dw;
+    struct
+    {
+        uint16_t vol : 16;
+    } bits;
+};
+
+/**
+ * @brief Register address 0x0122
+ *
+ */
+union dap_mix_chan_st
+{
+    uint16_t dw;
+    struct
+    {
+        uint16_t vol : 16;
+    } bits;
+};
+
+/**
+ * @brief Register address 0x0124
+ *
+ */
+union dap_avc_ctrl_st
+{
+    uint16_t dw;
+    struct
+    {
+        uint16_t en            : 1;
+        uint16_t rsvd0         : 4;
+        uint16_t hard_limit_en : 1;
+        uint16_t rsvd1         : 2;
+        uint16_t lbi_response  : 2;
+        uint16_t rsvd2         : 2;
+        uint16_t max_gain      : 2;
+        uint16_t rsvd3         : 1;
+        uint16_t rsvd4         : 1;
+
+    } bits;
+};
+
+/**
+ * @brief Register address 0x0126
+ *
+ */
+union dap_avc_threshold_st
+{
+    uint16_t dw;
+    struct
+    {
+        uint16_t thresh : 16;
+    } bits;
+};
+
+/**
+ * @brief Register address 0x0128
+ *
+ */
+union dap_avc_attack_st
+{
+    uint16_t dw;
+    struct
+    {
+        uint16_t rate  : 12;
+        uint16_t rsvd0 : 4;
+    } bits;
+};
+
+/**
+ * @brief Register address 0x012A
+ *
+ */
+union dap_avc_decay_st
+{
+    uint16_t dw;
+    struct
+    {
+        uint16_t rate  : 12;
+        uint16_t rsvd0 : 4;
+    } bits;
+};
+
+/**
+ * @brief Register address 0x012C
+ */
+union dap_coef_wr_b1_msb_st
+{
+    uint16_t dw;
+    struct
+    {
+        uint16_t msb : 16;
+    } bits;
+};
+
+/**
+ * @brief Register address 0x012E
+ */
+union dap_coef_wr_b1_lsb_st
+{
+    uint16_t dw;
+    struct
+    {
+        uint16_t lsb   : 4;
+        uint16_t rsvd0 : 12;
+    } bits;
+};
+
+/**
+ * @brief Register address 0x0130
+ */
+union dap_coef_wr_b2_msb_st
+{
+    uint16_t dw;
+    struct
+    {
+        uint16_t msb : 16;
+    } bits;
+};
+
+/**
+ * @brief Register address 0x0132
+ */
+union dap_coef_wr_b2_lsb_st
+{
+    uint16_t dw;
+    struct
+    {
+        uint16_t lsb   : 4;
+        uint16_t rsvd0 : 12;
+    } bits;
+};
+
+/**
+ * @brief Register address 0x0134
+ */
+union dap_coef_wr_a1_msb_st
+{
+    uint16_t dw;
+    struct
+    {
+        uint16_t msb : 16;
+    } bits;
+};
+
+/**
+ * @brief Register address 0x0136
+ */
+union dap_coef_wr_a1_lsb_st
+{
+    uint16_t dw;
+    struct
+    {
+        uint16_t lsb   : 4;
+        uint16_t rsvd0 : 12;
+    } bits;
+};
+
+/**
+ * @brief Register address 0x0138
+ */
+union dap_coef_wr_a2_msb_st
+{
+    uint16_t dw;
+    struct
+    {
+        uint16_t msb : 16;
+    } bits;
+};
+
+/**
+ * @brief Register address 0x0140
+ */
+union dap_coef_wr_a2_lsb_st
+{
+    uint16_t dw;
+    struct
+    {
+        uint16_t lsb   : 4;
+        uint16_t rsvd0 : 12;
+    } bits;
+};
+
+/**
+ * @brief biquad filter coefficients
+ *
+ */
+struct biquad_filter_st
+{
+    int32_t B0;
+    int32_t B1;
+    int32_t B2;
+    int32_t A1;
+    int32_t A2;
+};
 
 static uint32_t i2s_sample_length;
 
@@ -490,6 +908,146 @@ static void i2c_write(SGTL5000_CMD address, uint16_t word)
         true);
 
     SYSTEM_ASSERT_EQUAL(error, wHalErrorCode::I2C_WRITE_COMPLETE);
+}
+
+/**
+ * @brief Get the quantized value of the coefficient
+ *
+ * @param coeff : Coefficient which need to be quantized
+ * @return float : The quantized value of the coefficient
+ */
+static float get_quantized_value(float coeff)
+{
+    if (coeff >= 0)
+    {
+        coeff = (floor(coeff * pow(2, 19) + 0.5));
+    }
+    else
+    {
+        coeff = (ceil(coeff * pow(2, 19) + 0.5));
+    }
+    return coeff;
+}
+
+/**
+ * @brief To calculate the biquad filter coefficients
+ *
+ * @param filter_type : The type of the filter i.e LPF/HPF/BPF
+ * @param fc : Cut off frequency for the filtering
+ * @param fs : Sampling rate
+ * @param biquad_filter[out] : biquad filter coefficients
+ */
+static void calc_biquad(filter_type_t     filter_type,
+                        float             fc,
+                        uint64_t          fs,
+                        biquad_filter_st &biquad_filter)
+{
+    float W0 = 2 * PI * fc / fs;
+    float alpha =
+        sinf(W0) * sinh((log(2) / 2) * BIQUAD_QUALITY_FACTOR * W0 / sinf(W0));
+    float a0 = 0, a1 = 0, a2 = 0, b0 = 0, b1 = 0, b2 = 0;
+
+    switch (filter_type)
+    {
+        case filter_type_t::LOW_PASS_FILTER: // LOW_PASS_FILTER
+        {
+            a0 = 1.0F + alpha;
+            a1 = get_quantized_value((((2.0F * cosf(W0)) / a0) / 2));
+            a2 = get_quantized_value((((alpha - 1.0F) / a0) / 2));
+            b0 = get_quantized_value(((((1.0F - cosf(W0)) / 2.0F) / a0) / 2));
+            b1 = get_quantized_value((((1.0F - cosf(W0)) / a0) / 2));
+            b2 = b0;
+            break;
+        }
+        case filter_type_t::HIGH_PASS_FILTER: // HIGH_PASS_FILTER
+        {
+            a0 = 1.0F + alpha;
+            a1 = get_quantized_value((((2.0F * cosf(W0)) / a0) / 2));
+            a2 = get_quantized_value((((alpha - 1.0F) / a0) / 2));
+            b0 = get_quantized_value(((((1.0F + cosf(W0)) / 2.0F) / a0) / 2));
+            b1 = get_quantized_value(-(((1.0F + cosf(W0)) / a0) / 2));
+            b2 = b0;
+            break;
+        }
+        case filter_type_t::BAND_PASS_FILTER: // BAND_PASS_FILTER
+        {
+            a0 = 1.0F + alpha;
+            a1 = get_quantized_value((((2.0F * cosf(W0)) / a0) / 2));
+            a2 = get_quantized_value((((alpha - 1.0F) / a0) / 2));
+            b0 = get_quantized_value(((alpha / a0) / 2));
+            b1 = 0;
+            b2 = -b0;
+            break;
+        }
+        default:
+        {
+            break;
+        }
+    }
+
+    biquad_filter.A1 = static_cast<int32_t>(a1);
+    biquad_filter.A2 = static_cast<int32_t>(a2);
+    biquad_filter.B0 = static_cast<int32_t>(b0);
+    biquad_filter.B1 = static_cast<int32_t>(b1);
+    biquad_filter.B2 = static_cast<int32_t>(b2);
+}
+
+/**
+ * @brief Set the biquad filter coefficient object
+ *
+ * @param biquad_filter[out] : biquad filter coefficients
+ */
+void static set_biquad_filter_coef(biquad_filter_st &biquad_filter)
+{
+    dap_coef_wr_b0_msb_st dap_coef_wr_b0_msb;
+    dap_coef_wr_b0_msb.dw       = 0;
+    dap_coef_wr_b0_msb.bits.msb = biquad_filter.B0 >> 4;
+    i2c_write(SGTL5000_CMD::DAP_COEF_WR_B0_MSB, dap_coef_wr_b0_msb.dw);
+
+    dap_coef_wr_b0_lsb_st dap_coef_wr_b0_lsb;
+    dap_coef_wr_b0_lsb.dw       = 0;
+    dap_coef_wr_b0_lsb.bits.lsb = biquad_filter.B0;
+    i2c_write(SGTL5000_CMD::DAP_COEF_WR_B0_LSB, dap_coef_wr_b0_lsb.dw);
+
+    dap_coef_wr_b1_msb_st dap_coef_wr_b1_msb;
+    dap_coef_wr_b1_msb.dw       = 0;
+    dap_coef_wr_b1_msb.bits.msb = biquad_filter.B1 >> 4;
+    i2c_write(SGTL5000_CMD::DAP_COEF_WR_B1_MSB, dap_coef_wr_b1_msb.dw);
+
+    dap_coef_wr_b1_lsb_st dap_coef_wr_b1_lsb;
+    dap_coef_wr_b1_lsb.dw       = 0;
+    dap_coef_wr_b1_lsb.bits.lsb = biquad_filter.B1;
+    i2c_write(SGTL5000_CMD::DAP_COEF_WR_B1_LSB, dap_coef_wr_b1_lsb.dw);
+
+    dap_coef_wr_b2_msb_st dap_coef_wr_b2_msb;
+    dap_coef_wr_b2_msb.dw       = 0;
+    dap_coef_wr_b2_msb.bits.msb = biquad_filter.B2 >> 4;
+    i2c_write(SGTL5000_CMD::DAP_COEF_WR_B2_MSB, dap_coef_wr_b2_msb.dw);
+
+    dap_coef_wr_b2_lsb_st dap_coef_wr_b2_lsb;
+    dap_coef_wr_b2_lsb.dw       = 0;
+    dap_coef_wr_b2_lsb.bits.lsb = biquad_filter.B2;
+    i2c_write(SGTL5000_CMD::DAP_COEF_WR_B2_LSB, dap_coef_wr_b2_lsb.dw);
+
+    dap_coef_wr_a1_msb_st dap_coef_wr_a1_msb;
+    dap_coef_wr_a1_msb.dw       = 0;
+    dap_coef_wr_a1_msb.bits.msb = biquad_filter.A1 >> 4;
+    i2c_write(SGTL5000_CMD::DAP_COEF_WR_A1_MSB, dap_coef_wr_a1_msb.dw);
+
+    dap_coef_wr_a1_lsb_st dap_coef_wr_a1_lsb;
+    dap_coef_wr_a1_lsb.dw       = 0;
+    dap_coef_wr_a1_lsb.bits.lsb = biquad_filter.A1;
+    i2c_write(SGTL5000_CMD::DAP_COEF_WR_A1_LSB, dap_coef_wr_a1_lsb.dw);
+
+    dap_coef_wr_a2_msb_st dap_coef_wr_a2_msb;
+    dap_coef_wr_a2_msb.dw       = 0;
+    dap_coef_wr_a2_msb.bits.msb = biquad_filter.A2 >> 4;
+    i2c_write(SGTL5000_CMD::DAP_COEF_WR_A2_MSB, dap_coef_wr_a2_msb.dw);
+
+    dap_coef_wr_a2_lsb_st dap_coef_wr_a2_lsb;
+    dap_coef_wr_a2_lsb.dw       = 0;
+    dap_coef_wr_a2_lsb.bits.lsb = biquad_filter.A2;
+    i2c_write(SGTL5000_CMD::DAP_COEF_WR_A2_LSB, dap_coef_wr_a2_lsb.dw);
 }
 
 /**
@@ -633,11 +1191,29 @@ w_hal_i2s_init_peripheral(DeviceConfig::config_page_st &device_config)
         i2c_write(SGTL5000_CMD::CHIP_ANA_POWER, chip_ana_power.dw);
     }
 
+    uint8_t          biquad_filter_en, num_filters, bandpass_filter;
+    biquad_filter_st biquad_filter;
+
+    memset(&biquad_filter, 0, sizeof(biquad_filter));
+
+    // Checking whether to enable the filter or not
+    if ((device_config.upper_cutoff_frequency ==
+         device_config.sampling_rate / 2) &&
+        (device_config.lower_cutoff_frequency == 0))
+    {
+        biquad_filter_en = 0;
+    }
+    else
+    {
+        biquad_filter_en = 1;
+    }
+
     // power up all digital stuff
     chip_dig_power_st chip_dig_power;
     chip_dig_power.dw                   = 0;
     chip_dig_power.bits.adc_powerup     = 1;
     chip_dig_power.bits.i2s_out_powerup = 1;
+    chip_dig_power.bits.dap_powerup     = biquad_filter_en;
     i2c_write(SGTL5000_CMD::CHIP_DIG_POWER, chip_dig_power.dw);
 
     w_hal_system_delay_ms(400);
@@ -764,19 +1340,142 @@ w_hal_i2s_init_peripheral(DeviceConfig::config_page_st &device_config)
     i2c_write(SGTL5000_CMD::CHIP_I2S_CTRL, i2s_ctrl_reg.dw);
 
     chip_sss_ctrl_st chip_sss_ctrl;
-    chip_sss_ctrl.dw              = 0;
-    chip_sss_ctrl.bits.i2s_select = 0; // ADC -> I2S_DOUT
+    chip_sss_ctrl.dw = 0;
+    if (biquad_filter_en)
+    {
+        chip_sss_ctrl.bits.i2s_select = 3; // DAP -> I2S_DOUT
+    }
+    else
+    {
+        chip_sss_ctrl.bits.i2s_select = 0; // ADC -> I2S_DOUT
+    }
+    chip_sss_ctrl.bits.dap_select = 0; // ADC->DAP
     chip_sss_ctrl.bits.i2s_lrswap = 0; // Left and Right Channels
                                        // for I2S_DOUT not swapped
-    chip_sss_ctrl.bits.dac_select = 1; // I2S_IN -> DAC (Not used)
     i2c_write(SGTL5000_CMD::CHIP_SSS_CTRL, chip_sss_ctrl.dw);
 
-    // Disable Digital Audio Processing
+    // Enable or disable Digital Audio Processing
     dap_control_st dap_control;
     dap_control.dw          = 0;
-    dap_control.bits.dap_en = 0;
+    dap_control.bits.dap_en = biquad_filter_en;
     dap_control.bits.mix_en = 0;
     i2c_write(SGTL5000_CMD::DAP_CONTROL, dap_control.dw);
+
+    // Enable or disable filter
+    dap_audio_eq_st dap_audio_eq;
+    dap_audio_eq.dw      = 0;
+    dap_audio_eq.bits.en = biquad_filter_en;
+    i2c_write(SGTL5000_CMD::DAP_AUDIO_EQ, dap_audio_eq.dw);
+
+    // Checking number of filters needed
+    if ((device_config.upper_cutoff_frequency <
+         device_config.sampling_rate / 2) &&
+        (device_config.lower_cutoff_frequency > 0))
+    {
+        num_filters     = 7;    // Enable 7 filters as 3 for
+                                // LPF and HPF, 1 for BPF
+        bandpass_filter = true; // Band pass filter is enabled
+    }
+    else
+    {
+        num_filters     = 3;
+        bandpass_filter = false;
+    }
+
+    // enable 7 band PEQ
+    dap_peq_st dap_peq;
+    dap_peq.dw      = 0;
+    dap_peq.bits.en = num_filters; // it enables total number of filters needed
+    i2c_write(SGTL5000_CMD::DAP_PEQ, dap_peq.dw);
+
+    if (bandpass_filter)
+    {
+        filter_type_t filter_type;
+        uint32_t      cutoff_freq;
+        for (uint8_t filter_index = 0; filter_index < num_filters;
+             filter_index++)
+        {
+            if (filter_index < 3)
+            {
+                filter_type = filter_type_t::LOW_PASS_FILTER;
+                cutoff_freq = device_config.upper_cutoff_frequency;
+            }
+            else if (filter_index < 6)
+            {
+                filter_type = filter_type_t::HIGH_PASS_FILTER;
+                cutoff_freq = device_config.lower_cutoff_frequency;
+            }
+            else
+            {
+                filter_type = filter_type_t::BAND_PASS_FILTER;
+                cutoff_freq = (device_config.upper_cutoff_frequency +
+                               device_config.lower_cutoff_frequency) /
+                              2;
+            }
+
+            calc_biquad(filter_type,
+                        cutoff_freq,
+                        device_config.sampling_rate,
+                        biquad_filter);
+
+            set_biquad_filter_coef(biquad_filter);
+
+            // Loading filter values for num_filters
+            dap_filter_coef_access_st dap_filter_coef_access;
+            dap_filter_coef_access.dw         = 0;
+            dap_filter_coef_access.bits.index = filter_index;
+            dap_filter_coef_access.bits.wr    = 0x1;
+            i2c_write(SGTL5000_CMD::DAP_FILTER_COEF_ACCESS,
+                      dap_filter_coef_access.dw);
+        }
+    }
+    else
+    {
+        if (device_config.upper_cutoff_frequency <
+            device_config.sampling_rate / 2)
+        {
+            // Loading filter values for num_filters
+            for (uint8_t filter_index = 0; filter_index < num_filters;
+                 filter_index++)
+            {
+                calc_biquad(filter_type_t::LOW_PASS_FILTER,
+                            device_config.upper_cutoff_frequency,
+                            device_config.sampling_rate,
+                            biquad_filter);
+
+                set_biquad_filter_coef(biquad_filter);
+
+                dap_filter_coef_access_st dap_filter_coef_access;
+                dap_filter_coef_access.dw         = 0;
+                dap_filter_coef_access.bits.index = filter_index;
+                dap_filter_coef_access.bits.wr    = 0x1;
+                i2c_write(SGTL5000_CMD::DAP_FILTER_COEF_ACCESS,
+                          dap_filter_coef_access.dw);
+            }
+        }
+
+        if (device_config.lower_cutoff_frequency > 0)
+        {
+            // Loading filter values for num_filters
+            for (uint8_t filter_index = 0; filter_index < num_filters;
+                 filter_index++)
+            {
+                calc_biquad(filter_type_t::HIGH_PASS_FILTER,
+                            device_config.lower_cutoff_frequency,
+                            device_config.sampling_rate,
+                            biquad_filter);
+
+                set_biquad_filter_coef(biquad_filter);
+
+                dap_filter_coef_access_st dap_filter_coef_access;
+                dap_filter_coef_access.dw         = 0;
+                dap_filter_coef_access.bits.index = filter_index;
+                dap_filter_coef_access.bits.wr    = 0x1;
+                i2c_write(SGTL5000_CMD::DAP_FILTER_COEF_ACCESS,
+                          dap_filter_coef_access.dw);
+            }
+        }
+    }
 
     // Set ADC_Gain
     uint8_t              ADC_Gain = 0, adc_vol_m6db = 0;

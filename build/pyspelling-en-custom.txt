@@ -11,10 +11,12 @@ ascii
 att
 ber
 binpack
+biquad
 bitwise
 bool
 boolean
 bootloader
+bpf
 bq
 bsnl
 bson
@@ -63,6 +65,7 @@ cusatp
 CUSD
 cwd
 dac
+dap
 datetime
 db
 dequeue
@@ -79,6 +82,7 @@ enum
 enqueue
 eps
 expr
+fc
 ffff
 fifo
 filesystem
@@ -89,6 +93,7 @@ FsFile
 fthr
 func
 fw
+GEQ
 globals
 gpio
 gprs
@@ -118,6 +123,7 @@ isr
 issi
 jio
 loopback
+lpf
 lrclk
 lte
 lteq
@@ -145,6 +151,7 @@ param
 pcm
 pdn
 pdp
+peq
 personalization
 pll
 plmn
@@ -157,6 +164,7 @@ ptr
 pwr
 qpi
 qspi
+quantized
 rect
 req
 riff

@@ -665,7 +665,18 @@ static void set_sms_upload_frequency(const char * p_args,
  */
 static void set_sampling_frequency(const char *p_args, const size_t args_length)
 {
+    uint32_t old = DeviceConfig::p_page->sampling_rate;
+
     set_value(p_args, args_length, DeviceConfig::p_page->sampling_rate);
+
+    if ((old != DeviceConfig::p_page->sampling_rate) &&
+        (DeviceConfig::p_page->upper_cutoff_frequency == (old / 2)))
+    {
+        DeviceConfig::p_page->upper_cutoff_frequency =
+            DeviceConfig::p_page->sampling_rate / 2;
+        printf("\nUpper cutoff frequency adjusted to %d\n",
+               DeviceConfig::p_page->upper_cutoff_frequency);
+    }
 }
 
 /**

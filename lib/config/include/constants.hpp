@@ -4,6 +4,8 @@
 #include <climits>
 #include <stdint.h>
 
+static const float        PI                       = 3.14159265;
+
 static constexpr uint32_t BITS_PER_DWORD_LOG2      = 5;
 static constexpr uint32_t BITS_PER_DWORD           = (1 << BITS_PER_DWORD_LOG2);
 
