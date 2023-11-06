@@ -11,7 +11,7 @@
 /***** Definitions *****/
 
 static const uint32_t SSEC_ALARM_TICKS_PER_SEC = 4096;
-static const uint32_t ALARMS_PER_SECOND        = 128;
+static const uint32_t ALARMS_PER_SECOND        = 512;
 static_assert(
     (SSEC_ALARM_TICKS_PER_SEC % ALARMS_PER_SECOND) == 0,
     "SSEC_ALARM_TICKS_PER_SEC must be divisible by ALARMS_PER_SECOND");

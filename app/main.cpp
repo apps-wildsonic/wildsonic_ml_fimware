@@ -207,7 +207,7 @@ static void initialize()
     glbl.task_manager.add_task(glbl.ocm_task);
 #endif
 #if __CORE__ == STORAGE_CORE
-    glbl.task_manager.add_task(glbl.storage_task);
+    glbl.task_manager.add_task(glbl.storage_task, 2);
 #endif
 
     hal_post_init();

@@ -821,6 +821,7 @@ void AudioTask::allocate_buffers_to_hal()
     }
 
     while ((m_num_buffers_in_hal < MAX_BUFFERS_IN_HAL) &&
+           (m_num_buffers_audio_fill_to_ocm < MAX_BUFFERS_AUDIO_FILL_TO_OCM) &&
            !m_no_more_record_intervals)
     {
         record_interval_tracker_st &record_interval_tracker =
@@ -1566,9 +1567,9 @@ TaskErrorCode AudioTask::run()
     bool          queued;
 
     handle_responses(hadResponse, waitingForResponse);
+    queued = process_audio_samples() || queued;
     queued = process_store_buffers();
     queued = process_ocm_reads() || queued;
-    queued = process_audio_samples() || queued;
 
     if (!hadResponse && !queued)
     {

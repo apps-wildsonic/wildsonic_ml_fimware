@@ -47,15 +47,21 @@ class AudioTask :
 
     static const uint32_t MAX_BUFFERS_IN_HAL              = 5;
 
-    static const uint32_t MAX_BUFFERS_OCM_TO_COMM_STORAGE = 3;
-    static const uint32_t MAX_ACTIVE_COMM_REQUESTS        = 3;
-    static const uint32_t MAX_ACTIVE_STORAGE_REQUESTS     = 3;
+    static const uint32_t MAX_BUFFERS_AUDIO_FILL_TO_OCM   = 6;
+    static const uint32_t MAX_BUFFERS_OCM_TO_COMM_STORAGE = 4;
+    static const uint32_t MAX_ACTIVE_COMM_REQUESTS        = 4;
+    static const uint32_t MAX_ACTIVE_STORAGE_REQUESTS     = 4;
 
     static const uint32_t OCM_LOW_SPACE_THRESHOLD         = 4 * BUFFER_SIZE;
 
     static const uint32_t MAX_NUM_RECORD_INTERVALS        = 6;
 
     static const uint32_t NS_PRECISION_BITS               = 20;
+
+    static_assert(MAX_BUFFERS_AUDIO_FILL_TO_OCM +
+                          MAX_BUFFERS_OCM_TO_COMM_STORAGE ==
+                      NUM_BUFFERS,
+                  "Number of buffers must equal sum of buffers in each stage");
 
     /**
      * @brief Audio fill routine state machine state

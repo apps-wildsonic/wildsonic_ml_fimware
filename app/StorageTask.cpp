@@ -684,6 +684,7 @@ void StorageTask::initialize(queues_info_t &queues_info)
 
     m_abort_requests          = false;
 
+    m_file_flush_close        = false;
     m_write_bytes_in_progress = 0;
     m_unflushed_write_bytes   = 0;
     m_unflushed_trace_bytes   = 0;
@@ -883,15 +884,13 @@ bool StorageTask::check_new_folder()
  * @brief
  * Check if a buffer has been fully processed.
  * If so, send response for request.
- *
- * @return true if buffer has been fully processed
  */
-bool StorageTask::check_send_request_response()
+void StorageTask::check_send_request_response()
 {
     if (m_request_tracker.num_requests == 0)
     {
         SYSTEM_ASSERT_EQUAL(m_request_tracker.current_offset_in_buffer, 0);
-        return false;
+        return;
     }
 
     storage_request_id_t storage_request_id = m_request_tracker.request_id[0];
@@ -901,15 +900,16 @@ bool StorageTask::check_send_request_response()
         &m_p_storage_msgs[storage_request_id];
     uint16_t current_request_length = p_storage_request->get_buffer_length();
 
-    bool     flush                  = false;
-
     if (m_request_tracker.current_offset_in_buffer >= current_request_length)
     {
         m_request_tracker.current_offset_in_buffer -= current_request_length;
 
         p_storage_request->set_status(MsgStatus::GOOD);
 
-        flush = p_storage_request->is_flush();
+        if (p_storage_request->is_flush())
+        {
+            m_file_flush_close = true;
+        }
 
         m_p_storage_response_queue->push(m_request_tracker.request_id[0]);
 
@@ -924,8 +924,57 @@ bool StorageTask::check_send_request_response()
 
         m_request_tracker.num_requests--;
     }
+}
 
-    return flush;
+/**
+ * @brief
+ * Check if any buffers are completed so that their respective
+ * requests can be sent back
+ */
+void StorageTask::check_current_write_buffers_and_send_response()
+{
+    // Check if any buffers are done
+    for (uint32_t index = 0; index < MAX_DEQUEUED_REQUESTS; index++)
+    {
+        if (m_request_tracker.num_requests == 0)
+        {
+            break;
+        }
+
+        // Check if the first buffer is done
+        storage_request_id_t storage_request_id =
+            m_request_tracker.request_id[0];
+        SYSTEM_ASSERT_NOT_EQUAL(storage_request_id, INVALID_STORAGE_MSG_ID);
+
+        const StorageRequestMsg *p_storage_request =
+            &m_p_storage_msgs[storage_request_id];
+
+        buffer_id_t buffer_id;
+        uint16_t    buffer_length;
+        p_storage_request->get_buffer(buffer_id, buffer_length);
+
+        // If not all the bytes in the buffer were issued to the sd card, then
+        // the buffer cannot be done as we have more requests to send to the
+        // sd card.
+        if (m_request_tracker.current_offset_in_buffer < buffer_length)
+        {
+            break;
+        }
+
+        const uint8_t *p_buffer = get_buffer_address(buffer_id);
+        wHalErrorCode  buffer_error =
+            w_hal_sd_card_get_write_buffer_status(p_buffer, buffer_length);
+
+        if (buffer_error == wHalErrorCode::BUSY)
+        {
+            break;
+        }
+
+        // Buffer can be reused in the system
+        SYSTEM_ASSERT_EQUAL(buffer_error, wHalErrorCode::NO_ERROR);
+
+        check_send_request_response();
+    }
 }
 
 /**
@@ -1170,16 +1219,23 @@ TaskErrorCode StorageTask::run()
     TaskErrorCode task_error = TaskErrorCode::NoError;
     wHalErrorCode error;
 
-    // Handle saving of trace log
-    if (handle_save_trace_log())
+    error = w_hal_sd_card_handler();
+    if (error == wHalErrorCode::BUSY)
     {
+        // Check if any buffers are done
+        if (m_request_tracker.state == State::WAIT_FOR_WRITE_FILE)
+        {
+            check_current_write_buffers_and_send_response();
+        }
+
         // Trace log is busy. Don't do anything else until it is clear.
         return task_error;
     }
 
-    error = w_hal_sd_card_handler();
-    if (error == wHalErrorCode::BUSY)
+    // Handle saving of trace log
+    if (handle_save_trace_log())
     {
+        // Trace log is busy. Don't do anything else until it is clear.
         return task_error;
     }
 
@@ -1570,25 +1626,25 @@ TaskErrorCode StorageTask::run()
 
             if (error == wHalErrorCode::BUSY)
             {
+                check_current_write_buffers_and_send_response();
                 break;
             }
 
-            // Update the bytes written for precision here.
-            m_unflushed_write_bytes += m_write_bytes_in_progress;
-            m_write_bytes_in_progress = 0;
-
-            m_request_tracker.state   = State::SEND_RESPONSE;
+            m_request_tracker.state = State::SEND_RESPONSE;
         }
         // FALL-THROUGH
         case State::SEND_RESPONSE:
         {
             // Send response up to many times, once for current and
             // next request
-            bool flush = false;
             for (uint32_t index = 0; index < MAX_DEQUEUED_REQUESTS; index++)
             {
-                flush = check_send_request_response() || flush;
+                check_send_request_response();
             }
+
+            // Update the bytes written for precision here.
+            m_unflushed_write_bytes += m_write_bytes_in_progress;
+            m_write_bytes_in_progress = 0;
 
             SYSTEM_ASSERT_LT(m_request_tracker.current_offset_in_buffer,
                              BUFFER_SIZE);
@@ -1602,10 +1658,11 @@ TaskErrorCode StorageTask::run()
 
             if ((m_file_tracker.bytes_written_in_file ==
                  m_total_wav_file_size) ||
-                flush)
+                m_file_flush_close)
             {
                 m_request_tracker.state = State::CLOSE_FILE;
                 m_last_flush_time       = current_flush_time;
+                m_file_flush_close      = false;
                 break;
             }
             else if (((m_file_tracker.bytes_written_in_file %

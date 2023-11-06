@@ -11235,6 +11235,11 @@ wHalErrorCode w_hal_gsm_teardown()
  */
 wHalErrorCode w_hal_gsm_sleep(bool sleep)
 {
+    if (init_tracker.gsm_sleep_flag == sleep)
+    {
+        return wHalErrorCode::NO_ERROR;
+    }
+
     wHalErrorCode error = wHalErrorCode::BUSY;
     error               = w_hal_gsm_handler();
 

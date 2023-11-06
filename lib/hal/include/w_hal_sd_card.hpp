@@ -208,6 +208,18 @@ wHalErrorCode w_hal_sd_card_write_to_file(const void * p_buffers[],
                                           wFileHandle  file_handle);
 
 /**
+ * @brief : Get the status of the write buffer (whether it is still being used
+ * or not)
+ *
+ * @param p_buffer : Pointer to data buffer
+ * @param buffer_size : Size of the data buffer
+ * @return wHalErrorCode : BUSY if buffer is still being used, NO_ERROR
+ * otherwise
+ */
+wHalErrorCode w_hal_sd_card_get_write_buffer_status(const void * p_buffer,
+                                                    unsigned int buffer_size);
+
+/**
  * @brief : Write the data of the buffer into the file
  *
  * @param p_buffer : Pointer to data buffer

@@ -165,12 +165,33 @@ static void service_dma_reload_buffer()
             const mxc_dma_ch_regs_t *p_dma_ch_regs =
                 MXC_DMA_GetCHRegs(current_dma_channel);
 
-            bool stop_dma = false;
+            // Pause DMA to set up next buffer in DMA
+            stop_current_dma();
 
-            // First try to add reload values without stopping DMA.
-            // If the DMA is not close to the end of the buffer, then it is safe
-            // to add the reload values without stopping the DMA.
-            if (p_dma_ch_regs->cnt > 256)
+            // Check if buffer was completed
+            if (p_dma_ch_regs->cnt == 0)
+            {
+                // Buffer was completed. Add buffer to filled queue
+                i2s_buffer_info[current_buffer_state_index].state =
+                    i2s_buffer_state_t::FILLED;
+                result = filled_index_queue.push(current_buffer_state_index);
+                SYSTEM_ASSERT_TRUE(result);
+
+                current_buffer_state_index = INVALID_BUFFER_STATE_INDEX;
+
+                MXC_DMA_ReleaseChannel(current_dma_channel);
+                current_dma_channel = INVALID_DMA_CHANNEL;
+
+                // Push buffer back to active queue.
+                // There should be no issue pushing to the front of the
+                // queue since this is some in the same ISR invocation where
+                // the buffer was popped from the queue
+                result = active_index_queue.push_front(next_buffer_state_index);
+                SYSTEM_ASSERT_TRUE(result);
+
+                next_buffer_state_index = INVALID_BUFFER_STATE_INDEX;
+            }
+            else
             {
                 // Configure reload values
                 mxc_dma_srcdst_t dma_srcdst;
@@ -182,66 +203,10 @@ static void service_dma_reload_buffer()
                 dma_srcdst.len = i2s_buffer_info[next_buffer_state_index].size;
                 MXC_DMA_SetSrcReload(dma_srcdst);
 
-                // FW took too long to add reload values. Stop DMA to add
-                // reload.
-                if (p_dma_ch_regs->cnt == 0)
-                {
-                    stop_dma = true;
-                }
-            }
-            else
-            {
-                stop_dma = true;
-            }
-
-            if (stop_dma)
-            {
-                // Pause DMA to set up next buffer in DMA
-                stop_current_dma();
-
-                // Check if buffer was completed
-                if (p_dma_ch_regs->cnt == 0)
-                {
-                    // Buffer was completed. Add buffer to filled queue
-                    i2s_buffer_info[current_buffer_state_index].state =
-                        i2s_buffer_state_t::FILLED;
-                    result =
-                        filled_index_queue.push(current_buffer_state_index);
-                    SYSTEM_ASSERT_TRUE(result);
-
-                    current_buffer_state_index = INVALID_BUFFER_STATE_INDEX;
-
-                    MXC_DMA_ReleaseChannel(current_dma_channel);
-                    current_dma_channel = INVALID_DMA_CHANNEL;
-
-                    // Push buffer back to active queue.
-                    // There should be no issue pushing to the front of the
-                    // queue since this is some in the same ISR invocation where
-                    // the buffer was popped from the queue
-                    result =
-                        active_index_queue.push_front(next_buffer_state_index);
-                    SYSTEM_ASSERT_TRUE(result);
-
-                    next_buffer_state_index = INVALID_BUFFER_STATE_INDEX;
-                }
-                else
-                {
-                    // Configure reload values
-                    mxc_dma_srcdst_t dma_srcdst;
-                    dma_srcdst.ch = current_dma_channel;
-                    dma_srcdst.dest =
-                        i2s_buffer_info[next_buffer_state_index].p_buffer;
-                    dma_srcdst.source =
-                        i2s_buffer_info[next_buffer_state_index].p_buffer;
-                    dma_srcdst.len =
-                        i2s_buffer_info[next_buffer_state_index].size;
-                    MXC_DMA_SetSrcReload(dma_srcdst);
-
-                    // Resume DMA transfer
-                    MXC_DMA_EnableInt(current_dma_channel);
-                    MXC_DMA_ChannelEnableInt(current_dma_channel, -1);
-                    MXC_DMA_Start(current_dma_channel);
-                }
+                // Resume DMA transfer
+                MXC_DMA_EnableInt(current_dma_channel);
+                MXC_DMA_ChannelEnableInt(current_dma_channel, -1);
+                MXC_DMA_Start(current_dma_channel);
             }
         }
     }

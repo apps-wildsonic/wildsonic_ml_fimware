@@ -49,7 +49,7 @@ class StorageTask :
     static const uint32_t YEARMONTHDAY_FOLDER_NAME_LENGTH     = 8;
     static const uint32_t YEARMONTHDAYHOUR_FOLDER_NAME_LENGTH = 11;
 
-    static const uint32_t MAX_DEQUEUED_REQUESTS               = 3;
+    static const uint32_t MAX_DEQUEUED_REQUESTS               = 4;
 
     static const uint32_t NS_PRECISION_BITS = 20; // Number of bits of
                                                   // precision for
@@ -221,7 +221,11 @@ class StorageTask :
 
     // Check if a buffer has been fully processed.
     // If so, send response for request.
-    bool           check_send_request_response();
+    void           check_send_request_response();
+
+    // Check if any buffers are completed so that their respective
+    // requests can be sent back.
+    void           check_current_write_buffers_and_send_response();
 
     // Handle saving of trace log
     bool           handle_save_trace_log();
@@ -295,6 +299,8 @@ class StorageTask :
     folder_check_state_t m_folder_check_state;   // Action to perform
                                                  // at current folder level
 
+    bool                 m_file_flush_close;        // Flag to close
+                                                    // file to file system
     uint32_t             m_write_bytes_in_progress; // Number of bytes
                                                     // currently being
                                                     // written to file
