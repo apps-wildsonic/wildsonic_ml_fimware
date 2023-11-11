@@ -128,13 +128,13 @@ const char *console_cmd_description_table[] = {
     "Set sleep time in seconds",                   // SLEEP
     "Set recording date range (format YYYY/MM/DD-YYYY/MM/DD)", // DATE_RANGE
     "Set recording time of day (format HH:MM:SS-HH:MM:SS)",    // TIME_OF_DAY
-    "Set recording days of the week (MTWRFSU)",                // DAYS_OF_WEEK
-    "Set system time in format YYYY-MM-DD HH:MM:SS",           // DATETIME
-    "Set sample bit width",                                    // BTPS
-    "Set number of channels",                                  // NUMCH
-    "Set audio gain in dB",                                    // GAIN
-    "Set lower cutoff frequency in Hz",                        // LOWER_CUTOFF
-    "Set upper cutoff frequency in Hz",                        // UPPER_CUTOFF
+    "Set recording days of the week (\"MTWRFSU\") within quotation mark", // DAYS_OF_WEEK
+    "Set system time in format YYYY-MM-DD HH:MM:SS",   // DATETIME
+    "Set sample bit width",                            // BTPS
+    "Set number of channels",                          // NUMCH
+    "Set audio gain in dB",                            // GAIN
+    "Set lower cutoff frequency in Hz",                // LOWER_CUTOFF
+    "Set upper cutoff frequency in Hz",                // UPPER_CUTOFF
     "Enable folder structure: hourly, daily, or flat", // FOLDER_STRUCTURE
     "Apply settings to flash",                         // APPLY
     "Reboot the device",                               // REBOOT
@@ -727,8 +727,17 @@ static void set_audio_gain(const char *p_args, const size_t args_length)
 
         if (match_index != RE_NO_MATCH_INDEX)
         {
+            int tenth = p_args[match_index + 1] - '0';
+
             // convert char to int
-            audio_gain_times_ten += p_args[match_index + 1] - '0';
+            if (audio_gain_times_ten > 0)
+            {
+                audio_gain_times_ten += tenth;
+            }
+            else
+            {
+                audio_gain_times_ten -= tenth;
+            }
         }
 
         int old_value = DeviceConfig::p_page->mic_gain_times_ten;
@@ -917,8 +926,6 @@ static void set_start_datetime(const char *p_args, const size_t args_length)
         }
         else
         {
-            DeviceConfig::write_config_page_to_flash();
-
             updated = true;
         }
     }
@@ -978,26 +985,62 @@ static void set_begin_end_date(const char *p_args, const size_t args_length)
     if ((match_index == 0) &&
         (static_cast<size_t>(match_length) == args_length))
     {
-        date_st old_start_date = DeviceConfig::p_page->start_date;
-        date_st old_end_date   = DeviceConfig::p_page->end_date;
+        date_st       old_start_date = DeviceConfig::p_page->start_date;
+        date_st       old_end_date   = DeviceConfig::p_page->end_date;
 
-        date_st new_start_date;
+        date_st       new_start_date;
 
-        // Parse the value from the string
-        new_start_date.year =
-            atoi(&p_args[0]) - static_cast<int>(TIME_BASE_YEAR);
-        new_start_date.month =
-            atoi(&p_args[5]) - static_cast<int>(TIME_BASE_MONTH);
-        new_start_date.day = atoi(&p_args[8]);
+        // Start date position
+        const uint8_t start_year_pos  = 0;
+        const uint8_t start_month_pos = 5;
+        const uint8_t start_day_pos   = 8;
+
+        // End date position
+        const uint8_t end_year_pos    = 11;
+        const uint8_t end_month_pos   = 16;
+        const uint8_t end_day_pos     = 19;
+
+        // Checking for a valid start date
+        if ((atoi(&p_args[start_year_pos]) == 9999) &&
+            (atoi(&p_args[start_month_pos]) == 99) &&
+            (atoi(&p_args[start_day_pos]) == 99))
+        {
+            // Make start date invalid
+            new_start_date.year  = DeviceConfig::INVALID_YEAR;
+            new_start_date.month = DeviceConfig::INVALID_MONTH;
+            new_start_date.day   = DeviceConfig::INVALID_DAY_IN_MONTH;
+        }
+        else
+        {
+            // Parse the value from the string
+            new_start_date.year = atoi(&p_args[start_year_pos]) -
+                                  static_cast<int>(TIME_BASE_YEAR);
+            new_start_date.month = atoi(&p_args[start_month_pos]) -
+                                   static_cast<int>(TIME_BASE_MONTH);
+            new_start_date.day = atoi(&p_args[start_day_pos]);
+        }
 
         date_st new_end_date;
 
-        // Parse the value from the string
-        new_end_date.year =
-            atoi(&p_args[11]) - static_cast<int>(TIME_BASE_YEAR);
-        new_end_date.month =
-            atoi(&p_args[16]) - static_cast<int>(TIME_BASE_MONTH);
-        new_end_date.day                 = atoi(&p_args[19]);
+        // Checking for a valid end date
+        if ((atoi(&p_args[end_year_pos]) == 9999) &&
+            (atoi(&p_args[end_month_pos]) == 99) &&
+            (atoi(&p_args[end_day_pos]) == 99))
+        {
+            // Make end date invalid
+            new_end_date.year  = DeviceConfig::INVALID_YEAR;
+            new_end_date.month = DeviceConfig::INVALID_MONTH;
+            new_end_date.day   = DeviceConfig::INVALID_DAY_IN_MONTH;
+        }
+        else
+        {
+            // Parse the value from the string
+            new_end_date.year =
+                atoi(&p_args[end_year_pos]) - static_cast<int>(TIME_BASE_YEAR);
+            new_end_date.month = atoi(&p_args[end_month_pos]) -
+                                 static_cast<int>(TIME_BASE_MONTH);
+            new_end_date.day = atoi(&p_args[end_day_pos]);
+        }
 
         DeviceConfig::p_page->start_date = new_start_date;
         DeviceConfig::p_page->end_date   = new_end_date;
@@ -1010,8 +1053,6 @@ static void set_begin_end_date(const char *p_args, const size_t args_length)
         }
         else
         {
-            DeviceConfig::write_config_page_to_flash();
-
             updated = true;
         }
     }
@@ -1034,7 +1075,7 @@ static void set_begin_end_date(const char *p_args, const size_t args_length)
 
     if (updated)
     {
-        printf("\nReboot to apply changes\n");
+        printf("\nSend APPLY command and reboot for changes to take effect\n");
     }
 }
 
@@ -1071,6 +1112,18 @@ static void set_begin_end_time(const char *p_args, const size_t args_length)
             atoi(&p_args[9]) * SECS_PER_HR + atoi(&p_args[12]) * SECS_PER_MIN +
             atoi(&p_args[15]));
 
+        if (new_start_value > new_end_value)
+        {
+            printf("Start time is %d greater than or "
+                   "equal to end time %d. "
+                   "Setting end time to start time.\n",
+                   new_start_value,
+                   new_end_value,
+                   old_start_value,
+                   old_end_value);
+            new_end_value = new_start_value;
+        }
+
         DeviceConfig::p_page->start_time_of_day = new_start_value;
         DeviceConfig::p_page->end_time_of_day   = new_end_value;
 
@@ -1082,8 +1135,6 @@ static void set_begin_end_time(const char *p_args, const size_t args_length)
         }
         else
         {
-            DeviceConfig::write_config_page_to_flash();
-
             updated = true;
         }
     }
@@ -1105,7 +1156,7 @@ static void set_begin_end_time(const char *p_args, const size_t args_length)
 
     if (updated)
     {
-        printf("\nReboot to apply changes\n");
+        printf("\nSend APPLY command and reboot for changes to take effect\n");
     }
 }
 
@@ -1125,7 +1176,8 @@ static void set_recording_days_of_week(const char * p_args,
     int  match_index;
     bool updated = false;
 
-    match_index  = re_match("[MTWRFSU]+", p_args, args_length, &match_length);
+    match_index =
+        re_match("\"[MTWRFSU\\s]*\"", p_args, args_length, &match_length);
 
     if ((match_index == 0) &&
         (static_cast<size_t>(match_length) == args_length))
@@ -1174,6 +1226,11 @@ static void set_recording_days_of_week(const char * p_args,
                     new_value |= 0x40;
                     break;
                 }
+                case '"':
+                case ' ':
+                {
+                    break;
+                }
                 default:
                 {
                     printf("\nInvalid day of week %s\n", p_args);
@@ -1191,8 +1248,6 @@ static void set_recording_days_of_week(const char * p_args,
         }
         else
         {
-            DeviceConfig::write_config_page_to_flash();
-
             updated = true;
         }
     }
@@ -1201,7 +1256,7 @@ static void set_recording_days_of_week(const char * p_args,
         printf("\nInvalid days of week %s\n", p_args);
     }
 
-    printf("\nDays of week set to ", p_args);
+    printf("\nDays of week set to \"");
     if (DeviceConfig::p_page->day_of_week_mask & 0x01)
     {
         printf("M");
@@ -1230,11 +1285,11 @@ static void set_recording_days_of_week(const char * p_args,
     {
         printf("U");
     }
-    printf("\n");
+    printf("\"\n");
 
     if (updated)
     {
-        printf("\nReboot to apply changes\n");
+        printf("\nSend APPLY command and reboot for changes to take effect\n");
     }
 }
 

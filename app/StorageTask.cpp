@@ -1786,32 +1786,37 @@ TaskErrorCode StorageTask::run()
             // Check for Storage task request queue to be empty, close
             // all the files and go to sleep
             if ((m_request_tracker.state == State::WAIT_FOR_REQUEST) &&
-                (m_p_storage_request_queue->isEmpty()) &&
-                (m_file_tracker.file_handle != nullptr) &&
-                (m_trace_file_tracker.file_handle != nullptr))
+                (m_p_storage_request_queue->isEmpty()))
             {
-                // To close file tracker
-                error = w_hal_sd_card_close_file(m_file_tracker.file_handle);
-
-                if (error == wHalErrorCode::BUSY)
+                if (m_file_tracker.file_handle != nullptr)
                 {
-                    break;
+                    // To close file tracker
+                    error =
+                        w_hal_sd_card_close_file(m_file_tracker.file_handle);
+
+                    if (error == wHalErrorCode::BUSY)
+                    {
+                        break;
+                    }
+
+                    SYSTEM_ASSERT_EQUAL(error, wHalErrorCode::NO_ERROR);
+                    m_file_tracker.file_handle = nullptr;
                 }
 
-                SYSTEM_ASSERT_EQUAL(error, wHalErrorCode::NO_ERROR);
-                m_file_tracker.file_handle = nullptr;
-
-                // To close trace file tracker
-                error =
-                    w_hal_sd_card_close_file(m_trace_file_tracker.file_handle);
-
-                if (error == wHalErrorCode::BUSY)
+                if (m_trace_file_tracker.file_handle != nullptr)
                 {
-                    break;
-                }
+                    // To close trace file tracker
+                    error = w_hal_sd_card_close_file(
+                        m_trace_file_tracker.file_handle);
 
-                SYSTEM_ASSERT_EQUAL(error, wHalErrorCode::NO_ERROR);
-                m_trace_file_tracker.file_handle = nullptr;
+                    if (error == wHalErrorCode::BUSY)
+                    {
+                        break;
+                    }
+
+                    SYSTEM_ASSERT_EQUAL(error, wHalErrorCode::NO_ERROR);
+                    m_trace_file_tracker.file_handle = nullptr;
+                }
 
                 // If SD_card format flag is set, Will format the SD_card
                 if (shared_glbl.format_sd_card_flag)
