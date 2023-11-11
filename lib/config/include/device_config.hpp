@@ -131,8 +131,10 @@ class DeviceConfig
         config_flags_t      flags;
 
         uint32_t            sms_send_upload_frequency_seconds;
+        uint16_t            low_battery_voltage_cutoff;
+        uint8_t             reserved0[2];
 
-        uint32_t            reserved[36];
+        uint32_t            reserved1[35];
         uint32_t            checksum;
     };
 

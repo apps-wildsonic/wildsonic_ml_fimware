@@ -1174,37 +1174,45 @@ void StorageTask::check_for_available_space()
 
     if (m_abort_requests)
     {
-        // Abort storage request id and next storage request id
-        for (uint32_t index = 0; index < MAX_DEQUEUED_REQUESTS; index++)
+        abort_storage_request();
+    }
+}
+
+/**
+ * @brief Aborting storage requests
+ *
+ */
+void StorageTask::abort_storage_request()
+{
+    // Abort storage request id and next storage request id
+    for (uint32_t index = 0; index < MAX_DEQUEUED_REQUESTS; index++)
+    {
+        if (m_request_tracker.request_id[index] != INVALID_STORAGE_MSG_ID)
         {
-            if (m_request_tracker.request_id[index] != INVALID_STORAGE_MSG_ID)
-            {
-                StorageRequestMsg *p_storage_request =
-                    &m_p_storage_msgs[m_request_tracker.request_id[index]];
-
-                p_storage_request->set_status(MsgStatus::ABORT);
-                m_p_storage_response_queue->push(
-                    m_request_tracker.request_id[index]);
-                m_request_tracker.request_id[index] = INVALID_STORAGE_MSG_ID;
-                m_request_tracker.num_requests--;
-            }
-        }
-
-        // Do the same with the buffers in the queue
-        while (true)
-        {
-            storage_request_id_t request_id;
-            if (m_p_storage_request_queue->pop(request_id) == false)
-            {
-                break;
-            }
-
             StorageRequestMsg *p_storage_request =
-                &m_p_storage_msgs[request_id];
-            // Abort the request and send it back
+                &m_p_storage_msgs[m_request_tracker.request_id[index]];
+
             p_storage_request->set_status(MsgStatus::ABORT);
-            m_p_storage_response_queue->push(request_id);
+            m_p_storage_response_queue->push(
+                m_request_tracker.request_id[index]);
+            m_request_tracker.request_id[index] = INVALID_STORAGE_MSG_ID;
+            m_request_tracker.num_requests--;
         }
+    }
+
+    // Do the same with the buffers in the queue
+    while (true)
+    {
+        storage_request_id_t request_id;
+        if (m_p_storage_request_queue->pop(request_id) == false)
+        {
+            break;
+        }
+
+        StorageRequestMsg *p_storage_request = &m_p_storage_msgs[request_id];
+        // Abort the request and send it back
+        p_storage_request->set_status(MsgStatus::ABORT);
+        m_p_storage_response_queue->push(request_id);
     }
 }
 
@@ -1245,6 +1253,12 @@ TaskErrorCode StorageTask::run()
         {
             // Check for available space
             check_for_available_space();
+
+            // If low battery flag is set abort the request and send it back
+            if (shared_glbl.power_mgmt_info.low_battery_flag)
+            {
+                abort_storage_request();
+            }
 
             for (uint32_t index = 0; index < MAX_DEQUEUED_REQUESTS; index++)
             {
@@ -1581,8 +1595,11 @@ TaskErrorCode StorageTask::run()
             // Check for available space to write
             check_for_available_space();
 
-            if (m_abort_requests)
+            // If low battery flag is set abort the request and send it back
+            if (shared_glbl.power_mgmt_info.low_battery_flag ||
+                m_abort_requests)
             {
+                abort_storage_request();
                 m_request_tracker.state = State::FIRST;
                 break;
             }

@@ -36,6 +36,7 @@ struct shared_power_mgmt_info_st
     int32_t time_to_empty;        // minutes
     int32_t average_power;        // mW
     int32_t temperature;          // Centigrade
+    uint8_t low_battery_flag;     // Flag to set for low battery indication
 };
 
 /**

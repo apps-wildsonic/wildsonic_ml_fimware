@@ -2003,7 +2003,10 @@ TaskErrorCode CommTask::run()
 
             SYSTEM_ASSERT_NOT_EQUAL(m_request_id, INVALID_COMM_MSG_ID);
 
-            if (!m_server_api_route_exists || m_abort_requests)
+            // If low battery or issue with comm, abort the request
+            // and send it back.
+            if (!m_server_api_route_exists || m_abort_requests ||
+                shared_glbl.power_mgmt_info.low_battery_flag)
             {
                 // Abort the request and send it back
                 abort_current_comm_request();

@@ -62,6 +62,7 @@ enum class console_config_cmd_t : uint32_t
     BATTERY_STATUS,   // Provides battery status
     SIGNAL_QUALITY,   // Provides signal quality
     STORAGE_FILLED,   // Provides number of bytes filled in SD card
+    LOW_BAT,          // Low battery_indicating voltage
     VERSION,          // Provides version info
     NUM_CMDS          // Number of Commands
 };
@@ -105,6 +106,7 @@ const char *console_cmd_lookup_table[] = {
     "BATT",       // BATTERY_STATUS
     "SIG",        // SIGNAL_QUALITY
     "STOR",       // STORAGE_FILLED
+    "LBAT",       // LOW_BAT
     "VERSION"     // VERSION
 };
 
@@ -145,6 +147,7 @@ const char *console_cmd_description_table[] = {
     "Provides battery status",                         // BATTERY_STATUS
     "Provides signal quality",                         // SIGNAL_QUALITY
     "Provides number of bytes filled in SD card",      // STORAGE_FILLED
+    "Low battery indicating voltage (in mV)",          // LOW_BAT
     "Provides the version information",                // VERSION
 };
 
@@ -653,6 +656,22 @@ static void set_sms_upload_frequency(const char * p_args,
               DeviceConfig::p_page->sms_send_upload_frequency_seconds);
 }
 
+/**
+ * @brief Get the gsm signal quality object
+ *
+ */
+static void get_gsm_signal_quality()
+{
+    printf(" RSSI index: %d, BER: %d, RSCP: %d, ECNO :%d, RSRQ: %d, RSRP: "
+           "%d\n",
+           shared_glbl.shared_gsm_signal_info.rssi,
+           shared_glbl.shared_gsm_signal_info.rxqual,
+           shared_glbl.shared_gsm_signal_info.rscp,
+           shared_glbl.shared_gsm_signal_info.ecno,
+           shared_glbl.shared_gsm_signal_info.rsrq,
+           shared_glbl.shared_gsm_signal_info.rsrp);
+}
+
 #endif // COMM_CORE != INVALID_CORE_NUM
 
 #if AUDIO_CORE != INVALID_CORE_NUM
@@ -877,6 +896,14 @@ static void set_folder_structure(const char *p_args, const size_t args_length)
 }
 
 #endif // STORAGE_CORE != INVALID_CORE_NUM
+
+static void set_low_battery_voltage_cutoff(const char * p_args,
+                                           const size_t args_length)
+{
+    set_value(p_args,
+              args_length,
+              DeviceConfig::p_page->low_battery_voltage_cutoff);
+}
 
 /**
  * @brief Set the system time command
@@ -1425,22 +1452,6 @@ static void get_sd_card_storage_status()
 }
 
 /**
- * @brief Get the gsm signal quality object
- *
- */
-static void get_gsm_signal_quality()
-{
-    printf(" RSSI index: %d, BER: %d, RSCP: %d, ECNO :%d, RSRQ: %d, RSRP: "
-           "%d\n",
-           shared_glbl.shared_gsm_signal_info.rssi,
-           shared_glbl.shared_gsm_signal_info.rxqual,
-           shared_glbl.shared_gsm_signal_info.rscp,
-           shared_glbl.shared_gsm_signal_info.ecno,
-           shared_glbl.shared_gsm_signal_info.rsrq,
-           shared_glbl.shared_gsm_signal_info.rsrp);
-}
-
-/**
  * @brief Get the firmware version information
  */
 static void fw_version_info()
@@ -1585,6 +1596,11 @@ void new_console_command_handler(const char *p_cmd, uint32_t length)
             get_sd_card_storage_status();
             break;
 #endif
+
+        // Command to set lower battery voltage cutoff
+        case console_config_cmd_t::LOW_BAT:
+            set_low_battery_voltage_cutoff(p_args, args_length);
+            break;
 
         // Command to read or set system time
         case console_config_cmd_t::DATETIME:

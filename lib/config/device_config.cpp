@@ -352,16 +352,17 @@ void DeviceConfig::initialize_config_defaults()
 
     p_page->start_time_of_day                 = 0;
     p_page->end_time_of_day                   = NUM_SECONDS_IN_DAY;
-    p_page->day_of_week_mask       = FULL_WEEK_MASK; // All days of the week
+    p_page->day_of_week_mask           = FULL_WEEK_MASK; // All days of the week
 
-    p_page->detector               = detector_select_t::NONE;
-    p_page->ai_sensitivity         = 50; // Balanced sensitivity
-    p_page->transmission_mode      = transmission_mode_t::MODE_4G;
+    p_page->detector                   = detector_select_t::NONE;
+    p_page->ai_sensitivity             = 50; // Balanced sensitivity
+    p_page->transmission_mode          = transmission_mode_t::MODE_4G;
 
-    p_page->lower_cutoff_frequency = 0;
-    p_page->upper_cutoff_frequency = DEFAULT_AUDIO_SAMPLE_RATE / 2;
+    p_page->lower_cutoff_frequency     = 0;
+    p_page->upper_cutoff_frequency     = DEFAULT_AUDIO_SAMPLE_RATE / 2;
 
-    p_page->flags.dw               = 0;
+    p_page->low_battery_voltage_cutoff = DEFAULT_LOW_BATTERY_VOLTAGE;
+    p_page->flags.dw                   = 0;
 }
 
 /**

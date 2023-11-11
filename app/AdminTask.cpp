@@ -1,6 +1,7 @@
 #include "AdminTask.hpp"
 #include "AudioTask.hpp"
 
+#include "device_config.hpp"
 #include "shared.hpp"
 #include "trace.hpp"
 #include "w_hal_pm.hpp"
@@ -37,6 +38,28 @@ TaskErrorCode AdminTask::run()
             shared_glbl.power_mgmt_info.time_to_empty,
             shared_glbl.power_mgmt_info.average_power,
             shared_glbl.power_mgmt_info.temperature);
+
+        // Checking whether the power is sufficient to run properly
+        if (!shared_glbl.power_mgmt_info.low_battery_flag &&
+            (shared_glbl.power_mgmt_info.voltage <
+             shared_glbl.device_config.low_battery_voltage_cutoff))
+        {
+            LOG_MSG_WITH_ARGS(
+                TraceFile::W_HAL_PM_CPP,
+                "Battery too low to run.  Halted writing to SD card.\n");
+            shared_glbl.power_mgmt_info.low_battery_flag = true;
+        }
+
+        // If the power is greater than threshold the system will again start
+        // recording
+        if (shared_glbl.power_mgmt_info.low_battery_flag &&
+            (shared_glbl.power_mgmt_info.voltage >= BATTERY_THRESHOLD))
+        {
+            LOG_MSG_WITH_ARGS(
+                TraceFile::W_HAL_PM_CPP,
+                "The battery power is restored. Resumed writing to SD Card\n");
+            shared_glbl.power_mgmt_info.low_battery_flag = false;
+        }
 
         // To log the power management info for every 10 seconds
         LOG_MSG_WITH_ARGS_NO_PRINT(

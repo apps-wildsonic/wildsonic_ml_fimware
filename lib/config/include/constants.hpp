@@ -84,4 +84,7 @@ static constexpr uint32_t MAX_FILE_SYSTEM_FORMAT_LENGTH = 10; // MAX sd card
                                                               // file format
                                                               // length
 
+static constexpr uint32_t DEFAULT_LOW_BATTERY_VOLTAGE   = 3000; // Voltage in mV
+
+static constexpr int32_t  BATTERY_THRESHOLD             = 3300; // Voltage in mV
 #endif // LIB_CONFIG_CONSTANTS_HPP

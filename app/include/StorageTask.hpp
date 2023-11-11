@@ -233,6 +233,9 @@ class StorageTask :
     // check for available SD card space
     void           check_for_available_space();
 
+    // Aborting storage requests
+    void           abort_storage_request();
+
     // Get the deepest folder level
     folder_level_t get_deepest_folder_level();
 
