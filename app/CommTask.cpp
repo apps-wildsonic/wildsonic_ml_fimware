@@ -76,6 +76,7 @@ const char *CommTask::SECTION_NAMES[CommTask::NUM_DATA_SECTIONS] = {
     "b_t2e",                 // BATTERY_TIME_TO_EMPTY
     "b_avg_pwr",             // BATTERY_AVERAGE_POWER
     "b_temp",                // BATTERY_TEMPERATURE
+    "b_numbatt",             // NUMBER_OF_BATTERY_CELLS
     "sdfs",                  // SD_CARD_FILE_SYSTEM_FORMAT
     "dummy",                 // DUMMY_ALIGN
     "audio",                 // WAV
@@ -373,6 +374,11 @@ const CommTask::section_flags_st
                   .every_sms_message = 0,
                   .first_sms_status  = 0,
                   .reserved          = 0}}, // BATTERY_TEMPERATURE
+        {.bits = {.data_status       = 1,
+                  .every_sms_status  = 0,
+                  .every_sms_message = 0,
+                  .first_sms_status  = 1,
+                  .reserved          = 0}}, // NUMBER_OF_BATTERY_CELLS
         {.bits = {.data_status       = 1,
                   .every_sms_status  = 0,
                   .every_sms_message = 0,
@@ -1015,6 +1021,16 @@ void                   CommTask::initialize(queues_info_t &queues_info)
         sizeof(shared_glbl.power_mgmt_info.temperature);
     m_section_types[static_cast<uint32_t>(
         data_section_t::BATTERY_TEMPERATURE)] = bson_encode::type_t::INT32;
+
+    m_section_pointers[static_cast<uint32_t>(
+        data_section_t::NUMBER_OF_BATTERY_CELLS)] =
+        reinterpret_cast<uint8_t *>(
+            &shared_glbl.device_config.num_battery_cells_used);
+    m_section_sizes[static_cast<uint32_t>(
+        data_section_t::NUMBER_OF_BATTERY_CELLS)] =
+        sizeof(shared_glbl.device_config.num_battery_cells_used);
+    m_section_types[static_cast<uint32_t>(
+        data_section_t::NUMBER_OF_BATTERY_CELLS)] = bson_encode::type_t::INT32;
 
     // Section pointer for sd_card file format
     m_section_pointers[static_cast<uint32_t>(

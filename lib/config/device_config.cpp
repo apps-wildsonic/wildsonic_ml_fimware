@@ -362,6 +362,8 @@ void DeviceConfig::initialize_config_defaults()
     p_page->upper_cutoff_frequency     = DEFAULT_AUDIO_SAMPLE_RATE / 2;
 
     p_page->low_battery_voltage_cutoff = DEFAULT_LOW_BATTERY_VOLTAGE;
+    p_page->num_battery_cells_used     = DEFAULT_NUMBER_OF_BATTERY_CELLS;
+
     p_page->flags.dw                   = 0;
 }
 

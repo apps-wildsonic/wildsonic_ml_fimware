@@ -63,6 +63,7 @@ enum class console_config_cmd_t : uint32_t
     SIGNAL_QUALITY,   // Provides signal quality
     STORAGE_FILLED,   // Provides number of bytes filled in SD card
     LOW_BAT,          // Low battery_indicating voltage
+    NUM_BAT,          // Setting number of battery cells used
     VERSION,          // Provides version info
     NUM_CMDS          // Number of Commands
 };
@@ -107,6 +108,7 @@ const char *console_cmd_lookup_table[] = {
     "SIG",        // SIGNAL_QUALITY
     "STOR",       // STORAGE_FILLED
     "LBAT",       // LOW_BAT
+    "NBAT",       // NUM_BAT
     "VERSION"     // VERSION
 };
 
@@ -148,6 +150,7 @@ const char *console_cmd_description_table[] = {
     "Provides signal quality",                         // SIGNAL_QUALITY
     "Provides number of bytes filled in SD card",      // STORAGE_FILLED
     "Low battery indicating voltage (in mV)",          // LOW_BAT
+    "Setting number of battery cells used",            // NUM_BAT
     "Provides the version information",                // VERSION
 };
 
@@ -897,12 +900,32 @@ static void set_folder_structure(const char *p_args, const size_t args_length)
 
 #endif // STORAGE_CORE != INVALID_CORE_NUM
 
+/**
+ * @brief Set the low battery voltage cutoff
+ *
+ * @param p_args arguments to the command
+ * @param args_length  number of characters in the arguments
+ */
 static void set_low_battery_voltage_cutoff(const char * p_args,
                                            const size_t args_length)
 {
     set_value(p_args,
               args_length,
               DeviceConfig::p_page->low_battery_voltage_cutoff);
+}
+
+/**
+ * @brief Set the number of battery cells used
+ *
+ * @param p_args arguments to the command
+ * @param args_length  number of characters in the arguments
+ */
+static void set_number_of_cells_used(const char * p_args,
+                                     const size_t args_length)
+{
+    set_value(p_args,
+              args_length,
+              DeviceConfig::p_page->num_battery_cells_used);
 }
 
 /**
@@ -1600,6 +1623,11 @@ void new_console_command_handler(const char *p_cmd, uint32_t length)
         // Command to set lower battery voltage cutoff
         case console_config_cmd_t::LOW_BAT:
             set_low_battery_voltage_cutoff(p_args, args_length);
+            break;
+
+        // Command to set number of battery cells used
+        case console_config_cmd_t::NUM_BAT:
+            set_number_of_cells_used(p_args, args_length);
             break;
 
         // Command to read or set system time

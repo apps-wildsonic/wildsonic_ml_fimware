@@ -1,5 +1,6 @@
 #if __CORE__ == PM_CORE
 
+#include "shared.hpp"
 #include "w_hal_error_code.hpp"
 #include "w_hal_rtc.hpp"
 #include "w_hal_smbus.hpp"
@@ -742,12 +743,16 @@ void w_hal_pm_get_fuel_gauge_info(int32_t &voltage,
                                   int32_t &average_power,
                                   int32_t &temperature)
 {
-    voltage              = pm_state.fuel_gauge.voltage;
-    current              = pm_state.fuel_gauge.current;
-    remaining_capacity   = pm_state.fuel_gauge.remaining_capacity;
-    full_charge_capacity = pm_state.fuel_gauge.full_charge_capacity;
-    average_current      = pm_state.fuel_gauge.average_current;
-    time_to_empty        = pm_state.fuel_gauge.time_to_empty;
+    voltage            = pm_state.fuel_gauge.voltage;
+    current            = pm_state.fuel_gauge.current;
+    remaining_capacity = shared_glbl.device_config.num_battery_cells_used *
+                         pm_state.fuel_gauge.remaining_capacity;
+    full_charge_capacity = shared_glbl.device_config.num_battery_cells_used *
+                           pm_state.fuel_gauge.full_charge_capacity;
+    average_current = pm_state.fuel_gauge.average_current;
+    time_to_empty   = SECS_PER_MIN *
+                    shared_glbl.device_config.num_battery_cells_used *
+                    pm_state.fuel_gauge.time_to_empty;
     average_power =
         pm_state.fuel_gauge.average_power * 10; // To convert from 10mW to mW
 
@@ -777,10 +782,13 @@ void w_hal_pm_print_info()
         "Battery_temperature: %d\n",
         pm_state.fuel_gauge.voltage,
         pm_state.fuel_gauge.current,
-        pm_state.fuel_gauge.remaining_capacity,
-        pm_state.fuel_gauge.full_charge_capacity,
+        shared_glbl.device_config.num_battery_cells_used *
+            pm_state.fuel_gauge.remaining_capacity,
+        shared_glbl.device_config.num_battery_cells_used *
+            pm_state.fuel_gauge.full_charge_capacity,
         pm_state.fuel_gauge.average_current,
-        pm_state.fuel_gauge.time_to_empty,
+        SECS_PER_MIN * shared_glbl.device_config.num_battery_cells_used *
+            pm_state.fuel_gauge.time_to_empty,
         pm_state.fuel_gauge.average_power * 10,
         ((pm_state.fuel_gauge.temperature - 2732) / 10));
 }

@@ -86,6 +86,7 @@ class CommTask :
         BATTERY_TIME_TO_EMPTY,
         BATTERY_AVERAGE_POWER,
         BATTERY_TEMPERATURE,
+        NUMBER_OF_BATTERY_CELLS,
         SD_CARD_FILE_SYSTEM_FORMAT,
         DUMMY_ALIGN,
         WAV,
