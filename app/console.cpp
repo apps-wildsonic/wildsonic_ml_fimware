@@ -1095,7 +1095,7 @@ static void set_begin_end_date(const char *p_args, const size_t args_length)
         DeviceConfig::p_page->start_date = new_start_date;
         DeviceConfig::p_page->end_date   = new_end_date;
 
-        if (!DeviceConfig::param_validate(true))
+        if (!DeviceConfig::param_validate(false))
         {
             printf("\nInvalid begin end date %s\n", p_args);
             DeviceConfig::p_page->start_date = old_start_date;

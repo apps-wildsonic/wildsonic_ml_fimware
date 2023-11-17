@@ -385,6 +385,35 @@ bool DeviceConfig::param_validate(bool fix)
     {
         return false;
     }
+
+    // Compare the start and end date
+    if ((DeviceConfig::p_page->start_date.year >
+         DeviceConfig::p_page->end_date.year) ||
+        ((DeviceConfig::p_page->start_date.year ==
+          DeviceConfig::p_page->end_date.year) &&
+         (DeviceConfig::p_page->start_date.month >
+          DeviceConfig::p_page->end_date.month)) ||
+        ((DeviceConfig::p_page->start_date.year ==
+          DeviceConfig::p_page->end_date.year) &&
+         (DeviceConfig::p_page->start_date.month ==
+          DeviceConfig::p_page->end_date.month) &&
+         (DeviceConfig::p_page->start_date.day >
+          DeviceConfig::p_page->end_date.day)))
+    {
+        // Start date is greater than end date.
+        if (fix)
+        {
+            // Swap the start and end date.
+            date_st temp_date                = DeviceConfig::p_page->start_date;
+            DeviceConfig::p_page->start_date = DeviceConfig::p_page->end_date;
+            DeviceConfig::p_page->end_date   = temp_date;
+        }
+        else
+        {
+            return false;
+        }
+    }
+
 #endif
 
 #if OFF_CHIP_MEMORY_CORE != INVALID_CORE_NUM

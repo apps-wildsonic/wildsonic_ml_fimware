@@ -171,6 +171,9 @@ void AudioTask::initialize(queues_info_t &queues_info)
         tm_struct.tm_mon         = DeviceConfig::p_page->end_date.month;
         tm_struct.tm_mday        = DeviceConfig::p_page->end_date.day;
         m_device_params.end_date = w_hal_rtc_timegm(&tm_struct);
+
+        // End date is inclusive, so add a day
+        m_device_params.end_date += SECS_PER_DAY;
     }
 
     m_device_params.record_length  = DeviceConfig::p_page->recording_length;

@@ -73,6 +73,10 @@ class AudioTask :
         FILL,            // Fill buffer with audio samples
     };
 
+    /**
+     * @brief Device parameters pertaining to audio recording.
+     * Extracted from DeviceConfig.
+     */
     struct device_params_st
     {
         uint32_t sample_rate;       // Sample rate of
@@ -85,11 +89,10 @@ class AudioTask :
                                     // record in seconds
         uint32_t sleep_interval;    // Length of time to
                                     // sleep in seconds
-        time_t   start_date;        // Start
-                                    // date for
+        time_t   start_date;        // Start date for
                                     // recording
         time_t   end_date;          // End date for
-                                    // recording
+                                    // recording (not inclusive)
         uint32_t start_time_of_day; // Start time of
                                     // day for
                                     // recording
@@ -99,6 +102,9 @@ class AudioTask :
                                     // for recording
     };
 
+    /**
+     * @brief Record interval information
+     */
     struct record_interval_st
     {
         w_hal_rtc_time_st start_time;  // Start time of
@@ -108,6 +114,11 @@ class AudioTask :
                                        // record
     };
 
+    /**
+     * @brief Tracker information for
+     * managing audio recording
+     * intervals.
+     */
     struct record_interval_tracker_st
     {
         uint64_t samples;               // Number of samples accumulated
