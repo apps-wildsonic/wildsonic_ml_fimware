@@ -178,6 +178,13 @@ class DeviceConfig
     // Get file size.
     static uint64_t get_file_size();
 
+    // Get max file duration
+    static uint64_t
+    get_max_file_duration(DeviceConfig::config_page_st &config_page);
+
+    // Get max file duration
+    static uint64_t get_max_file_duration();
+
     // Get start and end date in string format
     static void     get_start_end_date(char *p_string, uint32_t size);
 
@@ -289,6 +296,29 @@ DeviceConfig::get_file_size(DeviceConfig::config_page_st &config_page)
 inline uint64_t DeviceConfig::get_file_size()
 {
     return get_file_size(*p_page);
+}
+
+/**
+ * @brief Get the MAX duration of file can be written to storage
+ *
+ * @param config_page device configuration page
+ * @return uint64_t number of seconds of data
+ */
+inline uint64_t
+DeviceConfig::get_max_file_duration(DeviceConfig::config_page_st &config_page)
+{
+    return (((0xFFFFFFFFULL - sizeof(wav_header_t)) * CHAR_BIT) /
+            get_data_bit_rate(config_page));
+}
+
+/**
+ * @brief Get the MAX duration of file can be written to storage
+ *
+ * @return uint64_t number of seconds of data
+ */
+inline uint64_t DeviceConfig::get_max_file_duration()
+{
+    return get_max_file_duration(*p_page);
 }
 
 #endif // LIB_CONFIG_DEVICE_CONFIG_HPP

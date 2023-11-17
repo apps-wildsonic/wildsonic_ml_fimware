@@ -1319,14 +1319,16 @@ w_hal_sd_card_validate_config(DeviceConfig::config_page_st &device_config,
                               bool                          fix)
 {
     // Make sure file size does not exceed 4GB.
-    uint64_t file_size = DeviceConfig::get_file_size();
+    uint64_t recording_length = device_config.recording_length;
+    uint64_t max_file_duration =
+        DeviceConfig::get_max_file_duration(device_config);
 
-    if (file_size > 0xFFFFFFFFULL)
+    if (recording_length > max_file_duration)
     {
         if (fix)
         {
-            // Set the number of seconds per file to default.
-            device_config.recording_length = DEFAULT_SECONDS_PER_AUDIO_FILE;
+            // Set the number of seconds per file to max file duration.
+            device_config.recording_length = max_file_duration;
         }
         else
         {
