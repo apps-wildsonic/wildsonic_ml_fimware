@@ -13,6 +13,7 @@
 void AdminTask::initialize()
 {
     Task::initialize();
+    m_first_run = true;
 }
 
 /**
@@ -40,7 +41,7 @@ TaskErrorCode AdminTask::run()
             shared_glbl.power_mgmt_info.temperature);
 
         // Checking whether the power is sufficient to run properly
-        if (!shared_glbl.power_mgmt_info.low_battery_flag &&
+        if (!m_first_run && !shared_glbl.power_mgmt_info.low_battery_flag &&
             (shared_glbl.power_mgmt_info.voltage <
              shared_glbl.device_config.low_battery_voltage_cutoff))
         {
@@ -77,6 +78,9 @@ TaskErrorCode AdminTask::run()
             shared_glbl.power_mgmt_info.average_power,
             shared_glbl.power_mgmt_info.temperature);
         m_last_power_info_logged_time = current_time;
+
+        // Clearing the first run loop flag
+        m_first_run                   = false;
     }
 #endif
 

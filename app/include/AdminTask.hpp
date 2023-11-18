@@ -24,6 +24,8 @@ class AdminTask :
 
   private:
 #if __CORE__ == PM_CORE
+    bool   m_first_run;                   // Flag to check whether
+                                          // it is first run loop or not
     time_t m_last_power_info_logged_time; // Last time power management was
                                           // queried for power parameters
 #endif

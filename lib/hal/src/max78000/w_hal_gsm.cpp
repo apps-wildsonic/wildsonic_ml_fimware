@@ -9203,6 +9203,13 @@ wHalErrorCode w_hal_gsm_init(DeviceConfig::config_page_st &device_config)
         check_for_response(handle_generic_response);
     }
 
+    // Get the latest signal quality as the second to last step
+    w_hal_gsm_setup_internal_sequence(get_signal_quality_sequence,
+                                      sizeof(get_signal_quality_sequence) /
+                                          sizeof(ublox_command_info_st));
+
+    w_hal_gsm_send_internal_sequence(true);
+
     // Get the latest time as the last step
     w_hal_gsm_setup_internal_sequence(get_time_sequence,
                                       sizeof(get_time_sequence) /
@@ -10975,17 +10982,35 @@ void w_hal_gsm_get_signal_quality(int32_t &rssi,
                                   int32_t &rsrq)
 {
     // received signal strength indication
-    if (ublox_info.signal_quality.rxlev < 32)
+    if (is_sim800l_module)
     {
-        rssi = -113 + 2 * ublox_info.signal_quality.rxlev;
-    }
-    else if (ublox_info.signal_quality.rxlev < INVALID_RSSI_VALUE)
-    {
-        rssi = -51;
+        if (ublox_info.signal_quality.rxlev <= 1)
+        {
+            rssi = -115 + 4 * ublox_info.signal_quality.rxlev;
+        }
+        else if (ublox_info.signal_quality.rxlev < 32)
+        {
+            rssi = -114 + 2 * ublox_info.signal_quality.rxlev;
+        }
+        else
+        {
+            rssi = INT8_MIN;
+        }
     }
     else
     {
-        rssi = INT8_MIN;
+        if (ublox_info.signal_quality.rxlev < 32)
+        {
+            rssi = -113 + 2 * ublox_info.signal_quality.rxlev;
+        }
+        else if (ublox_info.signal_quality.rxlev < INVALID_RSSI_VALUE)
+        {
+            rssi = -51;
+        }
+        else
+        {
+            rssi = INT8_MIN;
+        }
     }
 
     // bit error rate
