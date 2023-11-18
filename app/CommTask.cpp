@@ -32,8 +32,7 @@ const char *CommTask::SECTION_NAMES[CommTask::NUM_DATA_SECTIONS] = {
     "btps",                  // SAMPLE_WIDTH
     "numch",                 // NUM_CHANNELS
     "samf",                  // SAMPLING_RATE
-    "lcutoff",               // LOWER_CUTOFF_FREQUENCY
-    "ucutoff",               // UPPER_CUTOFF_FREQUENCY
+    "cutoff",                // CUTOFF_FREQUENCY
     "reclen",                // RECORDING_LENGTH
     "slplen",                // SLEEP_PAUSE_INTERVAL
     "start_end_date",        // START_END_DATE
@@ -158,12 +157,7 @@ const CommTask::section_flags_st
                   .every_sms_status  = 0,
                   .every_sms_message = 0,
                   .first_sms_status  = 1,
-                  .reserved          = 0}}, // LOWER_CUTOFF_FREQUENCY
-        {.bits = {.data_status       = 1,
-                  .every_sms_status  = 0,
-                  .every_sms_message = 0,
-                  .first_sms_status  = 1,
-                  .reserved          = 0}}, // UPPER_CUTOFF_FREQUENCY
+                  .reserved          = 0}}, // CUTOFF_FREQUENCY
         {.bits = {.data_status       = 1,
                   .every_sms_status  = 0,
                   .every_sms_message = 0,
@@ -592,29 +586,22 @@ void                   CommTask::initialize(queues_info_t &queues_info)
     m_section_types[static_cast<uint32_t>(data_section_t::SAMPLING_RATE)] =
         bson_encode::type_t::INT32;
 
-    // Section pointers for lower cutoff frequency
-    m_device_config.lower_cutoff_frequency =
-        DeviceConfig::p_page->lower_cutoff_frequency;
-    m_section_pointers[static_cast<uint32_t>(
-        data_section_t::LOWER_CUTOFF_FREQUENCY)] =
-        reinterpret_cast<uint8_t *>(&m_device_config.lower_cutoff_frequency);
-    m_section_sizes[static_cast<uint32_t>(
-        data_section_t::LOWER_CUTOFF_FREQUENCY)] =
-        sizeof(m_device_config.lower_cutoff_frequency);
-    m_section_types[static_cast<uint32_t>(
-        data_section_t::LOWER_CUTOFF_FREQUENCY)] = bson_encode::type_t::INT32;
+    // Section pointers for cutoff frequencies
+    int ret_val = snprintf(m_device_config.cutoff_freq_range,
+                           sizeof(m_device_config.cutoff_freq_range),
+                           "%d-%d",
+                           DeviceConfig::p_page->lower_cutoff_frequency,
+                           DeviceConfig::p_page->upper_cutoff_frequency);
 
-    // Section pointers for upper cutoff frequency
-    m_device_config.upper_cutoff_frequency =
-        DeviceConfig::p_page->upper_cutoff_frequency;
+    SYSTEM_ASSERT_GT(ret_val, 0);
+
     m_section_pointers[static_cast<uint32_t>(
-        data_section_t::UPPER_CUTOFF_FREQUENCY)] =
-        reinterpret_cast<uint8_t *>(&m_device_config.upper_cutoff_frequency);
-    m_section_sizes[static_cast<uint32_t>(
-        data_section_t::UPPER_CUTOFF_FREQUENCY)] =
-        sizeof(m_device_config.upper_cutoff_frequency);
-    m_section_types[static_cast<uint32_t>(
-        data_section_t::UPPER_CUTOFF_FREQUENCY)] = bson_encode::type_t::INT32;
+        data_section_t::CUTOFF_FREQUENCY)] =
+        reinterpret_cast<uint8_t *>(m_device_config.cutoff_freq_range);
+    m_section_sizes[static_cast<uint32_t>(data_section_t::CUTOFF_FREQUENCY)] =
+        strlen(m_device_config.cutoff_freq_range) + 1;
+    m_section_types[static_cast<uint32_t>(data_section_t::CUTOFF_FREQUENCY)] =
+        bson_encode::type_t::STRING;
 
     // Section pointers for recording length
     m_device_config.recording_length = DeviceConfig::p_page->recording_length;

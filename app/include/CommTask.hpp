@@ -42,8 +42,7 @@ class CommTask :
         SAMPLE_WIDTH,
         NUM_CHANNELS,
         SAMPLING_RATE,
-        LOWER_CUTOFF_FREQUENCY,
-        UPPER_CUTOFF_FREQUENCY,
+        CUTOFF_FREQUENCY,
         RECORDING_LENGTH,
         SLEEP_PAUSE_INTERVAL,
         START_END_DATE,
@@ -173,6 +172,8 @@ class CommTask :
                                                                      // status
                                                                      // over
                                                                      // SMS
+    static const uint32_t CUTOFF_FREQ_RANGE           = 15; // Size of cutoff
+                                                            // frequency range
 
     static const uint32_t START_END_DATE_STRING_SIZE  = 22; // Size of start/end
                                                             // date string
@@ -277,12 +278,13 @@ class CommTask :
         uint32_t sample_width;                      // Sample width
         uint32_t num_audio_channels;                // Number of audio channels
         uint32_t sampling_rate;                     // Sampling rate
-        uint32_t lower_cutoff_frequency;            // Lower cutoff frequency
-        uint32_t upper_cutoff_frequency;            // Upper cutoff frequency
         uint32_t recording_length;                  // Recording length
         uint32_t sleep_pause_interval;              // Sleep pause interval
         uint32_t sms_send_upload_frequency_seconds; // SMS send/upload
-                                                    // frequency in seconds
+                                                    // frequency
+                                                    // in seconds
+        char     cutoff_freq_range[CUTOFF_FREQ_RANGE]; // Cutoff
+                                                       // frequency range
         char
             start_end_date_string[START_END_DATE_STRING_SIZE]; // Start/end date
         char
