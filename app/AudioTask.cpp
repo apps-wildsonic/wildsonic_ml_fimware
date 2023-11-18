@@ -1570,8 +1570,8 @@ TaskErrorCode AudioTask::run()
     bool          queued;
 
     handle_responses(hadResponse, waitingForResponse);
-    queued = process_audio_samples() || queued;
-    queued = process_store_buffers();
+    queued = process_audio_samples();
+    queued = process_store_buffers() || queued;
     queued = process_ocm_reads() || queued;
 
     if (!hadResponse && !queued)

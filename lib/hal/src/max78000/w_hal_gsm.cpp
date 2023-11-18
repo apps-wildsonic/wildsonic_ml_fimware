@@ -10982,7 +10982,7 @@ void w_hal_gsm_get_signal_quality(int32_t &rssi,
                                   int32_t &rsrq)
 {
     // received signal strength indication
-    if (is_sim800l_module)
+    if (is_sim800l_module())
     {
         if (ublox_info.signal_quality.rxlev <= 1)
         {

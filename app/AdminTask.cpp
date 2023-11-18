@@ -13,7 +13,9 @@
 void AdminTask::initialize()
 {
     Task::initialize();
+#if __CORE__ == PM_CORE
     m_first_run = true;
+#endif
 }
 
 /**

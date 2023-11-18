@@ -657,3 +657,18 @@ void w_hal_sd_card_get_file_system_format(char *p_format, uint32_t format_size)
 {
     strncpy(p_format, "EXFAT", format_size);
 }
+
+/**
+ * @brief : Get the status of the write buffer (whether it is still being used
+ * or not)
+ *
+ * @param p_buffer : Pointer to data buffer
+ * @param buffer_size : Size of the data buffer
+ * @return wHalErrorCode : BUSY if buffer is still being used, NO_ERROR
+ * otherwise
+ */
+wHalErrorCode w_hal_sd_card_get_write_buffer_status(const void * p_buffer,
+                                                    unsigned int buffer_size)
+{
+    return wHalErrorCode::NO_ERROR;
+}
