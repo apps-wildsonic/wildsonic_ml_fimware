@@ -1035,25 +1035,31 @@ static void set_begin_end_date(const char *p_args, const size_t args_length)
     if ((match_index == 0) &&
         (static_cast<size_t>(match_length) == args_length))
     {
-        date_st       old_start_date = DeviceConfig::p_page->start_date;
-        date_st       old_end_date   = DeviceConfig::p_page->end_date;
-
-        date_st       new_start_date;
+        date_st       old_start_date     = DeviceConfig::p_page->start_date;
+        date_st       old_end_date       = DeviceConfig::p_page->end_date;
 
         // Start date position
-        const uint8_t start_year_pos  = 0;
-        const uint8_t start_month_pos = 5;
-        const uint8_t start_day_pos   = 8;
+        const uint8_t start_year_pos     = 0;
+        const uint8_t start_month_pos    = 5;
+        const uint8_t start_day_pos      = 8;
 
         // End date position
-        const uint8_t end_year_pos    = 11;
-        const uint8_t end_month_pos   = 16;
-        const uint8_t end_day_pos     = 19;
+        const uint8_t end_year_pos       = 11;
+        const uint8_t end_month_pos      = 16;
+        const uint8_t end_day_pos        = 19;
 
+        uint32_t      parsed_start_year  = atoi(&p_args[start_year_pos]);
+        uint32_t      parsed_start_month = atoi(&p_args[start_month_pos]);
+        uint32_t      parsed_start_day   = atoi(&p_args[start_day_pos]);
+
+        date_st       new_start_date;
         // Checking for a valid start date
-        if ((atoi(&p_args[start_year_pos]) == 9999) &&
-            (atoi(&p_args[start_month_pos]) == 99) &&
-            (atoi(&p_args[start_day_pos]) == 99))
+        if ((parsed_start_year == 0) || (parsed_start_month == 0) ||
+            (parsed_start_day == 0) ||
+            (parsed_start_year >=
+             DeviceConfig::INVALID_YEAR + static_cast<int>(TIME_BASE_YEAR)) ||
+            (parsed_start_month > MONTHS_PER_YEAR) ||
+            (parsed_start_day > MAX_DAYS_PER_MONTH))
         {
             // Make start date invalid
             new_start_date.year  = DeviceConfig::INVALID_YEAR;
@@ -1070,12 +1076,18 @@ static void set_begin_end_date(const char *p_args, const size_t args_length)
             new_start_date.day = atoi(&p_args[start_day_pos]);
         }
 
-        date_st new_end_date;
+        uint32_t parsed_end_year  = atoi(&p_args[end_year_pos]);
+        uint32_t parsed_end_month = atoi(&p_args[end_month_pos]);
+        uint32_t parsed_end_day   = atoi(&p_args[end_day_pos]);
 
+        date_st  new_end_date;
         // Checking for a valid end date
-        if ((atoi(&p_args[end_year_pos]) == 9999) &&
-            (atoi(&p_args[end_month_pos]) == 99) &&
-            (atoi(&p_args[end_day_pos]) == 99))
+        if ((parsed_end_year == 0) || (parsed_end_month == 0) ||
+            (parsed_end_day == 0) ||
+            (parsed_end_year >=
+             DeviceConfig::INVALID_YEAR + static_cast<int>(TIME_BASE_YEAR)) ||
+            (parsed_end_month > MONTHS_PER_YEAR) ||
+            (parsed_end_day > MAX_DAYS_PER_MONTH))
         {
             // Make end date invalid
             new_end_date.year  = DeviceConfig::INVALID_YEAR;

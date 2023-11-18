@@ -18,6 +18,9 @@ static constexpr uint32_t SIZE_1KB                 = 1024;
 static constexpr uint32_t SIZE_1MB                 = SIZE_1KB * SIZE_1KB;
 static constexpr uint32_t SIZE_1GB                 = SIZE_1MB * SIZE_1KB;
 
+static constexpr uint32_t MONTHS_PER_YEAR          = 12;
+static constexpr uint32_t MAX_DAYS_PER_MONTH       = 31;
+
 static constexpr uint32_t TIME_BASE_YEAR         = 1900; // The base offset year
                                                          // to be used with
                                                          // time.h api

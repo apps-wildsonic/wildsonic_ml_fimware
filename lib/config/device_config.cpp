@@ -103,7 +103,7 @@ void DeviceConfig::get_start_end_date(char *p_string, uint32_t size)
     else
     {
         start_year  = p_page->start_date.year + TIME_BASE_YEAR;
-        start_month = p_page->start_date.month;
+        start_month = p_page->start_date.month + TIME_BASE_MONTH;
         start_day   = p_page->start_date.day;
     }
 
@@ -118,7 +118,7 @@ void DeviceConfig::get_start_end_date(char *p_string, uint32_t size)
     else
     {
         end_year  = p_page->end_date.year + TIME_BASE_YEAR;
-        end_month = p_page->end_date.month;
+        end_month = p_page->end_date.month + TIME_BASE_MONTH;
         end_day   = p_page->end_date.day;
     }
 
@@ -386,31 +386,35 @@ bool DeviceConfig::param_validate(bool fix)
         return false;
     }
 
-    // Compare the start and end date
-    if ((DeviceConfig::p_page->start_date.year >
-         DeviceConfig::p_page->end_date.year) ||
-        ((DeviceConfig::p_page->start_date.year ==
-          DeviceConfig::p_page->end_date.year) &&
-         (DeviceConfig::p_page->start_date.month >
-          DeviceConfig::p_page->end_date.month)) ||
-        ((DeviceConfig::p_page->start_date.year ==
-          DeviceConfig::p_page->end_date.year) &&
-         (DeviceConfig::p_page->start_date.month ==
-          DeviceConfig::p_page->end_date.month) &&
-         (DeviceConfig::p_page->start_date.day >
-          DeviceConfig::p_page->end_date.day)))
+    // Only need to compare the start and end date if the start and end date
+    // are valid.
+    if ((p_page->start_date.year != INVALID_YEAR) &&
+        (p_page->start_date.month != INVALID_MONTH) &&
+        (p_page->start_date.day != INVALID_DAY_IN_MONTH) &&
+        (p_page->end_date.year != INVALID_YEAR) &&
+        (p_page->end_date.month != INVALID_MONTH) &&
+        (p_page->end_date.day != INVALID_DAY_IN_MONTH))
     {
-        // Start date is greater than end date.
-        if (fix)
+        // Compare the start and end date
+        if ((p_page->start_date.year > p_page->end_date.year) ||
+            ((p_page->start_date.year == p_page->end_date.year) &&
+             (p_page->start_date.month > p_page->end_date.month)) ||
+            ((p_page->start_date.year == p_page->end_date.year) &&
+             (p_page->start_date.month == p_page->end_date.month) &&
+             (p_page->start_date.day > p_page->end_date.day)))
         {
-            // Swap the start and end date.
-            date_st temp_date                = DeviceConfig::p_page->start_date;
-            DeviceConfig::p_page->start_date = DeviceConfig::p_page->end_date;
-            DeviceConfig::p_page->end_date   = temp_date;
-        }
-        else
-        {
-            return false;
+            // Start date is greater than end date.
+            if (fix)
+            {
+                // Swap the start and end date.
+                date_st temp_date  = p_page->start_date;
+                p_page->start_date = p_page->end_date;
+                p_page->end_date   = temp_date;
+            }
+            else
+            {
+                return false;
+            }
         }
     }
 
