@@ -3694,7 +3694,7 @@ static bool is_new_sms_response(char *   p_response_buffer,
 static bool is_cusd_urc_response(char *   p_response_buffer,
                                  uint32_t response_length)
 {
-    const char prefix_pattern[] = "\\+CUSD\\s*:\\s*\\d+,";
+    const char prefix_pattern[] = "\\+CUSD\\s*:\\s*\\d+";
     int        match_length;
     int        match_index;
 
@@ -3712,6 +3712,8 @@ static bool is_cusd_urc_response(char *   p_response_buffer,
         adjust_string_buffer_position(p_response_buffer,
                                       response_length,
                                       match_index + match_length);
+
+        skip_comma_spaces(p_response_buffer, response_length);
 
         match_index =
             re_match("\\d+", p_response_buffer, response_length, &match_length);
@@ -9060,8 +9062,10 @@ wHalErrorCode w_hal_gsm_init(DeviceConfig::config_page_st &device_config)
             (strlen(ublox_info.operator_name) > 0) &&
             ((TIME_BASE_YEAR + static_cast<uint32_t>(tm_struct.tm_year)) >
              2022) &&
-            (ublox_info.network.registration_status ==
-             registration_status_t::REGISTERED) &&
+            ((ublox_info.network.registration_status ==
+              registration_status_t::REGISTERED) ||
+             (ublox_info.network.registration_status ==
+              registration_status_t::ROAMING)) &&
             (init_tracker.operator_type != operator_t::NUM_OPERATORS) &&
             (!is_lara_R6_module() ||
              ((init_tracker.lte_bands.mask1 ==
@@ -9112,10 +9116,14 @@ wHalErrorCode w_hal_gsm_init(DeviceConfig::config_page_st &device_config)
                                                     MSEC_PER_SEC / delay_ms;
              delay_index++)
         {
-            if ((ublox_info.network.registration_status ==
-                 registration_status_t::REGISTERED) &&
-                (ublox_info.gprs_network.registration_status ==
-                 registration_status_t::REGISTERED) &&
+            if (((ublox_info.network.registration_status ==
+                  registration_status_t::REGISTERED) ||
+                 (ublox_info.network.registration_status ==
+                  registration_status_t::ROAMING)) &&
+                ((ublox_info.gprs_network.registration_status ==
+                  registration_status_t::REGISTERED) ||
+                 (ublox_info.gprs_network.registration_status ==
+                  registration_status_t::ROAMING)) &&
                 ((device_config.transmission_mode ==
                   DeviceConfig::transmission_mode_t::MODE_2G) ||
                  (ublox_info.eps_network.registration_status ==
