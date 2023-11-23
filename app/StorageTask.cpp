@@ -478,6 +478,16 @@ void StorageTask::setup_current_time()
         w_hal_rtc_get_time(m_current_time);
     }
 
+    if ((latest_file_time_in_root == 0) && (latest_folder_time == 0) &&
+        (latest_file_time_in_folder == 0))
+    {
+        shared_glbl.storage_info.sd_card_is_empty = true;
+    }
+    else
+    {
+        shared_glbl.storage_info.sd_card_is_empty = false;
+    }
+
     // Create folder directory structure from latest timestamp
     error_code = w_hal_sd_card_goto_folder(ROOT_DIR, FOLDER_NAME_MAX_LENGTH);
     SYSTEM_ASSERT_EQUAL(error_code, wHalErrorCode::NO_ERROR);
@@ -688,6 +698,9 @@ void StorageTask::initialize(queues_info_t &queues_info)
     m_write_bytes_in_progress = 0;
     m_unflushed_write_bytes   = 0;
     m_unflushed_trace_bytes   = 0;
+
+    m_num_bytes_captured      = 0;
+    m_data_byte_rate          = DeviceConfig::get_data_bit_rate() / CHAR_BIT;
 
     // Get format of the file system
     w_hal_sd_card_get_file_system_format(
@@ -1150,6 +1163,12 @@ void StorageTask::update_usage_stats_after_flush(uint32_t bytes)
             shared_glbl.storage_info.total_sd_card_capacity);
         m_last_logged_capacity_time = current_time;
     }
+
+    // Updating the number of seconds recorded
+    m_num_bytes_captured += m_unflushed_write_bytes;
+    uint32_t seconds = m_num_bytes_captured / m_data_byte_rate;
+    shared_glbl.storage_info.seconds_recorded_since_boot += seconds;
+    m_num_bytes_captured = (m_num_bytes_captured % m_data_byte_rate);
 }
 
 /**

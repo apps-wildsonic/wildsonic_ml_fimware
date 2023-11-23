@@ -20,6 +20,11 @@ struct shared_storage_info_st
         sd_card_file_format[MAX_FILE_SYSTEM_FORMAT_LENGTH]; // String containing
                                                             // format of the
                                                             // file
+    uint32_t seconds_recorded_since_boot;                   // Number of
+                                                            // seconds recorded
+    bool     sd_card_is_empty; // Indicates when new
+                               // or empty sd card is
+                               // detected
 };
 
 /**

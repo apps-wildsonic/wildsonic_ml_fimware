@@ -312,6 +312,10 @@ class StorageTask :
                                                     // that have not been
                                                     // flushed to file
                                                     // system
+    uint32_t             m_num_bytes_captured;      // The number of
+                                                    // bytes captured
+    uint32_t             m_data_byte_rate;          // data byte rate
+                                                    // for system
     uint32_t             m_unflushed_trace_bytes;   // Number of bytes
                                                     // written to file
                                                     // that have not been

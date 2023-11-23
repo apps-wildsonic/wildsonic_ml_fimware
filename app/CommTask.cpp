@@ -77,6 +77,7 @@ const char *CommTask::SECTION_NAMES[CommTask::NUM_DATA_SECTIONS] = {
     "b_temp",                // BATTERY_TEMPERATURE
     "b_numbatt",             // NUMBER_OF_BATTERY_CELLS
     "sdfs",                  // SD_CARD_FILE_SYSTEM_FORMAT
+    "new_sec_rec",           // SECONDS_RECORDED
     "dummy",                 // DUMMY_ALIGN
     "audio",                 // WAV
 };
@@ -216,47 +217,47 @@ const CommTask::section_flags_st
         {.bits = {.data_status       = 1,
                   .every_sms_status  = 0,
                   .every_sms_message = 0,
-                  .first_sms_status  = 0,
+                  .first_sms_status  = 1,
                   .reserved          = 0}}, // GSM_MODEM_NAME
         {.bits = {.data_status       = 1,
                   .every_sms_status  = 0,
                   .every_sms_message = 0,
-                  .first_sms_status  = 0,
+                  .first_sms_status  = 1,
                   .reserved          = 0}}, // GSM_FIRMWARE_VERSION
         {.bits = {.data_status       = 1,
                   .every_sms_status  = 0,
                   .every_sms_message = 0,
-                  .first_sms_status  = 0,
+                  .first_sms_status  = 1,
                   .reserved          = 0}}, // GSM_IMEI_NUMBER
         {.bits = {.data_status       = 1,
                   .every_sms_status  = 0,
                   .every_sms_message = 0,
-                  .first_sms_status  = 0,
+                  .first_sms_status  = 1,
                   .reserved          = 0}}, // GSM_IMSI
         {.bits = {.data_status       = 1,
                   .every_sms_status  = 0,
                   .every_sms_message = 0,
-                  .first_sms_status  = 0,
+                  .first_sms_status  = 1,
                   .reserved          = 0}}, // GSM_ICCID
         {.bits = {.data_status       = 1,
                   .every_sms_status  = 0,
                   .every_sms_message = 0,
-                  .first_sms_status  = 0,
+                  .first_sms_status  = 1,
                   .reserved          = 0}}, // GSM_OPERATOR_NAME
         {.bits = {.data_status       = 1,
                   .every_sms_status  = 0,
                   .every_sms_message = 0,
-                  .first_sms_status  = 0,
+                  .first_sms_status  = 1,
                   .reserved          = 0}}, // GSM_GPRS_ATTACH
         {.bits = {.data_status       = 1,
                   .every_sms_status  = 0,
                   .every_sms_message = 0,
-                  .first_sms_status  = 0,
+                  .first_sms_status  = 1,
                   .reserved          = 0}}, // GSM_POWER_STATUS
         {.bits = {.data_status       = 1,
                   .every_sms_status  = 0,
                   .every_sms_message = 0,
-                  .first_sms_status  = 0,
+                  .first_sms_status  = 1,
                   .reserved          = 0}}, // GSM_SIM_STATUS
         {.bits = {.data_status       = 1,
                   .every_sms_status  = 1,
@@ -306,12 +307,12 @@ const CommTask::section_flags_st
         {.bits = {.data_status       = 1,
                   .every_sms_status  = 0,
                   .every_sms_message = 0,
-                  .first_sms_status  = 0,
+                  .first_sms_status  = 1,
                   .reserved          = 0}}, // GSM_LOCATION_AREA_CODE
         {.bits = {.data_status       = 1,
                   .every_sms_status  = 0,
                   .every_sms_message = 0,
-                  .first_sms_status  = 0,
+                  .first_sms_status  = 1,
                   .reserved          = 0}}, // GSM_CELL_ID
         {.bits = {.data_status       = 1,
                   .every_sms_status  = 0,
@@ -379,6 +380,11 @@ const CommTask::section_flags_st
                   .first_sms_status  = 1,
                   .reserved          = 0}}, // SD_CARD_FILE_SYSTEM_FORMAT
         {.bits = {.data_status       = 1,
+                  .every_sms_status  = 1,
+                  .every_sms_message = 0,
+                  .first_sms_status  = 0,
+                  .reserved          = 0}}, // SECONDS_RECORDED
+        {.bits = {.data_status       = 1,
                   .every_sms_status  = 0,
                   .every_sms_message = 0,
                   .first_sms_status  = 0,
@@ -407,7 +413,7 @@ void                   CommTask::initialize(queues_info_t &queues_info)
     m_empty_sms_count_before_sleep  = 0;
     m_comm_request_time_ms          = 0;
     m_comm_request_transfer_time_ms = 0;
-
+    m_last_seconds_recorded         = 0;
     m_server_phone_number_exists =
         (DeviceConfig::p_page->server_phone_number[0] != '\0');
     m_sms_chars_remaining = 0;
@@ -1031,6 +1037,14 @@ void                   CommTask::initialize(queues_info_t &queues_info)
         data_section_t::SD_CARD_FILE_SYSTEM_FORMAT)] =
         bson_encode::type_t::STRING;
 
+    // Section pointer for number of seconds recorded
+    // Section size will be set when string is populated
+    m_section_pointers[static_cast<uint32_t>(
+        data_section_t::SECONDS_RECORDED)] =
+        reinterpret_cast<uint8_t *>(&m_recent_seconds_recorded);
+    m_section_types[static_cast<uint32_t>(data_section_t::SECONDS_RECORDED)] =
+        bson_encode::type_t::STRING;
+
     // Section size is predetermined by bson format, so no need to set it up
     m_section_pointers[static_cast<uint32_t>(data_section_t::RECORD_TIME)] =
         reinterpret_cast<uint8_t *>(&m_comm_request_time_ms);
@@ -1219,10 +1233,47 @@ void CommTask::prepare_gsm_status_info()
 }
 
 /**
+ * @brief Update seconds recorded from last status
+ */
+void CommTask::update_seconds_recorded()
+{
+    uint32_t    string_length;
+    const char *p_format;
+
+    // Update the seconds recorded after last status
+    if (shared_glbl.storage_info.sd_card_is_empty)
+    {
+        p_format = "%d";
+    }
+    else
+    {
+        p_format = "+%d";
+    }
+
+    string_length = static_cast<uint32_t>(
+        snprintf(m_recent_seconds_recorded,
+                 sizeof(m_recent_seconds_recorded),
+                 p_format,
+                 shared_glbl.storage_info.seconds_recorded_since_boot -
+                     m_last_seconds_recorded));
+
+    SYSTEM_ASSERT_GT(string_length, 0);
+
+    m_section_sizes[static_cast<uint32_t>(data_section_t::SECONDS_RECORDED)] =
+        string_length + 1;
+
+    m_last_seconds_recorded =
+        shared_glbl.storage_info.seconds_recorded_since_boot;
+}
+
+/**
  * @brief Prepare source data to be transferred over SMS
  */
 void CommTask::prepare_sms_source_data()
 {
+    // Update the seconds recorded since last status
+    update_seconds_recorded();
+
     prepare_gsm_status_info();
 
     // Setup transfer time
@@ -1242,6 +1293,9 @@ uint32_t CommTask::prepare_data_header()
 {
     SYSTEM_ASSERT_NOT_EQUAL(m_request_id, INVALID_COMM_MSG_ID);
     CommRequestMsg *p_comm_request = &m_p_comm_msgs[m_request_id];
+
+    // Update the seconds recorded since last status
+    update_seconds_recorded();
 
     prepare_gsm_status_info();
 
@@ -2206,8 +2260,11 @@ TaskErrorCode CommTask::run()
 
             // No longer need to worry about handle
             w_hal_rtc_get_time(m_last_send_status_time);
-            m_handle = INVALID_GSM_HANDLE;
-            m_state  = State::FIRST;
+            m_handle                                  = INVALID_GSM_HANDLE;
+            m_state                                   = State::FIRST;
+
+            // Only want to send empty sd card indication once
+            shared_glbl.storage_info.sd_card_is_empty = false;
 
             break;
         }
@@ -2297,7 +2354,10 @@ TaskErrorCode CommTask::run()
             {
                 m_first_sms_sent = true;
                 w_hal_rtc_get_time(m_last_send_status_time);
-                m_state = State::FIRST;
+                m_state                                   = State::FIRST;
+
+                // Only want to send empty sd card indication once
+                shared_glbl.storage_info.sd_card_is_empty = false;
             }
             break;
         }

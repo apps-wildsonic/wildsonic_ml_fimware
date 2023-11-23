@@ -87,6 +87,7 @@ class CommTask :
         BATTERY_TEMPERATURE,
         NUMBER_OF_BATTERY_CELLS,
         SD_CARD_FILE_SYSTEM_FORMAT,
+        SECONDS_RECORDED,
         DUMMY_ALIGN,
         WAV,
         NUM_DATA_SECTIONS
@@ -190,6 +191,9 @@ class CommTask :
     static const uint32_t TRANSMISSION_MODE_STRING_SIZE = 10; // Size of
                                                               // transmission
                                                               // mode string
+    static const uint32_t MAX_RECENT_SECONDS_SIZE       = 12; // Size of
+                                                              // recent seconds
+                                                              // string
 
     /**
      * @brief State of execution in Comm Task
@@ -306,52 +310,62 @@ class CommTask :
     };
 
     // Parse and process received SMS
-    void                parse_received_sms(char *p_buffer, uint32_t length);
+    void               parse_received_sms(char *p_buffer, uint32_t length);
 
     // Handle aborting of comm requests if applicable
-    bool                abort_current_comm_request();
+    bool               abort_current_comm_request();
 
     // Handle aborting of comm requests if applicable
-    bool                handle_abort_comm_requests();
+    bool               handle_abort_comm_requests();
 
     // Handle high priority queue requests
-    bool                handle_hp_comm_requests();
+    bool               handle_hp_comm_requests();
 
     // Compute the bson document size based on the data sections
-    uint32_t            compute_bson_document_size();
+    uint32_t           compute_bson_document_size();
 
     // Populate the data footer for transfer
-    void                populate_end_of_document_field();
+    void               populate_end_of_document_field();
 
     // Collect section data from gsm
-    void                prepare_gsm_status_info();
+    void               prepare_gsm_status_info();
 
     // Prepare source data to be transferred over SMS
-    void                prepare_sms_source_data();
+    void               prepare_sms_source_data();
+
+    // Update seconds recorded since last status
+    void               update_seconds_recorded();
 
     // Populate the sms field in buffer for transfer
-    bool                fill_sms_field_in_buffer(char *              p_buffer,
-                                                 uint32_t            buffer_size,
-                                                 const char *        p_section_name,
-                                                 const char *        p_section_pointer,
-                                                 bson_encode::type_t data_type,
-                                                 uint32_t &          filled);
+    bool               fill_sms_field_in_buffer(char *              p_buffer,
+                                                uint32_t            buffer_size,
+                                                const char *        p_section_name,
+                                                const char *        p_section_pointer,
+                                                bson_encode::type_t data_type,
+                                                uint32_t &          filled);
 
     // Prepare SMS buffer for transfer
-    void                prepare_sms_buffer();
+    void               prepare_sms_buffer();
 
     // Prepare data header for transfer
-    uint32_t            prepare_data_header();
+    uint32_t           prepare_data_header();
 
     // Prepare a data buffer for transfer
-    void                prepare_data_buffer();
+    void               prepare_data_buffer();
 
-    State               m_state;                         // State of execution
-                                                         // in Comm Task
-    wGsmTransferHandle  m_handle;                        // Transfer handle
-    comm_request_id_t   m_request_id;                    // Request tracker
-    uint32_t            m_empty_sms_count_before_sleep;  // Count to check
-                                                         // for empty messages
+    State              m_state;                 // State of execution
+                                                // in Comm Task
+    wGsmTransferHandle m_handle;                // Transfer handle
+    comm_request_id_t  m_request_id;            // Request tracker
+    uint32_t           m_last_seconds_recorded; // Seconds recorded
+                                                // up till the last
+                                                // data/sms sent
+    char m_recent_seconds_recorded[MAX_RECENT_SECONDS_SIZE]; // Current seconds
+                                                             // recorded since
+                                                             // the last
+                                                             // data/sms sent
+    uint32_t            m_empty_sms_count_before_sleep;      // Count to check
+                                             // for empty messages
     w_hal_rtc_time_st   m_last_check_receive_sms_time;   // Last time check
                                                          // for SMS  messages
                                                          // was performed
