@@ -3,7 +3,11 @@
 
 #include "w_hal_common.hpp"
 
-#define SIMCOM (0)
+// Only maximum one of these macros should be set to 1
+#define SIMCOM             (0)
+#define MIKROE             (0)
+
+#define USE_RING_INDICATOR ((SIMCOM) || (MIKROE))
 
 extern const uint8_t GSM_UART_CHANNEL;
 

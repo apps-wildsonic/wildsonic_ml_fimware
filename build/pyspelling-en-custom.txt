@@ -134,6 +134,7 @@ mem
 memcpy
 mgmt
 mhz
+mikroe
 miso
 mm
 mnc

@@ -840,3 +840,10 @@ bool w_hal_gsm_get_sleep_state()
 {
     return false;
 }
+
+/**
+ * @brief GSM file cleanup before shutting it down
+ */
+void w_hal_gsm_cleanup(void)
+{
+}

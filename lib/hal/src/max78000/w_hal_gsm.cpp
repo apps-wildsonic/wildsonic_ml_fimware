@@ -914,6 +914,8 @@ static bool          is_sim800l_module();
 
 static bool          is_sim7600ei_module();
 
+static bool          check_in_middle_of_file_transfer();
+
 static wHalErrorCode send_cereg_command(char *   p_command_buffer,
                                         uint32_t buffer_size,
                                         const ublox_command_info_st *p_info);
@@ -1002,6 +1004,11 @@ static wHalErrorCode handle_delete_file_response(char *   p_command_buffer,
                                                  uint32_t command_length,
                                                  char *   p_response_buffer,
                                                  uint32_t response_length);
+
+static wHalErrorCode
+send_gsm_shutdown_command(char *                       p_command_buffer,
+                          uint32_t                     buffer_size,
+                          const ublox_command_info_st *p_info);
 #endif // !(SIMCOM)
 
 static wHalErrorCode generic_send_command(char *   p_command_buffer,
@@ -1036,6 +1043,10 @@ static wHalErrorCode send_sms_data(char *   p_command_buffer,
 static wHalErrorCode send_sms_terminator(char *   p_command_buffer,
                                          uint32_t buffer_size,
                                          const ublox_command_info_st *p_info);
+
+static wHalErrorCode send_flush_data(char *   p_command_buffer,
+                                     uint32_t buffer_size,
+                                     const ublox_command_info_st *p_info);
 
 static wHalErrorCode write_to_ublox_file(char *   p_command_buffer,
                                          uint32_t buffer_size,
@@ -1365,6 +1376,19 @@ static const ublox_command_info_st init_sequence[] = {
      "0",
      &generic_send_command,
      &handle_imei_response},
+    // To enable SIM card
+    {"+CFUN",
+     sizeof("+CFUN") - 1,
+     at_command_type_t::SET,
+     {.bit = {.s3              = 1,
+              .s4              = 1,
+              .download_prompt = 0,
+              .space           = 0,
+              .ignore          = 0,
+              .rsvd            = 0}},
+     "1",
+     &generic_send_command,
+     &handle_generic_response},
     // Enable network registration, location information, and
     // reject cause URC
     {"+CREG",
@@ -1566,6 +1590,25 @@ static const ublox_command_info_st init_sequence[] = {
               .rsvd            = 0}},
      "1",
      &get_local_time,
+     &handle_generic_response},
+};
+
+/**
+ * @brief Sequence for timeout based power saving mode
+ */
+static const ublox_command_info_st power_saving_mode_sequence[] = {
+    // Enabling timeout (13.845s) controlled power saving mode
+    {"+UPSV",
+     sizeof("+UPSV") - 1,
+     at_command_type_t::SET,
+     {.bit = {.s3              = 1,
+              .s4              = 1,
+              .download_prompt = 0,
+              .space           = 0,
+              .ignore          = 0,
+              .rsvd            = 0}},
+     "1,3000",
+     &generic_send_command,
      &handle_generic_response},
 };
 
@@ -2896,10 +2939,50 @@ static const ublox_command_info_st file_cleanup_sequence[] = {
 };
 
 /**
+ * @brief Sequence for flushing the current UDWNFILE command with zeros
+ */
+static const ublox_command_info_st flush_no_response_sequence[] = {
+    // Flush some zeros. Will not necessarily fully flush due to buffer
+    // limitations so we have to call this multiple times.
+    {"",
+     sizeof("") - 1,
+     at_command_type_t::ACTION,
+     {.bit = {.s3              = 1,
+              .s4              = 1,
+              .download_prompt = 0,
+              .space           = 0,
+              .ignore          = 0,
+              .rsvd            = 0}},
+     "",
+     &send_flush_data,
+     nullptr},
+};
+
+/**
+ * @brief Sequence for flushing the current UDWNFILE command with zeros and
+ * waiting for response
+ */
+static const ublox_command_info_st flush_with_response_sequence[] = {
+    {"",
+     sizeof("") - 1,
+     at_command_type_t::ACTION,
+     {.bit = {.s3              = 1,
+              .s4              = 1,
+              .download_prompt = 0,
+              .space           = 0,
+              .ignore          = 0,
+              .rsvd            = 0}},
+     "",
+     &send_flush_data,
+     &handle_generic_response},
+};
+
+/**
  * @brief Sequence for shutdown the gsm module
  */
 static const ublox_command_info_st shutdown_sequence[] = {
-    // Shutdown and reset command
+// Shutdown and reset command
+#if (SIMCOM)
     {"+CFUN",
      sizeof("+CFUN") - 1,
      at_command_type_t::SET,
@@ -2909,9 +2992,35 @@ static const ublox_command_info_st shutdown_sequence[] = {
               .space           = 0,
               .ignore          = 0,
               .rsvd            = 0}},
-     "10,0",
+     "4,1",
      &generic_send_command,
      &handle_generic_response},
+#else
+    {"+CFUN",
+     sizeof("+CFUN") - 1,
+     at_command_type_t::SET,
+     {.bit = {.s3 = 1,
+              .s4 = 1,
+              .download_prompt = 0,
+              .space = 0,
+              .ignore = 0,
+              .rsvd = 0}},
+     "16,0",
+     &generic_send_command,
+     &handle_generic_response},
+    {"+CFUN",
+     sizeof("+CFUN") - 1,
+     at_command_type_t::SET,
+     {.bit = {.s3 = 1,
+              .s4 = 1,
+              .download_prompt = 0,
+              .space = 0,
+              .ignore = 0,
+              .rsvd = 0}},
+     "10,0",
+     &send_gsm_shutdown_command,
+     &handle_generic_response},
+#endif
 };
 
 /**
@@ -7391,6 +7500,36 @@ static wHalErrorCode generic_send_command(char *   p_command_buffer,
                         p_info->p_set_value);
 }
 
+#if !(SIMCOM)
+/**
+ * @brief Send command to the gsm module over UART
+ *
+ * @param p_command_buffer command write buffer
+ * @param buffer_size size of command buffer in bytes
+ * @param p_info command information to prepare into write buffer
+ * @return wHalErrorCode UART_WRITE_FAILED if failed to write, BUSY if
+ * another write is occurring, UART_WRITE_COMPLETE if write completed,
+ * NO_ERROR otherwise
+ */
+static wHalErrorCode
+send_gsm_shutdown_command(char *                       p_command_buffer,
+                          uint32_t                     buffer_size,
+                          const ublox_command_info_st *p_info)
+{
+    if (is_lara_R2_module())
+    {
+        return wHalErrorCode::GSM_SKIP_COMMAND;
+    }
+
+    return send_command(p_command_buffer,
+                        buffer_size,
+                        p_info->p_command,
+                        p_info->command_length,
+                        p_info->type,
+                        p_info->p_set_value);
+}
+#endif
+
 /**
  * @brief Send command to the gsm module over UART
  *
@@ -7920,6 +8059,42 @@ static wHalErrorCode send_sms_data(char *   p_command_buffer,
                                  reinterpret_cast<const uint8_t *>(
                                      request_tracker.sms_tracker.p_sms_buffer),
                                  request_tracker.sms_tracker.sms_buffer_size);
+}
+
+/**
+ * @brief Send flush data to the gsm module over UART to fill the remaining
+ * buffer
+ *
+ * @param p_command_buffer command write buffer
+ * @param buffer_size size of command buffer in bytes
+ * @param p_info command information to prepare into write buffer
+ * @return wHalErrorCode UART_WRITE_FAILED if failed to write, BUSY if
+ * another write is occurring, UART_WRITE_COMPLETE if write completed,
+ * NO_ERROR otherwise
+ */
+static wHalErrorCode send_flush_data(char *   p_command_buffer,
+                                     uint32_t buffer_size,
+                                     const ublox_command_info_st *p_info)
+{
+    wHalErrorCode error = wHalErrorCode::GSM_SKIP_COMMAND;
+
+    if (check_in_middle_of_file_transfer())
+    {
+        memset(command_buffer, 0, sizeof(command_buffer));
+
+        uint32_t min_buffer_length = std::min(
+            static_cast<uint32_t>(sizeof(command_buffer)),
+            request_tracker.cmd_size - request_tracker.cmd_bytes_transferred);
+
+        error =
+            w_hal_uart_write_data(GSM_UART_CHANNEL,
+                                  reinterpret_cast<uint8_t *>(command_buffer),
+                                  min_buffer_length);
+
+        request_tracker.cmd_bytes_transferred += min_buffer_length;
+    }
+
+    return error;
 }
 
 /**
@@ -9214,6 +9389,13 @@ wHalErrorCode w_hal_gsm_init(DeviceConfig::config_page_st &device_config)
     // Get the latest signal quality as the second to last step
     w_hal_gsm_setup_internal_sequence(get_signal_quality_sequence,
                                       sizeof(get_signal_quality_sequence) /
+                                          sizeof(ublox_command_info_st));
+
+    w_hal_gsm_send_internal_sequence(true);
+
+    // Setup power saving sequence tracker
+    w_hal_gsm_setup_internal_sequence(power_saving_mode_sequence,
+                                      sizeof(power_saving_mode_sequence) /
                                           sizeof(ublox_command_info_st));
 
     w_hal_gsm_send_internal_sequence(true);
@@ -11261,6 +11443,52 @@ wHalErrorCode w_hal_gsm_teardown()
 }
 
 /**
+ * @brief GSM file cleanup before shutting it down
+ */
+void w_hal_gsm_cleanup(void)
+{
+    // Wait for idle
+    wHalErrorCode error = wHalErrorCode::BUSY;
+    while (error == wHalErrorCode::BUSY)
+    {
+        error = w_hal_gsm_handler();
+    }
+
+    while (check_in_middle_of_file_transfer())
+    {
+        const ublox_command_info_st *p_sequence;
+        uint32_t                     num_commands;
+
+        // Use sequence that expects a response for the last piece of flush
+        // data
+        if (request_tracker.cmd_size - request_tracker.cmd_bytes_transferred <=
+            sizeof(command_buffer))
+        {
+            p_sequence   = flush_with_response_sequence;
+            num_commands = sizeof(flush_with_response_sequence) /
+                           sizeof(ublox_command_info_st);
+        }
+        else
+        {
+            p_sequence   = flush_no_response_sequence;
+            num_commands = sizeof(flush_no_response_sequence) /
+                           sizeof(ublox_command_info_st);
+        }
+
+        // shutdown setup for flush
+        w_hal_gsm_setup_internal_sequence(p_sequence, num_commands);
+
+        w_hal_gsm_send_internal_sequence(true);
+    }
+
+    // Wait for idle
+    while (error == wHalErrorCode::BUSY)
+    {
+        error = w_hal_gsm_handler();
+    }
+}
+
+/**
  * @brief To enter to the sleep mode for gsm
  *
  * @param sleep flag to set for sleep mode
@@ -11295,22 +11523,19 @@ wHalErrorCode w_hal_gsm_sleep(bool sleep)
  */
 bool w_hal_gsm_need_to_check_for_receive_sms()
 {
-    if (is_sim800l_module())
-    {
-        return w_hal_gsm_has_ring();
-    }
-    else
-    {
-        // If no ring indicator, we need to poll for SMS
-        w_hal_rtc_time_st       current_time;
-        w_hal_rtc_time_delta_st time_delta;
+#if USE_RING_INDICATOR
+    return w_hal_gsm_has_ring();
+#else
+    // If no ring indicator, we need to poll for SMS
+    w_hal_rtc_time_st current_time;
+    w_hal_rtc_time_delta_st time_delta;
 
-        w_hal_rtc_get_time(current_time);
-        current_time.subtract(request_tracker.sms_tracker.last_received_time,
-                              time_delta);
+    w_hal_rtc_get_time(current_time);
+    current_time.subtract(request_tracker.sms_tracker.last_received_time,
+                          time_delta);
 
-        return (time_delta.seconds >= SMS_RECEIVE_CHECK_TIMEOUT_SECONDS);
-    }
+    return (time_delta.seconds >= SMS_RECEIVE_CHECK_TIMEOUT_SECONDS);
+#endif
 }
 
 /**

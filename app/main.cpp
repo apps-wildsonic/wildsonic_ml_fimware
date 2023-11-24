@@ -95,7 +95,7 @@ static void hal_terminate()
 #endif // __CORE__ == OFF_CHIP_MEMORY_CORE
 
 #if __CORE__ == COMM_CORE
-    error_code = w_hal_ocm_teardown();
+    error_code = w_hal_gsm_teardown();
     SYSTEM_ASSERT_EQUAL(error_code, wHalErrorCode::NO_ERROR);
 #endif // __CORE__ == COMM_CORE
 

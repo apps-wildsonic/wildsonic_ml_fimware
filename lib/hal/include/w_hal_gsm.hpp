@@ -211,6 +211,11 @@ void          w_hal_gsm_print_info();
 wHalErrorCode w_hal_gsm_teardown();
 
 /**
+ * @brief GSM file cleanup before shutting it down
+ */
+void          w_hal_gsm_cleanup(void);
+
+/**
  * @brief Get the gsm modem name string
  *
  * @param p_modem_name[out]: GSM modem name string

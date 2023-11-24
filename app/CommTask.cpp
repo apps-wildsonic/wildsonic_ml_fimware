@@ -1250,12 +1250,15 @@ void CommTask::update_seconds_recorded()
         p_format = "+%d";
     }
 
+#pragma GCC diagnostic push
+#pragma GCC diagnostic ignored "-Wformat-nonliteral"
     string_length = static_cast<uint32_t>(
         snprintf(m_recent_seconds_recorded,
                  sizeof(m_recent_seconds_recorded),
                  p_format,
                  shared_glbl.storage_info.seconds_recorded_since_boot -
                      m_last_seconds_recorded));
+#pragma GCC diagnostic pop
 
     SYSTEM_ASSERT_GT(string_length, 0);
 
@@ -1795,6 +1798,9 @@ bool CommTask::abort_current_comm_request()
         p_comm_request->set_status(MsgStatus::ABORT);
         m_p_comm_response_queue->push(m_request_id);
         m_request_id = INVALID_COMM_MSG_ID;
+
+        // Flush remaining buffer with zeros
+        w_hal_gsm_cleanup();
 
         return true;
     }
@@ -2452,14 +2458,14 @@ TaskErrorCode CommTask::run()
                 break;
             }
 
-            if (m_handle == INVALID_GSM_HANDLE)
-            {
-                SYSTEM_ASSERT_TRUE(m_p_comm_response_queue->isEmpty());
+            w_hal_gsm_cleanup();
+            m_handle = INVALID_GSM_HANDLE;
 
-                shared_glbl.shutdown_stage = static_cast<shutdown_stage_t>(
-                    static_cast<int>(shared_glbl.shutdown_stage) + 1);
-                return TaskErrorCode::Sleep;
-            }
+            SYSTEM_ASSERT_TRUE(m_p_comm_response_queue->isEmpty());
+
+            shared_glbl.shutdown_stage = static_cast<shutdown_stage_t>(
+                static_cast<int>(shared_glbl.shutdown_stage) + 1);
+            return TaskErrorCode::Sleep;
         }
         default:
         {
