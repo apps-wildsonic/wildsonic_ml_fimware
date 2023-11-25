@@ -95,9 +95,9 @@ const CommTask::section_flags_st
                   .first_sms_status  = 1,
                   .reserved          = 0}}, // SERIAL_NUMBER
         {.bits = {.data_status       = 1,
-                  .every_sms_status  = 0,
-                  .every_sms_message = 0,
-                  .first_sms_status  = 1,
+                  .every_sms_status  = 1,
+                  .every_sms_message = 1,
+                  .first_sms_status  = 0,
                   .reserved          = 0}}, // SMS_KEY
         {.bits = {.data_status       = 1,
                   .every_sms_status  = 0,
