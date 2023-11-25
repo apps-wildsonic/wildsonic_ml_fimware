@@ -64,6 +64,7 @@ enum class console_config_cmd_t : uint32_t
     STORAGE_FILLED,   // Provides number of bytes filled in SD card
     LOW_BAT,          // Low battery_indicating voltage
     NUM_BAT,          // Setting number of battery cells used
+    SEND_STATUS,      // Sends status now
     VERSION,          // Provides version info
     NUM_CMDS          // Number of Commands
 };
@@ -109,6 +110,7 @@ const char *console_cmd_lookup_table[] = {
     "STOR",       // STORAGE_FILLED
     "LBAT",       // LOW_BAT
     "NBAT",       // NUM_BAT
+    "SENDSTS",    // SEND_STATUS
     "VERSION"     // VERSION
 };
 
@@ -151,6 +153,7 @@ const char *console_cmd_description_table[] = {
     "Provides number of bytes filled in SD card",      // STORAGE_FILLED
     "Low battery indicating voltage (in mV)",          // LOW_BAT
     "Setting number of battery cells used",            // NUM_BAT
+    "Sends Status to the server now",                  // SEND_STATUS
     "Provides the version information",                // VERSION
 };
 
@@ -1493,6 +1496,18 @@ static void get_sd_card_storage_status()
 }
 
 /**
+ * @brief Send the status now
+ */
+static void send_status_now()
+{
+    if (shared_glbl.send_status_now == false)
+    {
+        shared_glbl.send_status_now = true;
+        printf("Now the device will send status to the server\n");
+    }
+}
+
+/**
  * @brief Get the firmware version information
  */
 static void fw_version_info()
@@ -1574,6 +1589,10 @@ void new_console_command_handler(const char *p_cmd, uint32_t length)
 
         case console_config_cmd_t::SIGNAL_QUALITY:
             get_gsm_signal_quality();
+            break;
+
+        case console_config_cmd_t::SEND_STATUS:
+            send_status_now();
             break;
 #endif
 

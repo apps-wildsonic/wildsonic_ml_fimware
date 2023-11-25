@@ -149,6 +149,8 @@ struct shared_t
                                                // device config
     int                   format_sd_card_flag; // needs to be
                                                // formatted on reboot
+    int                   send_status_now;     // Flag to set when
+                                               // need to send status
 };
 
 struct shared_buffers_t

@@ -421,6 +421,8 @@ void                   CommTask::initialize(queues_info_t &queues_info)
     // Check immediately for SMS
     m_last_check_receive_sms_time.clear();
 
+    shared_glbl.send_status_now = false;
+
     if ((DeviceConfig::p_page->transmission_mode ==
          DeviceConfig::transmission_mode_t::MODE_2G) ||
         (DeviceConfig::p_page->server_url[0] == '\0') ||
@@ -1998,6 +2000,14 @@ TaskErrorCode CommTask::run()
                         m_empty_sms_count_before_sleep = 0;
                         m_state = State::CHECK_FOR_RECEIVE_SMS;
                         break;
+                    }
+
+                    if (shared_glbl.send_status_now)
+                    {
+                        // Create timeout for sending status
+                        m_last_send_status_time.time_seconds     = 0;
+                        m_last_send_status_time.time_nanoseconds = 0;
+                        shared_glbl.send_status_now              = false;
                     }
 
                     // Check if it is time to send status
