@@ -170,7 +170,6 @@ void w_hal_gsm_get_voltage(whal_voltage_select &voltage_select)
 void w_hal_gsm_enter_sleep_mode(bool sleep)
 {
 #if USE_RING_INDICATOR
-    // TODO: Add support for mikroe board
 
 #if (SIMCOM)
     if (sleep)

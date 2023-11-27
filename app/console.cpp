@@ -678,6 +678,18 @@ static void get_gsm_signal_quality()
            shared_glbl.shared_gsm_signal_info.rsrp);
 }
 
+/**
+ * @brief Send the status now
+ */
+static void send_status_now()
+{
+    if (shared_glbl.send_status_now == false)
+    {
+        shared_glbl.send_status_now = true;
+        printf("Now the device will send status to the server\n");
+    }
+}
+
 #endif // COMM_CORE != INVALID_CORE_NUM
 
 #if AUDIO_CORE != INVALID_CORE_NUM
@@ -1493,18 +1505,6 @@ static void get_sd_card_storage_status()
            shared_glbl.storage_info.total_bytes_written,
            (shared_glbl.storage_info.total_sd_card_capacity -
             shared_glbl.storage_info.total_bytes_written));
-}
-
-/**
- * @brief Send the status now
- */
-static void send_status_now()
-{
-    if (shared_glbl.send_status_now == false)
-    {
-        shared_glbl.send_status_now = true;
-        printf("Now the device will send status to the server\n");
-    }
 }
 
 /**

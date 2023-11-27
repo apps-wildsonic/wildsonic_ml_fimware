@@ -3282,7 +3282,30 @@ static bool is_response_ERROR(char *p_response_buffer, uint32_t response_length)
                                response_length,
                                &match_length);
 
-    return (match_index != RE_NO_MATCH_INDEX);
+    if (match_index != RE_NO_MATCH_INDEX)
+    {
+        const char prefix_pattern[] = "\\+CME ERROR\\s*:\\s*";
+
+        // Check if expected prefix has shown up
+        match_index                 = re_match(prefix_pattern,
+                               p_response_buffer,
+                               response_length,
+                               &match_length);
+
+        if (match_index != RE_NO_MATCH_INDEX)
+        {
+            // Skip over prefix
+            adjust_string_buffer_position(p_response_buffer,
+                                          response_length,
+                                          match_index + match_length);
+            int error = atoi(p_response_buffer);
+
+            // If it is SIM not inserted error, assert
+            SYSTEM_ASSERT_NOT_EQUAL(error, 10);
+        }
+        return true;
+    }
+    return false;
 }
 
 /**
