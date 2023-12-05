@@ -46,15 +46,15 @@ static constexpr uint32_t AUDIO_SAMPLE_RATE_64KHz    = 64000;
 static constexpr uint32_t AUDIO_SAMPLE_RATE_96KHz    = 96000;
 static constexpr uint32_t AUDIO_SAMPLE_RATE_192KHz   = 192000;
 
-static constexpr uint32_t DEFAULT_AUDIO_SAMPLE_RATE  = AUDIO_SAMPLE_RATE_16KHz;
+static constexpr uint32_t DEFAULT_AUDIO_SAMPLE_RATE = AUDIO_SAMPLE_RATE_44_1KHz;
 
 static constexpr uint8_t  AUDIO_GAIN_DIVIDER = 10; // To get the original value
                                                    // from the stored value
 
-static constexpr uint32_t DEFAULT_SECONDS_PER_AUDIO_FILE = 10;
+static constexpr uint32_t DEFAULT_SECONDS_PER_AUDIO_FILE = 60;
 static constexpr uint32_t DEFAULT_SLEEP_PAUSE_INTERVAL   = 0;
 
-static constexpr uint16_t DEFAULT_NUM_AUDIO_CHANNELS     = 1;
+static constexpr uint16_t DEFAULT_NUM_AUDIO_CHANNELS     = 2;
 
 static constexpr int      DEFAULT_MIC_GAIN_TIMES_TEN     = 0;
 
@@ -89,7 +89,7 @@ static constexpr uint32_t MAX_FILE_SYSTEM_FORMAT_LENGTH = 10; // MAX sd card
 
 static constexpr uint32_t DEFAULT_LOW_BATTERY_VOLTAGE   = 3000; // Voltage in mV
 
-static constexpr uint32_t DEFAULT_NUMBER_OF_BATTERY_CELLS = 3; // number of
+static constexpr uint32_t DEFAULT_NUMBER_OF_BATTERY_CELLS = 2; // number of
                                                                // battery cells
 
 static constexpr int32_t  BATTERY_THRESHOLD = 3300; // Voltage in mV

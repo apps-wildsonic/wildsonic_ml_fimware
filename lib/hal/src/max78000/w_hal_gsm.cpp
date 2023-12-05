@@ -10,7 +10,7 @@
 #include "re.h"
 
 #if (SIMCOM)
-static const uint32_t BAUD_RATE = 460800; // Baud rate to the
+static const uint32_t BAUD_RATE = 115200; // Baud rate to the
                                           // SIMCOM module
 #else
 static const uint32_t BAUD_RATE = 3000000; // Baud rate to the
@@ -7739,6 +7739,11 @@ static wHalErrorCode send_uart_baud_setup(char *   p_command_buffer,
                                           uint32_t buffer_size,
                                           const ublox_command_info_st *p_info)
 {
+    if (BAUD_RATE == INITIAL_BAUD_RATE)
+    {
+        return wHalErrorCode::GSM_SKIP_COMMAND;
+    }
+
     uint32_t baud_rate = is_sara_module() ? SARA_MAX_BAUD_RATE : BAUD_RATE;
 
     // Incoming audio data rate plus margin cannot exceed baud rate
@@ -9030,52 +9035,6 @@ static wHalErrorCode w_hal_gsm_wait_for_modem_ready()
  */
 wHalErrorCode w_hal_gsm_init(DeviceConfig::config_page_st &device_config)
 {
-    w_hal_gsm_validate_config(device_config, true);
-
-    interface_params.data_bit_rate =
-        DeviceConfig::get_data_bit_rate(device_config);
-    const uint32_t audio_data_byte_rate =
-        interface_params.data_bit_rate / CHAR_BIT;
-
-    interface_params.udwnfile_max_transfer_bytes =
-        std::min(audio_data_byte_rate,
-                 128ul * 1024); // Either every 1
-                                // second or 128K.
-                                // This allows for
-                                // opportunity to
-                                // do housekeeping
-                                // between transfers
-
-    interface_params.sms_enabled = false;
-    if (device_config.server_phone_number[0] != '\0')
-    {
-        // Check if server phone begins with a '+'
-        SYSTEM_ASSERT_EQUAL(device_config.server_phone_number[0], '+');
-
-        interface_params.sms_enabled = true;
-
-        // Phone number length does not include NULL character so add 1.
-        uint32_t phone_number_length =
-            strlen(device_config.server_phone_number) + 1;
-        SYSTEM_ASSERT_LTEQ(phone_number_length, MAX_PHONE_NUMBER_LENGTH);
-        strncpy(interface_params.server_phone_number,
-                device_config.server_phone_number,
-                sizeof(interface_params.server_phone_number));
-    }
-
-    interface_params.data_enabled = false;
-    if ((device_config.server_url[0] != '\0') &&
-        (device_config.transmission_mode !=
-         DeviceConfig::transmission_mode_t::MODE_2G))
-    {
-        interface_params.data_enabled = true;
-
-        strncpy(interface_params.server_url,
-                device_config.server_url,
-                sizeof(interface_params.server_url));
-        interface_params.server_port = device_config.server_port;
-    }
-
     command_tracker.command_state         = command_state_t::NOT_ACTIVE;
     command_tracker.result_code_format    = at_result_code_format_t::DISABLED;
     command_tracker.received_response     = false;
@@ -9221,15 +9180,62 @@ wHalErrorCode w_hal_gsm_init(DeviceConfig::config_page_st &device_config)
     {
         device_config.transmission_mode =
             DeviceConfig::transmission_mode_t::MODE_2G;
-        interface_params.data_enabled = false;
     }
 
+    w_hal_gsm_validate_config(device_config, true);
+
+    interface_params.sms_enabled = false;
+    if (device_config.server_phone_number[0] != '\0')
+    {
+        // Check if server phone begins with a '+'
+        SYSTEM_ASSERT_EQUAL(device_config.server_phone_number[0], '+');
+
+        interface_params.sms_enabled = true;
+
+        // Phone number length does not include NULL character so add 1.
+        uint32_t phone_number_length =
+            strlen(device_config.server_phone_number) + 1;
+        SYSTEM_ASSERT_LTEQ(phone_number_length, MAX_PHONE_NUMBER_LENGTH);
+        strncpy(interface_params.server_phone_number,
+                device_config.server_phone_number,
+                sizeof(interface_params.server_phone_number));
+    }
+
+    interface_params.data_enabled = false;
+    if ((device_config.server_url[0] != '\0') &&
+        (device_config.transmission_mode !=
+         DeviceConfig::transmission_mode_t::MODE_2G))
+    {
+        interface_params.data_enabled = true;
+
+        strncpy(interface_params.server_url,
+                device_config.server_url,
+                sizeof(interface_params.server_url));
+        interface_params.server_port = device_config.server_port;
+    }
+
+    interface_params.data_bit_rate               = 0;
+    interface_params.udwnfile_max_transfer_bytes = 0;
     if (interface_params.data_enabled)
     {
         SYSTEM_ASSERT_LTEQ(
             (interface_params.data_bit_rate * BAUD_MARGIN_FACTOR) /
                 BAUD_MARGIN_DIVISOR,
             BAUD_RATE);
+
+        interface_params.data_bit_rate =
+            DeviceConfig::get_data_bit_rate(device_config);
+        const uint32_t audio_data_byte_rate =
+            interface_params.data_bit_rate / CHAR_BIT;
+
+        interface_params.udwnfile_max_transfer_bytes =
+            std::min(audio_data_byte_rate,
+                     128ul * 1024); // Either every 1
+                                    // second or 128K.
+                                    // This allows for
+                                    // opportunity to
+                                    // do housekeeping
+                                    // between transfers
     }
 
     // Setup sequence tracker
