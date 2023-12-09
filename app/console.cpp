@@ -66,6 +66,8 @@ enum class console_config_cmd_t : uint32_t
     LOW_BAT,          // Low battery_indicating voltage
     NUM_BAT,          // Setting number of battery cells used
     SEND_STATUS,      // Sends status now
+    AUDIO,            // Audio recording parameters
+    WILDLY,           // Ignore this command
     VERSION,          // Provides version info
     NUM_CMDS          // Number of Commands
 };
@@ -113,6 +115,8 @@ const char *console_cmd_lookup_table[] = {
     "LBAT",       // LOW_BAT
     "NBAT",       // NUM_BAT
     "SENDSTS",    // SEND_STATUS
+    "AUDIO",      // AUDIO
+    "Wildly",     // WILDLY
     "VERSION"     // VERSION
 };
 
@@ -160,6 +164,8 @@ const char *console_cmd_description_table[] = {
     "Low battery indicating voltage (in mV)",          // LOW_BAT
     "Setting number of battery cells used",            // NUM_BAT
     "Sends Status to the server now",                  // SEND_STATUS
+    "Audio recording parameters",                      // AUDIO
+    "Ignore this command",                             // WILDLY
     "Provides the version information",                // VERSION
 };
 
@@ -794,6 +800,96 @@ static void set_num_audio_channels(const char *p_args, const size_t args_length)
 }
 
 /**
+ * @brief Audio parameters console command
+ *
+ * @param p_args arguments to the command
+ * @param args_length number of characters in the arguments
+ */
+static void set_audio_parameters(const char *p_args, const size_t args_length)
+{
+    int  match_length = 0;
+    int  match_index;
+    bool updated = false;
+
+    match_index  = re_match("\\d\\d\\d\\d\\d\\d\\d\\d\\d\\d",
+                           p_args,
+                           args_length,
+                           &match_length);
+
+    if ((match_index == 0) &&
+        (static_cast<size_t>(match_length) == args_length))
+    {
+        uint32_t  old_numch, old_samf, old_btps;
+        uint32_t  new_numch, new_samf, new_btps;
+
+        const int numch_length = 1;
+        const int samf_length  = 7;
+        const int btps_length  = 2;
+
+        // Temporary variable to extract specific bits from a string
+        char      numch[numch_length + 1];
+        char      samf[samf_length + 1];
+        char      btps[btps_length + 1];
+
+        strncpy(numch, &p_args[0], numch_length);
+        strncpy(samf, &p_args[numch_length], samf_length);
+        strncpy(btps, &p_args[numch_length + samf_length], btps_length);
+
+        numch[numch_length] = '\0';
+        samf[samf_length]   = '\0';
+        btps[btps_length]   = '\0';
+
+        // Parse the value from the string
+        new_numch           = static_cast<uint32_t>(atoi(numch));
+        new_samf            = static_cast<uint32_t>(atoi(samf));
+        new_btps            = static_cast<uint32_t>(atoi(btps));
+
+        // Keep the old value in case the new value is invalid
+        old_numch           = DeviceConfig::p_page->num_audio_channels;
+        old_samf            = DeviceConfig::p_page->sampling_rate;
+        old_btps            = DeviceConfig::p_page->audio_sampling_width;
+
+        // Set new set of values
+        DeviceConfig::p_page->num_audio_channels   = new_numch;
+        DeviceConfig::p_page->sampling_rate        = new_samf;
+        DeviceConfig::p_page->audio_sampling_width = new_btps;
+
+        if (!DeviceConfig::param_validate(true))
+        {
+            printf("\nInvalid values\n");
+            DeviceConfig::p_page->num_audio_channels   = old_numch;
+            DeviceConfig::p_page->sampling_rate        = old_samf;
+            DeviceConfig::p_page->audio_sampling_width = old_btps;
+        }
+        else
+        {
+            updated = true;
+            if ((old_samf != DeviceConfig::p_page->sampling_rate) &&
+                (DeviceConfig::p_page->upper_cutoff_frequency ==
+                 (old_samf / 2)))
+            {
+                DeviceConfig::p_page->upper_cutoff_frequency =
+                    DeviceConfig::p_page->sampling_rate / 2;
+                printf("\nUpper cutoff frequency adjusted to %d\n",
+                       DeviceConfig::p_page->upper_cutoff_frequency);
+            }
+        }
+    }
+
+    printf("\nNumber of channels set to %d\n",
+           DeviceConfig::p_page->num_audio_channels);
+    printf("Sampling frequency set to %d\n",
+           DeviceConfig::p_page->sampling_rate);
+    printf("Audio gain set to 0.1*%d\n",
+           DeviceConfig::p_page->mic_gain_times_ten);
+
+    if (updated)
+    {
+        printf("\nSend APPLY command and reboot for changes to take effect\n");
+    }
+}
+
+/**
  * @brief Audio gain console command
  *
  * @param p_args arguments to the command
@@ -807,15 +903,22 @@ static void set_audio_gain(const char *p_args, const size_t args_length)
     bool updated              = false;
 
     match_index =
-        re_match("-?\\d+\\.?\\d?", p_args, args_length, &match_length);
+        re_match("[N-]?\\d+\\.?\\d?", p_args, args_length, &match_length);
 
     if (match_index != RE_NO_MATCH_INDEX)
     {
-        audio_gain_times_ten = 10 * atoi(p_args);
+        if (p_args[0] == 'N')
+        {
+            audio_gain_times_ten = -10 * atoi(&p_args[1]);
+        }
+        else
+        {
+            audio_gain_times_ten = 10 * atoi(p_args);
+        }
 
         // See if there are any digits after the decimal point
-        match_length         = 0;
-        match_index = re_match("\\.\\d", p_args, args_length, &match_length);
+        match_length = 0;
+        match_index  = re_match("\\.\\d", p_args, args_length, &match_length);
 
         if (match_index != RE_NO_MATCH_INDEX)
         {
@@ -1090,42 +1193,99 @@ static void set_start_datetime(const char *p_args, const size_t args_length)
  */
 static void set_begin_end_date(const char *p_args, const size_t args_length)
 {
-    // Format is YYYY/MM/DD-YYYY/MM/DD
+    // Format is YYYY/MM/DD-YYYY/MM/DD or YYYYMMDD-YYYYMMDD
 
-    int  match_length = 0;
-    int  match_index;
-    bool updated = false;
+    int       match_length1 = 0, match_length2 = 0;
+    int       match_index1, match_index2;
+    bool      matched;
+    bool      updated      = false;
 
-    match_index =
+    const int year_length  = 4;
+    const int month_length = 2;
+    const int day_length   = 2;
+
+    char      start_year[year_length + 1];
+    char      start_month[month_length + 1];
+    char      start_day[day_length + 1];
+
+    char      end_year[year_length + 1];
+    char      end_month[month_length + 1];
+    char      end_day[day_length + 1];
+
+    // match_index1 for YYYYMMDD-YYYYMMDD
+    match_index1 = re_match("\\d\\d\\d\\d\\d\\d\\d\\d-\\d\\d\\d\\d\\d\\d\\d\\d",
+                            p_args,
+                            args_length,
+                            &match_length1);
+
+    // match_index2 for YYYY/MM/DD-YYYY/MM/DD
+    match_index2 =
         re_match("\\d\\d\\d\\d/\\d\\d/\\d\\d-\\d\\d\\d\\d/\\d\\d/\\d\\d",
                  p_args,
                  args_length,
-                 &match_length);
+                 &match_length2);
 
-    if ((match_index == 0) &&
-        (static_cast<size_t>(match_length) == args_length))
+    if ((match_index1 == 0) &&
+        (static_cast<size_t>(match_length1) == args_length))
     {
-        date_st       old_start_date  = DeviceConfig::p_page->start_date;
-        date_st       old_end_date    = DeviceConfig::p_page->end_date;
+        const int date_length = year_length + month_length + day_length;
 
-        // Start date position
-        const uint8_t start_year_pos  = 0;
-        const uint8_t start_month_pos = 5;
-        const uint8_t start_day_pos   = 8;
+        strncpy(start_year, &p_args[0], year_length);
+        strncpy(start_month, &p_args[year_length], month_length);
+        strncpy(start_day, &p_args[year_length + month_length], day_length);
 
-        // End date position
-        const uint8_t end_year_pos    = 11;
-        const uint8_t end_month_pos   = 16;
-        const uint8_t end_day_pos     = 19;
+        strncpy(end_year, &p_args[date_length + 1], year_length);
+        strncpy(end_month,
+                &p_args[date_length + 1 + year_length],
+                month_length);
+        strncpy(end_day,
+                &p_args[date_length + 1 + year_length + month_length],
+                day_length);
 
-        uint32_t      parsed_start_year =
-            static_cast<uint32_t>(atoi(&p_args[start_year_pos]));
-        uint32_t parsed_start_month =
-            static_cast<uint32_t>(atoi(&p_args[start_month_pos]));
-        uint32_t parsed_start_day =
-            static_cast<uint32_t>(atoi(&p_args[start_day_pos]));
+        matched = true;
+    }
+    else if ((match_index2 == 0) &&
+             (static_cast<size_t>(match_length2) == args_length))
+    {
+        const int date_length = year_length + month_length + day_length + 2;
 
-        date_st new_start_date;
+        strncpy(start_year, &p_args[0], year_length);
+        strncpy(start_month, &p_args[year_length + 1], month_length);
+        strncpy(start_day, &p_args[year_length + month_length + 2], day_length);
+
+        strncpy(end_year, &p_args[date_length + 1], year_length);
+        strncpy(end_month,
+                &p_args[date_length + year_length + 2],
+                month_length);
+        strncpy(end_day,
+                &p_args[date_length + year_length + month_length + 3],
+                day_length);
+
+        matched = true;
+    }
+    else
+    {
+        matched = false;
+    }
+
+    // null terminating
+    start_year[4]  = '\0';
+    start_month[2] = '\0';
+    start_day[2]   = '\0';
+    end_year[4]    = '\0';
+    end_month[2]   = '\0';
+    end_day[2]     = '\0';
+
+    if (matched)
+    {
+        date_st  old_start_date     = DeviceConfig::p_page->start_date;
+        date_st  old_end_date       = DeviceConfig::p_page->end_date;
+
+        uint32_t parsed_start_year  = static_cast<uint32_t>(atoi(start_year));
+        uint32_t parsed_start_month = static_cast<uint32_t>(atoi(start_month));
+        uint32_t parsed_start_day   = static_cast<uint32_t>(atoi(start_day));
+
+        date_st  new_start_date;
         // Checking for a valid start date
         if ((parsed_start_year == 0) || (parsed_start_month == 0) ||
             (parsed_start_day == 0) ||
@@ -1142,21 +1302,18 @@ static void set_begin_end_date(const char *p_args, const size_t args_length)
         else
         {
             // Parse the value from the string
-            new_start_date.year = atoi(&p_args[start_year_pos]) -
-                                  static_cast<int>(TIME_BASE_YEAR);
-            new_start_date.month = atoi(&p_args[start_month_pos]) -
-                                   static_cast<int>(TIME_BASE_MONTH);
-            new_start_date.day = atoi(&p_args[start_day_pos]);
+            new_start_date.year =
+                atoi(start_year) - static_cast<int>(TIME_BASE_YEAR);
+            new_start_date.month =
+                atoi(start_month) - static_cast<int>(TIME_BASE_MONTH);
+            new_start_date.day = atoi(start_day);
         }
 
-        uint32_t parsed_end_year =
-            static_cast<uint32_t>(atoi(&p_args[end_year_pos]));
-        uint32_t parsed_end_month =
-            static_cast<uint32_t>(atoi(&p_args[end_month_pos]));
-        uint32_t parsed_end_day =
-            static_cast<uint32_t>(atoi(&p_args[end_day_pos]));
+        uint32_t parsed_end_year  = static_cast<uint32_t>(atoi(end_year));
+        uint32_t parsed_end_month = static_cast<uint32_t>(atoi(end_month));
+        uint32_t parsed_end_day   = static_cast<uint32_t>(atoi(end_day));
 
-        date_st new_end_date;
+        date_st  new_end_date;
         // Checking for a valid end date
         if ((parsed_end_year == 0) || (parsed_end_month == 0) ||
             (parsed_end_day == 0) ||
@@ -1174,10 +1331,10 @@ static void set_begin_end_date(const char *p_args, const size_t args_length)
         {
             // Parse the value from the string
             new_end_date.year =
-                atoi(&p_args[end_year_pos]) - static_cast<int>(TIME_BASE_YEAR);
-            new_end_date.month = atoi(&p_args[end_month_pos]) -
-                                 static_cast<int>(TIME_BASE_MONTH);
-            new_end_date.day = atoi(&p_args[end_day_pos]);
+                atoi(end_year) - static_cast<int>(TIME_BASE_YEAR);
+            new_end_date.month =
+                atoi(end_month) - static_cast<int>(TIME_BASE_MONTH);
+            new_end_date.day = atoi(end_day);
         }
 
         DeviceConfig::p_page->start_date = new_start_date;
@@ -1225,18 +1382,90 @@ static void set_begin_end_date(const char *p_args, const size_t args_length)
  */
 static void set_begin_end_time(const char *p_args, const size_t args_length)
 {
-    // Format is HH:MM::SS-HH:MM:SS
-    int  match_length = 0;
-    int  match_index;
-    bool updated = false;
+    // Format is HH:MM:SS-HH:MM:SS or HHMMSS-HHMMSS
+    int       match_length1 = 0, match_length2 = 0;
+    int       match_index1, match_index2;
+    bool      matched;
+    bool      updated       = false;
 
-    match_index  = re_match("\\d\\d:\\d\\d:\\d\\d-\\d\\d:\\d\\d:\\d\\d",
-                           p_args,
-                           args_length,
-                           &match_length);
+    const int hour_length   = 2;
+    const int minute_length = 2;
+    const int second_length = 2;
 
-    if ((match_index == 0) &&
-        (static_cast<size_t>(match_length) == args_length))
+    char      start_hour[hour_length + 1];
+    char      start_minute[minute_length + 1];
+    char      start_seconds[second_length + 1];
+
+    char      end_hour[hour_length + 1];
+    char      end_minute[minute_length + 1];
+    char      end_seconds[second_length + 1];
+
+    match_index1 = re_match("\\d\\d:\\d\\d:\\d\\d-\\d\\d:\\d\\d:\\d\\d",
+                            p_args,
+                            args_length,
+                            &match_length1);
+
+    match_index2 = re_match("\\d\\d\\d\\d\\d\\d-\\d\\d\\d\\d\\d\\d",
+                            p_args,
+                            args_length,
+                            &match_length2);
+
+    if ((match_index1 == 0) &&
+        (static_cast<size_t>(match_length1) == args_length))
+    {
+        const int time_length = hour_length + minute_length + second_length + 2;
+
+        strncpy(start_hour, &p_args[0], hour_length);
+        strncpy(start_minute, &p_args[hour_length + 1], minute_length);
+        strncpy(start_seconds,
+                &p_args[hour_length + minute_length + 2],
+                second_length);
+
+        strncpy(end_hour, &p_args[time_length + 1], hour_length);
+        strncpy(end_minute,
+                &p_args[time_length + hour_length + 2],
+                minute_length);
+        strncpy(end_seconds,
+                &p_args[time_length + hour_length + minute_length + 3],
+                second_length);
+
+        matched = true;
+    }
+    else if ((match_index2 == 0) &&
+             (static_cast<size_t>(match_length2) == args_length))
+    {
+        const int time_length = hour_length + minute_length + second_length;
+
+        strncpy(start_hour, &p_args[0], hour_length);
+        strncpy(start_minute, &p_args[hour_length], minute_length);
+        strncpy(start_seconds,
+                &p_args[hour_length + minute_length],
+                second_length);
+
+        strncpy(end_hour, &p_args[time_length + 1], hour_length);
+        strncpy(end_minute,
+                &p_args[time_length + hour_length + 1],
+                minute_length);
+        strncpy(end_seconds,
+                &p_args[time_length + hour_length + minute_length + 1],
+                second_length);
+
+        matched = true;
+    }
+    else
+    {
+        matched = false;
+    }
+
+    // null terminating
+    start_hour[2]    = '\0';
+    start_minute[2]  = '\0';
+    start_seconds[2] = '\0';
+    end_hour[2]      = '\0';
+    end_minute[2]    = '\0';
+    end_seconds[2]   = '\0';
+
+    if (matched)
     {
         // Hold the old value in case the new value is invalid
         uint32_t old_start_value = DeviceConfig::p_page->start_time_of_day;
@@ -1244,11 +1473,11 @@ static void set_begin_end_time(const char *p_args, const size_t args_length)
 
         // Parse the value from the string
         uint32_t new_start_value = static_cast<uint32_t>(
-            atoi(&p_args[0]) * SECS_PER_HR + atoi(&p_args[3]) * SECS_PER_MIN +
-            atoi(&p_args[6]));
+            atoi(start_hour) * SECS_PER_HR + atoi(start_minute) * SECS_PER_MIN +
+            atoi(start_seconds));
         uint32_t new_end_value = static_cast<uint32_t>(
-            atoi(&p_args[9]) * SECS_PER_HR + atoi(&p_args[12]) * SECS_PER_MIN +
-            atoi(&p_args[15]));
+            atoi(end_hour) * SECS_PER_HR + atoi(end_minute) * SECS_PER_MIN +
+            atoi(end_seconds));
 
         if (new_start_value > new_end_value)
         {
@@ -1307,73 +1536,106 @@ static void set_begin_end_time(const char *p_args, const size_t args_length)
 static void set_recording_days_of_week(const char * p_args,
                                        const size_t args_length)
 {
-    // Format can be M,T,W,R,F,S,U
+    // Format can be M,T,W,R,F,S,U, or X
     // M = Monday, T = Tuesday, W = Wednesday, R = Thursday, F = Friday,
-    // S = Saturday, U = Sunday
-    int  match_length = 0;
-    int  match_index;
+    // S = Saturday, U = Sunday, X = None
     bool updated = false;
 
-    match_index =
-        re_match("\"[MTWRFSU\\s]*\"", p_args, args_length, &match_length);
-
-    if ((match_index == 0) &&
-        (static_cast<size_t>(match_length) == args_length))
+    if (args_length > 0)
     {
         // Hold the old value in case the new value is invalid
         uint8_t old_value = DeviceConfig::p_page->day_of_week_mask;
 
         uint8_t new_value = 0;
 
-        for (uint32_t index = 0; index < args_length; index++)
+        if (((args_length == 1) && (p_args[0] == 'X')) ||
+            ((args_length == 2) && (p_args[0] == '"') && (p_args[1] == '"')))
         {
-            switch (p_args[index])
+            new_value = 0;
+        }
+        else
+        {
+            int match_length = 0;
+            int match_index;
+
+            match_index = re_match("\"[MTWRFSU\\s]+\"",
+                                   p_args,
+                                   args_length,
+                                   &match_length);
+
+            bool match  = (match_index == 0) &&
+                         (static_cast<size_t>(match_length) == args_length);
+
+            if (!match)
             {
-                case 'M':
+                // Try without quotes
+                match_index = re_match("[MTWRFSU\\s]+",
+                                       p_args,
+                                       args_length,
+                                       &match_length);
+
+                match       = (match_index == 0) &&
+                        (static_cast<size_t>(match_length) == args_length);
+            }
+
+            if (match)
+            {
+                for (uint32_t index = 0; index < args_length; index++)
                 {
-                    new_value |= 0x01;
-                    break;
+                    switch (p_args[index])
+                    {
+                        case 'M':
+                        {
+                            new_value |= 0x01;
+                            break;
+                        }
+                        case 'T':
+                        {
+                            new_value |= 0x02;
+                            break;
+                        }
+                        case 'W':
+                        {
+                            new_value |= 0x04;
+                            break;
+                        }
+                        case 'R':
+                        {
+                            new_value |= 0x08;
+                            break;
+                        }
+                        case 'F':
+                        {
+                            new_value |= 0x10;
+                            break;
+                        }
+                        case 'S':
+                        {
+                            new_value |= 0x20;
+                            break;
+                        }
+                        case 'U':
+                        {
+                            new_value |= 0x40;
+                            break;
+                        }
+                        case '"':
+                        case ' ':
+                        {
+                            break;
+                        }
+                        default:
+                        {
+                            printf("\nInvalid days of week %s\n", p_args);
+                            return;
+                        }
+                    }
                 }
-                case 'T':
-                {
-                    new_value |= 0x02;
-                    break;
-                }
-                case 'W':
-                {
-                    new_value |= 0x04;
-                    break;
-                }
-                case 'R':
-                {
-                    new_value |= 0x08;
-                    break;
-                }
-                case 'F':
-                {
-                    new_value |= 0x10;
-                    break;
-                }
-                case 'S':
-                {
-                    new_value |= 0x20;
-                    break;
-                }
-                case 'U':
-                {
-                    new_value |= 0x40;
-                    break;
-                }
-                case '"':
-                case ' ':
-                {
-                    break;
-                }
-                default:
-                {
-                    printf("\nInvalid day of week %s\n", p_args);
-                    return;
-                }
+            }
+            else
+            {
+                printf("\nInvalid days of week %s\n", p_args);
+                return;
             }
         }
 
@@ -1381,17 +1643,13 @@ static void set_recording_days_of_week(const char * p_args,
 
         if (!DeviceConfig::param_validate(true))
         {
-            printf("\nInvalid day of week %s\n", p_args);
+            printf("\nInvalid days of week %s\n", p_args);
             DeviceConfig::p_page->day_of_week_mask = old_value;
         }
         else
         {
             updated = true;
         }
-    }
-    else if (args_length > 0)
-    {
-        printf("\nInvalid days of week %s\n", p_args);
     }
 
     printf("\nDays of week set to \"");
@@ -1466,15 +1724,34 @@ static void apply_and_reboot()
 }
 
 /**
- * @brief Formats the SD card
+ * @brief Set to format the sd card
  *
+ * @param p_args arguments to the command
+ * @param args_length  number of characters in the arguments
  */
-static void sd_card_format()
+static void sd_card_format(const char *p_args, const size_t args_length)
 {
-    if (!shared_glbl.format_sd_card_flag)
+    int match_length = 0;
+    int match_index;
+
+    match_index = re_match("\\d+", p_args, args_length, &match_length);
+
+    if ((match_index == 0) &&
+        (static_cast<size_t>(match_length) == args_length))
     {
-        shared_glbl.format_sd_card_flag = true;
-        printf("\nSD card format will happen during reboot\n");
+        if (atoi(p_args) == 0)
+        {
+            shared_glbl.format_sd_card_flag = false;
+            printf("\nSD card format won't happen during reboot\n");
+        }
+        else
+        {
+            if (!shared_glbl.format_sd_card_flag)
+            {
+                shared_glbl.format_sd_card_flag = true;
+                printf("\nSD card format will happen during reboot\n");
+            }
+        }
     }
 }
 
@@ -1668,6 +1945,11 @@ void new_console_command_handler(const char *p_cmd, uint32_t length)
         case console_config_cmd_t::NUMCH:
             set_num_audio_channels(p_args, args_length);
             break;
+
+        case console_config_cmd_t::AUDIO:
+            set_audio_parameters(p_args, args_length);
+            break;
+
         case console_config_cmd_t::GAIN:
             set_audio_gain(p_args, args_length);
             break;
@@ -1753,7 +2035,7 @@ void new_console_command_handler(const char *p_cmd, uint32_t length)
 
         // Command to format the SD card
         case console_config_cmd_t::SD_FORMAT:
-            sd_card_format();
+            sd_card_format(p_args, args_length);
             break;
 
         // Command to get assert information
@@ -1769,6 +2051,10 @@ void new_console_command_handler(const char *p_cmd, uint32_t length)
         // Command to get version information
         case console_config_cmd_t::VERSION:
             fw_version_info();
+            break;
+
+        // Ignore this command
+        case console_config_cmd_t::WILDLY:
             break;
 
         // Unknown command sequence

@@ -101,6 +101,7 @@ gsm
 gsmmode
 hal
 hh
+HHMMSS
 hpf
 hpp
 http
@@ -257,3 +258,4 @@ wildsonic
 writeable
 ws
 yyyy
+yyyymmdd

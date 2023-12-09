@@ -1673,16 +1673,23 @@ static int get_gain_reg_field_values(int      desired_gain_times_ten,
     }
     else
     {
-        uint8_t quotient, remainder;
+        int16_t quotient;
+        int16_t remainder;
         quotient  = desired_gain_times_ten / DIFFERENCE_BETWEEN_GAINS;
         remainder = desired_gain_times_ten % DIFFERENCE_BETWEEN_GAINS;
+
         if (remainder == 0)
         {
             ADC_Gain = quotient;
         }
         else
         {
-            if (remainder < HALF_DIFFERENCE_BETWEEN_GAINS)
+            if ((remainder < -HALF_DIFFERENCE_BETWEEN_GAINS) && (quotient < 0))
+            {
+                new_gain_times_ten = (quotient - 1) * DIFFERENCE_BETWEEN_GAINS;
+                ADC_Gain           = (quotient - 1);
+            }
+            else if (remainder < HALF_DIFFERENCE_BETWEEN_GAINS)
             {
                 new_gain_times_ten = quotient * DIFFERENCE_BETWEEN_GAINS;
                 ADC_Gain           = quotient;

@@ -118,6 +118,7 @@ inline void _assert(const char *           comparator,
                     const char *           file,
                     int                    line)
 {
+    w_hal_system_set_error_led(true);
 
     update_shared_assert_info(__CORE__,
                               comparator,
