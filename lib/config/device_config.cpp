@@ -325,7 +325,12 @@ void DeviceConfig::initialize_config_defaults()
     strncpy(p_page->device_password, "", sizeof(p_page->device_password));
     strncpy(p_page->sms_key, "", sizeof(p_page->sms_key));
 
-    p_page->server_phone_number[0] = '\0';
+    p_page->a2p_phone_number[0] = '\0';
+    p_page->p2a_phone_number[0] = '\0';
+
+    strncpy(p_page->a2p_phone_number,
+            "WLDTHD",
+            sizeof(p_page->a2p_phone_number));
 
     // Test server is the default server for now.
     initialize_test_server_setting();

@@ -32,7 +32,8 @@ enum class console_config_cmd_t : uint32_t
     SERIAL_NUMBER,
     PASSWORD,
     SMS_KEY,
-    SERVER_PHONE_NUMBER,
+    A2P_PHONE_NUMBER,
+    P2A_PHONE_NUMBER,
     SERVER_URL,
     SERVER_PORT,
     SERVER_POST_ROUTE,
@@ -78,7 +79,8 @@ const char *console_cmd_lookup_table[] = {
     "SN",         // SERIAL_NUMBER
     "PW",         // PASSWORD
     "SMSKEY",     // SMS_KEY
-    "SPHONE",     // SERVER_PHONE_NUMBER
+    "A2PPHONE",   // A2P_PHONE_NUMBER
+    "P2APHONE",   // P2A_PHONE_NUMBER
     "SURL",       // SERVER_URL
     "SPORT",      // SERVER_PORT
     "POSTROUTE",  // SERVER_POST_ROUTE
@@ -115,15 +117,18 @@ const char *console_cmd_lookup_table[] = {
 };
 
 const char *console_cmd_description_table[] = {
-    "Display list of commands",                       // HELP
-    "Set serial number",                              // SERIAL_NUMBER
-    "Set device password for server authentication",  // PASSWORD
-    "Set sms key for manufacturing",                  // SMS_KEY
-    "Set server phone number (format +XXXXXXXXXXXX)", // SERVER_PHONE_NUMBER
-    "Set server URL (without http:// or https://)",   // SERVER_URL
-    "Set server port",                                // SERVER_PORT
-    "Set server post request api route",              // SERVER_POST_ROUTE
-    "Set server post request content-type", // SERVER_POST_CONTENT_TYPE
+    "Display list of commands",                      // HELP
+    "Set serial number",                             // SERIAL_NUMBER
+    "Set device password for server authentication", // PASSWORD
+    "Set sms key for manufacturing",                 // SMS_KEY
+    "Set server phone number to receive "
+    "the messages(format +XXXXXXXXXXXX or XXXXXX)", // A2P_PHONE_NUMBER
+    "Set server phone number to send "
+    "the messages(format +XXXXXXXXXXXX or XXXXXX)", // P2A_PHONE_NUMBER
+    "Set server URL (without http:// or https://)", // SERVER_URL
+    "Set server port",                              // SERVER_PORT
+    "Set server post request api route",            // SERVER_POST_ROUTE
+    "Set server post request content-type",         // SERVER_POST_CONTENT_TYPE
     "Quick command to set up url, "
     "port, api route for test server", // SERVER_TEST_SETTING
     "Quick command to set up url, "
@@ -134,7 +139,8 @@ const char *console_cmd_description_table[] = {
     "Set sleep time in seconds",                   // SLEEP
     "Set recording date range (format YYYY/MM/DD-YYYY/MM/DD)", // DATE_RANGE
     "Set recording time of day (format HH:MM:SS-HH:MM:SS)",    // TIME_OF_DAY
-    "Set recording days of the week (\"MTWRFSU\") within quotation mark", // DAYS_OF_WEEK
+    "Set recording days of the week (\"MTWRFSU\") within quotation "
+    "mark",                                            // DAYS_OF_WEEK
     "Set system time in format YYYY-MM-DD HH:MM:SS",   // DATETIME
     "Set sample bit width",                            // BTPS
     "Set number of channels",                          // NUMCH
@@ -448,15 +454,64 @@ static void set_sms_key(const char *p_args, const size_t args_length)
  *
  * @param p_args arguments to the command
  * @param args_length number of characters in the arguments
+ * @param p_phone_number phone number to set
+ * @param phone_number_size size of the phone number container
  */
-static void set_server_phone_number(const char * p_args,
-                                    const size_t args_length)
+static void set_phone_number(const char * p_args,
+                             const size_t args_length,
+                             char *       p_phone_number,
+                             const size_t phone_number_size)
 {
+    int         match_length = 0;
+    int         match_index;
+    const char *p_pattern = "\\+\\d+";
+
+    match_index = re_match(p_pattern, p_args, args_length, &match_length);
+
+    if ((match_index != 0) ||
+        (static_cast<size_t>(match_length) != args_length))
+    {
+        // Long code format check failed, try short code format
+        if ((args_length >= MIN_SHORT_CODE_PHONE_NUMBER_LENGTH) &&
+            (args_length <= MAX_SHORT_CODE_PHONE_NUMBER_LENGTH))
+        {
+            p_pattern = "[A-Za-z0-9]+";
+        }
+    }
+
     set_value(p_args,
               args_length,
-              DeviceConfig::p_page->server_phone_number,
-              sizeof(DeviceConfig::p_page->server_phone_number),
-              "\\+\\d+");
+              p_phone_number,
+              phone_number_size,
+              p_pattern);
+}
+
+/**
+ * @brief A2P Server phone number console command
+ *
+ * @param p_args arguments to the command
+ * @param args_length number of characters in the arguments
+ */
+static void set_a2p_phone_number(const char *p_args, const size_t args_length)
+{
+    set_phone_number(p_args,
+                     args_length,
+                     DeviceConfig::p_page->a2p_phone_number,
+                     sizeof(DeviceConfig::p_page->a2p_phone_number));
+}
+
+/**
+ * @brief P2A Server phone number console command
+ *
+ * @param p_args arguments to the command
+ * @param args_length number of characters in the arguments
+ */
+static void set_p2a_phone_number(const char *p_args, const size_t args_length)
+{
+    set_phone_number(p_args,
+                     args_length,
+                     DeviceConfig::p_page->p2a_phone_number,
+                     sizeof(DeviceConfig::p_page->p2a_phone_number));
 }
 
 /**
@@ -1550,8 +1605,12 @@ void new_console_command_handler(const char *p_cmd, uint32_t length)
             break;
 
 #if COMM_CORE != INVALID_CORE_NUM
-        case console_config_cmd_t::SERVER_PHONE_NUMBER:
-            set_server_phone_number(p_args, args_length);
+        case console_config_cmd_t::A2P_PHONE_NUMBER:
+            set_a2p_phone_number(p_args, args_length);
+            break;
+
+        case console_config_cmd_t::P2A_PHONE_NUMBER:
+            set_p2a_phone_number(p_args, args_length);
             break;
 
         case console_config_cmd_t::SERVER_URL:

@@ -66,8 +66,16 @@ static constexpr uint32_t DEFAULT_SMS_UPLOAD_FREQUENCY = 900;
 static constexpr uint32_t DEFAULT_BITS_PER_AUDIO_SAMPLE =
     BITS_PER_AUDIO_SAMPLE_16;
 
-static constexpr uint32_t MAX_PHONE_NUMBER_LENGTH       = 16;  // Max phone
-                                                               // number length
+static constexpr uint32_t MIN_SHORT_CODE_PHONE_NUMBER_LENGTH = 5;  // Min short
+                                                                   // code
+                                                                   // length
+static constexpr uint32_t MAX_SHORT_CODE_PHONE_NUMBER_LENGTH = 6;  // Max short
+                                                                   // code
+                                                                   // length
+static constexpr uint32_t MAX_PHONE_NUMBER_LENGTH            = 16; // Max phone
+                                                                   // number
+                                                                   // length
+
 static constexpr uint32_t MAX_SMS_LENGTH                = 160; // Max SMS length
 static constexpr uint32_t MAX_SERVER_URL_LENGTH         = 64;  // Max server URL
                                                                // length

@@ -414,8 +414,10 @@ void                   CommTask::initialize(queues_info_t &queues_info)
     m_comm_request_time_ms          = 0;
     m_comm_request_transfer_time_ms = 0;
     m_last_seconds_recorded         = 0;
-    m_server_phone_number_exists =
-        (DeviceConfig::p_page->server_phone_number[0] != '\0');
+    m_a2p_phone_number_exists =
+        (DeviceConfig::p_page->a2p_phone_number[0] != '\0');
+    m_p2a_phone_number_exists =
+        (DeviceConfig::p_page->p2a_phone_number[0] != '\0');
     m_sms_chars_remaining = 0;
 
     // Check immediately for SMS
@@ -1983,25 +1985,26 @@ TaskErrorCode CommTask::run()
             {
                 // Can't send SMS if there is no phone number
                 // to send it to
-                if (m_server_phone_number_exists)
+                w_hal_rtc_time_st current_time;
+                w_hal_rtc_get_time(current_time);
+
+                w_hal_rtc_time_delta_st send_delta;
+                w_hal_rtc_time_delta_st receive_delta;
+
+                // Check if it is time to check if there is an sms to
+                // receive from the server
+                if (m_a2p_phone_number_exists &&
+                    w_hal_gsm_need_to_check_for_receive_sms())
                 {
-                    w_hal_rtc_time_st current_time;
-                    w_hal_rtc_get_time(current_time);
+                    // Wake up from sleep mode
+                    w_hal_gsm_sleep(false);
+                    m_empty_sms_count_before_sleep = 0;
+                    m_state = State::CHECK_FOR_RECEIVE_SMS;
+                    break;
+                }
 
-                    w_hal_rtc_time_delta_st send_delta;
-                    w_hal_rtc_time_delta_st receive_delta;
-
-                    // Check if it is time to check if there is an sms to
-                    // receive from the server
-                    if (w_hal_gsm_need_to_check_for_receive_sms())
-                    {
-                        // Wake up from sleep mode
-                        w_hal_gsm_sleep(false);
-                        m_empty_sms_count_before_sleep = 0;
-                        m_state = State::CHECK_FOR_RECEIVE_SMS;
-                        break;
-                    }
-
+                if (m_p2a_phone_number_exists)
+                {
                     if (shared_glbl.send_status_now)
                     {
                         // Create timeout for sending status
@@ -2020,36 +2023,36 @@ TaskErrorCode CommTask::run()
                         m_state = State::PREPARE_SMS_SOURCE_DATA;
                         break;
                     }
+                }
 
-                    current_time.subtract(m_last_check_receive_sms_time,
-                                          receive_delta);
+                current_time.subtract(m_last_check_receive_sms_time,
+                                      receive_delta);
 
-                    // Check for empty sms at least twice consecutively before
-                    // going to sleep
-                    if (m_empty_sms_count_before_sleep <
-                        EMPTY_SMS_LIMIT_BEFORE_SLEEP)
+                // Check for empty sms at least twice consecutively before
+                // going to sleep
+                if (m_a2p_phone_number_exists &&
+                    (m_empty_sms_count_before_sleep <
+                     EMPTY_SMS_LIMIT_BEFORE_SLEEP))
+                {
+                    if ((receive_delta.seconds >
+                         SMS_EMPTY_STATE_CHECK_TIMEOUT_SECONDS) &&
+                        !w_hal_gsm_get_sleep_state())
                     {
-                        if ((receive_delta.seconds >
-                             SMS_EMPTY_STATE_CHECK_TIMEOUT_SECONDS) &&
-                            !w_hal_gsm_get_sleep_state())
-                        {
-                            m_state = State::CHECK_FOR_RECEIVE_SMS;
-                            break;
-                        }
+                        m_state = State::CHECK_FOR_RECEIVE_SMS;
+                        break;
                     }
-                    else
+                }
+                else
+                {
+                    if ((send_delta.seconds >=
+                         IDLE_STATE_CHECK_TIMEOUT_SECONDS) &&
+                        (receive_delta.seconds >=
+                         IDLE_STATE_CHECK_TIMEOUT_SECONDS))
                     {
-                        if ((send_delta.seconds >=
-                             IDLE_STATE_CHECK_TIMEOUT_SECONDS) &&
-                            (receive_delta.seconds >=
-                             IDLE_STATE_CHECK_TIMEOUT_SECONDS))
+                        // enter sleep mode
+                        if (w_hal_gsm_sleep(true) == wHalErrorCode::NO_ERROR)
                         {
-                            // enter sleep mode
-                            if (w_hal_gsm_sleep(true) ==
-                                wHalErrorCode::NO_ERROR)
-                            {
-                                break;
-                            }
+                            break;
                         }
                     }
                 }

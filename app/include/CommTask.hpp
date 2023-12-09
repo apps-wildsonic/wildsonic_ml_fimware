@@ -415,13 +415,15 @@ class CommTask :
     char     m_device_unique_id[DEVICE_UNIQUE_ID_SIZE]; // Device unique
                                                         // serial number
 
-    bool     m_server_phone_number_exists; // Server phone
-                                           // number exists
-    bool     m_server_api_route_exists;    // Server API route
-                                           // exists
-    uint32_t m_sms_chars_remaining;        // Number of characters
-                                           // remaining in SMS
-                                           // request
+    bool     m_a2p_phone_number_exists; // Server A2P phone
+                                        // number exists
+    bool     m_p2a_phone_number_exists; // Server P2A phone
+                                        // number exists
+    bool     m_server_api_route_exists; // Server API route
+                                        // exists
+    uint32_t m_sms_chars_remaining;     // Number of characters
+                                        // remaining in SMS
+                                        // request
 
     device_config_params_st m_device_config; // Parameters from
                                              // device config

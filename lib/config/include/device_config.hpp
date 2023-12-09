@@ -95,7 +95,8 @@ class DeviceConfig
         char                device_password[MAX_PASSWORD_LENGTH];
         char                sms_key[MAX_SMS_KEY_LENGTH];
         char                server_post_route[MAX_SERVER_POST_ROUTE_LENGTH];
-        char                server_phone_number[MAX_PHONE_NUMBER_LENGTH];
+        char                a2p_phone_number[MAX_PHONE_NUMBER_LENGTH];
+        char                p2a_phone_number[MAX_PHONE_NUMBER_LENGTH];
         char                server_url[MAX_SERVER_URL_LENGTH];
         uint16_t            server_port;
         http_content_type_t http_content_type;
@@ -134,7 +135,7 @@ class DeviceConfig
         uint16_t            low_battery_voltage_cutoff;
         uint16_t            num_battery_cells_used;
 
-        uint32_t            reserved1[35];
+        uint32_t            reserved1[31];
         uint32_t            checksum;
     };
 

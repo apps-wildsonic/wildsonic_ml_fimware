@@ -894,14 +894,35 @@ struct interface_params_st
     uint32_t udwnfile_max_transfer_bytes; // Maximum number of bytes to
                                           // transfer in one +UDWNFILE command
 
-    bool     sms_enabled;  // Indicates if
-                           // SMS is enabled
     bool     data_enabled; // Indicates if
                            // data is enabled
 
-    char server_phone_number[MAX_PHONE_NUMBER_LENGTH]; // Server phone number
-    char server_url[MAX_SERVER_URL_LENGTH];            // Server URL
-    uint32_t server_port;                              // Server port
+    bool     sms_read_enabled; // Indicates if receiving
+                               // SMS (A2P) is enabled
+    bool     sms_send_enabled; // Indicates if sending
+                               // SMS (P2A) is enabled
+
+    bool     a2p_short_code; // Indicates if
+                             // A2P short code
+                             // is enabled. Special
+                             // processing is required
+                             // for this feature.
+    bool     p2a_short_code; // Indicates if
+                             // P2A short code
+                             // is enabled. Special
+                             // processing is required
+                             // for this feature.
+
+    char     a2p_phone_number[MAX_PHONE_NUMBER_LENGTH]; // Server
+                                                        // receiver
+                                                        // phone
+                                                        // number
+    char     p2a_phone_number[MAX_PHONE_NUMBER_LENGTH]; // Server
+                                                        // receiver
+                                                        // phone
+                                                        // number
+    char     server_url[MAX_SERVER_URL_LENGTH];         // Server URL
+    uint32_t server_port;                               // Server port
 };
 
 static bool          is_sara_module();
@@ -3215,18 +3236,20 @@ static time_t parse_ublox_time_string(char *p_time_buffer, uint32_t time_length)
     // years since 2000. In the time structure, year is the
     // number of years since 1900
     const uint32_t base_year = 2000 - 1900;
-    tm             time      = {0};
 
-    time.tm_year             = clk_field[0] + base_year;
-    time.tm_mon              = clk_field[1] - 1; // 0-based
-    time.tm_mday             = clk_field[2];
+    tm             time;
+    memset(&time, 0, sizeof(time));
+
+    time.tm_year   = clk_field[0] + base_year;
+    time.tm_mon    = clk_field[1] - 1; // 0-based
+    time.tm_mday   = clk_field[2];
 
     // The Time Zone information (last field) is expressed
     // in steps of 15 minutes
-    int time_shift           = clk_field[6];
-    time.tm_hour             = clk_field[3] - (time_shift / 4);
-    time.tm_min              = clk_field[4] - (15 * (time_shift % 4));
-    time.tm_sec              = clk_field[5];
+    int time_shift = clk_field[6];
+    time.tm_hour   = clk_field[3] - (time_shift / 4);
+    time.tm_min    = clk_field[4] - (15 * (time_shift % 4));
+    time.tm_sec    = clk_field[5];
 
     return w_hal_rtc_timegm(&time);
 }
@@ -6581,11 +6604,40 @@ static wHalErrorCode handle_list_sms_message_response(char *   p_command_buffer,
                         break;
                     }
 
-                    // Compare phone number against whitelist, ignoring quotes
-                    if (strncmp(interface_params.server_phone_number,
-                                p_response_buffer + match_index + 1,
-                                strlen(interface_params.server_phone_number) -
-                                    2) != 0)
+                    // Check if this phone number is a short code with a two
+                    // character prefix and dash
+                    int short_match_length;
+                    int short_match_index =
+                        re_match("\"[A-Za-z][A-Za-z]\\-[^\",]+\"",
+                                 p_response_buffer,
+                                 response_length,
+                                 &short_match_length);
+
+                    // If short code prefix is found, skip over it
+                    if (short_match_index == 0)
+                    {
+                        // Skip beginning quote and prefix
+                        adjust_string_buffer_position(p_response_buffer,
+                                                      response_length,
+                                                      4);
+
+                        match_length -= 4;
+                    }
+                    else
+                    {
+                        // Just skip beginning quote
+                        adjust_string_buffer_position(p_response_buffer,
+                                                      response_length,
+                                                      1);
+
+                        match_length--;
+                    }
+
+                    // Compare phone number against whitelist, ignoring end
+                    // quote
+                    if (strncmp(interface_params.a2p_phone_number,
+                                p_response_buffer,
+                                strlen(interface_params.a2p_phone_number)) != 0)
                     {
                         // Messages not from server should be marked for delete
                         if (sms_index < MAX_SMS_IN_SYSTEM)
@@ -8053,7 +8105,7 @@ static wHalErrorCode start_sms(char *                       p_command_buffer,
                                uint32_t                     buffer_size,
                                const ublox_command_info_st *p_info)
 {
-    const char *p_phone_number = interface_params.server_phone_number;
+    const char *p_phone_number = interface_params.p2a_phone_number;
     SYSTEM_ASSERT_NOT_EQUAL(p_phone_number[0], NULL_TERMINATOR);
 
     return send_command(p_command_buffer,
@@ -8563,8 +8615,8 @@ static void send_sequence(command_sequence_tracker_st &command_sequence_tracker,
                 }
 
                 command_tracker.command_state = command_state_t::SEND_COMMAND;
-                // FALL-THROUGH
             }
+            // FALL-THROUGH
             case command_state_t::SEND_COMMAND:
             {
                 error =
@@ -8590,8 +8642,8 @@ static void send_sequence(command_sequence_tracker_st &command_sequence_tracker,
                     p_sequence[index].response_terminator_flags;
                 command_tracker.command_state =
                     command_state_t::WAITING_FOR_RESPONSE;
-                // FALL-THROUGH
             }
+            // FALL-THROUGH
             case command_state_t::WAITING_FOR_RESPONSE:
             {
                 do
@@ -8700,10 +8752,10 @@ static void w_hal_gsm_send_internal_sequence(bool block_for_response)
  * @param p_sequence Array of commands to issue
  * @param num_commands Number of commands in array
  */
-void w_hal_gsm_setup_sequence(
-    command_sequence_tracker_st &command_sequence_tracker,
-    const ublox_command_info_st *p_sequence,
-    uint32_t                     num_commands)
+static void
+w_hal_gsm_setup_sequence(command_sequence_tracker_st &command_sequence_tracker,
+                         const ublox_command_info_st *p_sequence,
+                         uint32_t                     num_commands)
 {
     SYSTEM_ASSERT_EQUAL(command_sequence_tracker.p_sequence,
                         static_cast<const ublox_command_info_st *>(nullptr));
@@ -8720,9 +8772,9 @@ void w_hal_gsm_setup_sequence(
  * @param p_sequence Array of commands to issue
  * @param num_commands Number of commands in array
  */
-void w_hal_gsm_setup_foreground_sequence(
-    const ublox_command_info_st *p_sequence,
-    uint32_t                     num_commands)
+static void
+w_hal_gsm_setup_foreground_sequence(const ublox_command_info_st *p_sequence,
+                                    uint32_t                     num_commands)
 {
     w_hal_gsm_setup_sequence(foreground_command_sequence_tracker,
                              p_sequence,
@@ -8735,8 +8787,9 @@ void w_hal_gsm_setup_foreground_sequence(
  * @param p_sequence Array of commands to issue
  * @param num_commands Number of commands in array
  */
-void w_hal_gsm_setup_internal_sequence(const ublox_command_info_st *p_sequence,
-                                       uint32_t num_commands)
+static void
+w_hal_gsm_setup_internal_sequence(const ublox_command_info_st *p_sequence,
+                                  uint32_t                     num_commands)
 {
     w_hal_gsm_setup_sequence(internal_command_sequence_tracker,
                              p_sequence,
@@ -9028,6 +9081,71 @@ static wHalErrorCode w_hal_gsm_wait_for_modem_ready()
 }
 
 /**
+ * @brief Set up phone number for use in HAL
+ *
+ * @param enable [out] : Set to enable use of this phone number
+ * @param enable_short_code [out] : Set to indicate if short code is detected
+ * @param p_config_phone_number : Phone number from config
+ * @param p_hal_phone_number [out] : Phone number to use in HAL
+ * @param hal_phone_number_size : Size of HAL phone number buffer
+ */
+static void w_hal_gsm_setup_phone_number(bool &      enable,
+                                         bool &      enable_short_code,
+                                         const char *p_config_phone_number,
+                                         char *      p_hal_phone_number,
+                                         uint32_t    hal_phone_number_size)
+{
+    enable                            = false;
+    enable_short_code                 = false;
+
+    size_t config_phone_number_length = strlen(p_config_phone_number);
+
+    if ((p_config_phone_number == nullptr) || (config_phone_number_length == 0))
+    {
+        return;
+    }
+
+    int match_length = 0;
+    int match_index  = re_match("\\+\\d+",
+                               p_config_phone_number,
+                               config_phone_number_length,
+                               &match_length);
+
+    if ((match_index == 0) &&
+        (static_cast<size_t>(match_length) == config_phone_number_length))
+    {
+        enable = true;
+    }
+    else
+    {
+        // Long code format check failed, try short code format
+        if ((config_phone_number_length >=
+             MIN_SHORT_CODE_PHONE_NUMBER_LENGTH) &&
+            (config_phone_number_length <= MAX_SHORT_CODE_PHONE_NUMBER_LENGTH))
+        {
+            match_index = re_match("[A-Za-z0-9]+",
+                                   p_config_phone_number,
+                                   config_phone_number_length,
+                                   &match_length);
+
+            if ((match_index == 0) && (static_cast<size_t>(match_length) ==
+                                       config_phone_number_length))
+            {
+                enable            = true;
+                enable_short_code = true;
+            }
+        }
+    }
+
+    if (enable)
+    {
+        // Copy Phone number to HAL buffer
+        SYSTEM_ASSERT_LT(config_phone_number_length, hal_phone_number_size);
+        strcpy(p_hal_phone_number, p_config_phone_number);
+    }
+}
+
+/**
  * @brief Initialize GSM module
  *
  * @param device_config device configuration
@@ -9184,22 +9302,18 @@ wHalErrorCode w_hal_gsm_init(DeviceConfig::config_page_st &device_config)
 
     w_hal_gsm_validate_config(device_config, true);
 
-    interface_params.sms_enabled = false;
-    if (device_config.server_phone_number[0] != '\0')
-    {
-        // Check if server phone begins with a '+'
-        SYSTEM_ASSERT_EQUAL(device_config.server_phone_number[0], '+');
+    // Set up A2P and P2A phone numbers
+    w_hal_gsm_setup_phone_number(interface_params.sms_read_enabled,
+                                 interface_params.a2p_short_code,
+                                 device_config.a2p_phone_number,
+                                 interface_params.a2p_phone_number,
+                                 sizeof(interface_params.a2p_phone_number));
 
-        interface_params.sms_enabled = true;
-
-        // Phone number length does not include NULL character so add 1.
-        uint32_t phone_number_length =
-            strlen(device_config.server_phone_number) + 1;
-        SYSTEM_ASSERT_LTEQ(phone_number_length, MAX_PHONE_NUMBER_LENGTH);
-        strncpy(interface_params.server_phone_number,
-                device_config.server_phone_number,
-                sizeof(interface_params.server_phone_number));
-    }
+    w_hal_gsm_setup_phone_number(interface_params.sms_send_enabled,
+                                 interface_params.p2a_short_code,
+                                 device_config.p2a_phone_number,
+                                 interface_params.p2a_phone_number,
+                                 sizeof(interface_params.p2a_phone_number));
 
     interface_params.data_enabled = false;
     if ((device_config.server_url[0] != '\0') &&
@@ -10208,7 +10322,7 @@ static uint32_t get_available_handle_tracker()
 wHalErrorCode w_hal_gsm_read_sms_request(char *p_sms, uint32_t sms_size)
 {
     // Can't read sms if sms is not enabled
-    if (!interface_params.sms_enabled)
+    if (!interface_params.sms_read_enabled)
     {
         return wHalErrorCode::GSM_SMS_NOT_ENABLED;
     }
@@ -10220,7 +10334,7 @@ wHalErrorCode w_hal_gsm_read_sms_request(char *p_sms, uint32_t sms_size)
     }
 
     // Empty phone number not valid
-    SYSTEM_ASSERT_NOT_EQUAL(interface_params.server_phone_number[0],
+    SYSTEM_ASSERT_NOT_EQUAL(interface_params.a2p_phone_number[0],
                             NULL_TERMINATOR);
 
     SYSTEM_ASSERT_FALSE(request_tracker.sms_tracker.terminator_sent);
@@ -10258,7 +10372,7 @@ wHalErrorCode w_hal_gsm_read_sms_request(char *p_sms, uint32_t sms_size)
 wHalErrorCode w_hal_gsm_check_sms_read_done(uint32_t &sms_size)
 {
     // Can't read sms if sms is not enabled
-    if (!interface_params.sms_enabled)
+    if (!interface_params.sms_read_enabled)
     {
         return wHalErrorCode::GSM_SMS_NOT_ENABLED;
     }
@@ -10331,7 +10445,7 @@ wHalErrorCode w_hal_gsm_clear_sms_read_done()
  */
 wHalErrorCode w_hal_gsm_write_sms_request(uint32_t &sms_size)
 {
-    if (!interface_params.sms_enabled)
+    if (!interface_params.sms_send_enabled)
     {
         return wHalErrorCode::GSM_SMS_NOT_ENABLED;
     }
@@ -10342,7 +10456,7 @@ wHalErrorCode w_hal_gsm_write_sms_request(uint32_t &sms_size)
     }
 
     // Empty phone number not valid
-    SYSTEM_ASSERT_NOT_EQUAL(interface_params.server_phone_number[0],
+    SYSTEM_ASSERT_NOT_EQUAL(interface_params.p2a_phone_number[0],
                             NULL_TERMINATOR);
 
     SYSTEM_ASSERT_FALSE(request_tracker.sms_tracker.terminator_sent);
@@ -10815,7 +10929,7 @@ bool w_hal_gsm_check_post_request_closed(wGsmTransferHandle handle)
  *
  * @return true if a background health sequence was set up, false otherwise
  */
-bool w_hal_gsm_background_health_poll()
+static bool w_hal_gsm_background_health_poll()
 {
     if (!interface_params.data_enabled)
     {
@@ -10894,7 +11008,7 @@ bool w_hal_gsm_background_health_poll()
  * @return true if command is abortable, false otherwise
  * @return false otherwise
  */
-bool is_command_abortable(const char *p_command)
+static bool is_command_abortable(const char *p_command)
 {
     for (uint32_t abort_index = 0;
          abort_index <
@@ -10937,7 +11051,7 @@ static bool abort_current_command(const char *p_command)
  * @brief Check if the current command has timed out.
  * If it has and it is abortable, abort it.
  */
-void handle_internal_sequence_timeout()
+static void handle_internal_sequence_timeout()
 {
     // If we are still in the middle of a command sequence,
     // check if we need to timeout
@@ -11390,7 +11504,7 @@ void w_hal_gsm_print_info()
                       ublox_info.operator_name,
                       init_tracker.operator_type);
     LOG_MSG_WITH_ARGS(TraceFile::W_HAL_GSM_CPP,
-                      "Reg URC Cfg: %d, Status: %d, LAC: %s, "
+                      "Reg URC Config: %d, Status: %d, LAC: %s, "
                       "Cell ID: %s, RAT Status: %d\n",
                       ublox_info.network.registration_urc_config,
                       ublox_info.network.registration_status,
@@ -11398,7 +11512,7 @@ void w_hal_gsm_print_info()
                       ublox_info.network.cell_id,
                       ublox_info.network.radio_access_tech);
     LOG_MSG_WITH_ARGS(TraceFile::W_HAL_GSM_CPP,
-                      "GPRS Reg URC Cfg: %d, Status: %d, LAC: %s, "
+                      "GPRS Reg URC Config: %d, Status: %d, LAC: %s, "
                       "Cell ID: %s, RAT Status: %d\n",
                       ublox_info.gprs_network.registration_urc_config,
                       ublox_info.gprs_network.registration_status,
@@ -11406,7 +11520,7 @@ void w_hal_gsm_print_info()
                       ublox_info.gprs_network.cell_id,
                       ublox_info.gprs_network.radio_access_tech);
     LOG_MSG_WITH_ARGS(TraceFile::W_HAL_GSM_CPP,
-                      "EPS Reg URC Cfg: %d, Status: %d, LAC: %s, "
+                      "EPS Reg URC Config: %d, Status: %d, LAC: %s, "
                       "Cell ID: %s, RAT Status: %d\n",
                       ublox_info.eps_network.registration_urc_config,
                       ublox_info.eps_network.registration_status,
@@ -11581,37 +11695,51 @@ bool w_hal_gsm_get_sleep_state()
 #endif // __CORE__ == COMM_CORE
 
 /**
- * @brief Validate GSM configuration
+ * @brief Validate phone number
  *
- * @param device_config device configuration
- * @param fix indicates if the configuration should be fixed
+ * @param p_phone_number phone number string to validate
+ * @param fix indicates if the phone number should be fixed
  * @return wHalErrorCode : return enum type error code value
  */
-wHalErrorCode
-w_hal_gsm_validate_config(DeviceConfig::config_page_st &device_config, bool fix)
+static wHalErrorCode w_hal_gsm_validate_phone_number(char *p_phone_number,
+                                                     bool  fix)
 {
-    // Validate the server phone number
-    const uint32_t phone_length = strlen(device_config.server_phone_number);
+    const uint32_t phone_length = strlen(p_phone_number);
     if (phone_length > 0)
     {
         int match_index;
         int match_length = 0;
 
-        match_index      = re_match("\\+\\d+",
-                               device_config.server_phone_number,
-                               sizeof(device_config.server_phone_number),
-                               &match_length);
+        // Check for long code pattern match
+        match_index =
+            re_match("\\+\\d+", p_phone_number, phone_length, &match_length);
 
-        if ((match_index == RE_NO_MATCH_INDEX) || (match_index != 0) ||
-            (static_cast<uint32_t>(match_length) != phone_length))
+        bool match = (match_index == 0) &&
+                     (static_cast<size_t>(match_length) == phone_length);
+
+        if (!match)
+        {
+            // Long code format check failed, try short code format
+            if ((phone_length >= MIN_SHORT_CODE_PHONE_NUMBER_LENGTH) &&
+                (phone_length <= MAX_SHORT_CODE_PHONE_NUMBER_LENGTH))
+            {
+                match_index = re_match("[A-Za-z0-9]+",
+                                       p_phone_number,
+                                       phone_length,
+                                       &match_length);
+
+                match       = (match_index == 0) &&
+                        (static_cast<size_t>(match_length) == phone_length);
+            }
+        }
+
+        if (!match)
         {
             // Something is wrong with the phone number
             if (fix)
             {
                 // Clear it out
-                memset(device_config.server_phone_number,
-                       0,
-                       MAX_PHONE_NUMBER_LENGTH);
+                memset(p_phone_number, 0, MAX_PHONE_NUMBER_LENGTH);
             }
             else
             {
@@ -11621,11 +11749,42 @@ w_hal_gsm_validate_config(DeviceConfig::config_page_st &device_config, bool fix)
                                   "code (e.g. +91) "
                                   "followed immediately by phone "
                                   "digits with no spaces.\n",
-                                  device_config.server_phone_number);
+                                  p_phone_number);
 
                 return wHalErrorCode::GSM_INVALID_CONFIG;
             }
         }
+    }
+
+    return wHalErrorCode::NO_ERROR;
+}
+
+/**
+ * @brief Validate GSM configuration
+ *
+ * @param device_config device configuration
+ * @param fix indicates if the configuration should be fixed
+ * @return wHalErrorCode : return enum type error code value
+ */
+wHalErrorCode
+w_hal_gsm_validate_config(DeviceConfig::config_page_st &device_config, bool fix)
+{
+    // Validate the A2P server phone number
+    wHalErrorCode error =
+        w_hal_gsm_validate_phone_number(device_config.a2p_phone_number, fix);
+
+    if (error != wHalErrorCode::NO_ERROR)
+    {
+        return error;
+    }
+
+    // Validate the P2A server phone number
+    error =
+        w_hal_gsm_validate_phone_number(device_config.p2a_phone_number, fix);
+
+    if (error != wHalErrorCode::NO_ERROR)
+    {
+        return error;
     }
 
     if (device_config.transmission_mode !=
