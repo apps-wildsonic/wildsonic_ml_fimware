@@ -82,6 +82,9 @@ static constexpr uint32_t MAX_SERVER_URL_LENGTH         = 64;  // Max server URL
 static constexpr uint32_t MAX_SERVER_POST_ROUTE_LENGTH  = 64; // Max server post
                                                               // route length
 
+static constexpr uint32_t MAX_SMS_KEYWORD_LENGTH        = 16; // Max SMS keyword
+                                                              // length
+
 static constexpr uint32_t MAX_SERIAL_NUMBER_LENGTH      = 16; // Max serial
                                                               // number length
 

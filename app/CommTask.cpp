@@ -491,6 +491,11 @@ void                   CommTask::initialize(queues_info_t &queues_info)
     m_section_types[static_cast<uint32_t>(data_section_t::SERIAL_NUMBER)] =
         bson_encode::type_t::STRING;
 
+    // Set up sms keyword
+    strncpy(m_sms_keyword,
+            DeviceConfig::p_page->sms_keyword,
+            MAX_SMS_KEYWORD_LENGTH);
+
     // Set up sms key
     strncpy(m_sms_key, DeviceConfig::p_page->sms_key, MAX_SMS_KEY_LENGTH);
 
@@ -1519,6 +1524,19 @@ void CommTask::prepare_sms_buffer()
     char *const p_sms_buffer = reinterpret_cast<char *>(m_bson_buffer);
 
     uint32_t    field_index;
+
+    // Add keyword to SMS. Every SMS must start with the keyword so that
+    // service provider can identify the SMS as a message that should be
+    // forwarded to the server.
+    uint32_t    keyword_length = strlen(m_sms_keyword);
+    SYSTEM_ASSERT_LTEQ(keyword_length, m_sms_chars_remaining);
+    memcpy(p_sms_buffer + offset, m_sms_keyword, keyword_length);
+    offset += keyword_length;
+    m_sms_chars_remaining -= keyword_length;
+
+    // Add space after sms keyword
+    p_sms_buffer[offset++] = ' ';
+    m_sms_chars_remaining--;
 
     // Every SMS must contain a few fields to use as an identifier
     for (field_index = 0; field_index < NUM_DATA_SECTIONS; field_index++)

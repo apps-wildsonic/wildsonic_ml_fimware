@@ -91,6 +91,7 @@ class DeviceConfig
                                              // every config
                                              // change
 
+        char                sms_keyword[MAX_SMS_KEYWORD_LENGTH];
         char                serial_number[MAX_SERIAL_NUMBER_LENGTH];
         char                device_password[MAX_PASSWORD_LENGTH];
         char                sms_key[MAX_SMS_KEY_LENGTH];
@@ -135,7 +136,7 @@ class DeviceConfig
         uint16_t            low_battery_voltage_cutoff;
         uint16_t            num_battery_cells_used;
 
-        uint32_t            reserved1[31];
+        uint32_t            reserved1[27];
         uint32_t            checksum;
     };
 

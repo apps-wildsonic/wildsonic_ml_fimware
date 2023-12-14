@@ -429,6 +429,7 @@ class CommTask :
                                              // device config
 
     char m_serial_number[MAX_SERIAL_NUMBER_LENGTH]; // Serial number string
+    char m_sms_keyword[MAX_SMS_KEYWORD_LENGTH];     // SMS keyword string
     char m_sms_key[MAX_SMS_KEY_LENGTH];             // Device key string
     char m_file_name[FILE_NAME_MAX_LENGTH];         // File name string
 

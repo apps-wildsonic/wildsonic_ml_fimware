@@ -31,6 +31,7 @@ enum class console_config_cmd_t : uint32_t
     HELP, // Help function to understand console configuration
     SERIAL_NUMBER,
     PASSWORD,
+    SMS_KEYWORD,
     SMS_KEY,
     A2P_PHONE_NUMBER,
     P2A_PHONE_NUMBER,
@@ -80,6 +81,7 @@ const char *console_cmd_lookup_table[] = {
     "HELP",       // HELP
     "SN",         // SERIAL_NUMBER
     "PW",         // PASSWORD
+    "SMSKW",      // SMS_KEYWORD
     "SMSKEY",     // SMS_KEY
     "A2PPHONE",   // A2P_PHONE_NUMBER
     "P2APHONE",   // P2A_PHONE_NUMBER
@@ -124,6 +126,7 @@ const char *console_cmd_description_table[] = {
     "Display list of commands",                      // HELP
     "Set serial number",                             // SERIAL_NUMBER
     "Set device password for server authentication", // PASSWORD
+    "Set sms keyword for manufacturing",             // SMS_KEYWORD
     "Set sms key for manufacturing",                 // SMS_KEY
     "Set server phone number to receive "
     "the messages(format +XXXXXXXXXXXX or XXXXXX)", // A2P_PHONE_NUMBER
@@ -432,6 +435,24 @@ static void set_device_password(const char *p_args, const size_t args_length)
               args_length,
               DeviceConfig::p_page->device_password,
               sizeof(DeviceConfig::p_page->device_password),
+              p_regex);
+}
+
+/**
+ * @brief Set the sms keyword object
+ *
+ * @param p_args arguments to the command
+ * @param args_length number of characters in the arguments
+ */
+static void set_sms_keyword(const char *p_args, const size_t args_length)
+{
+    // regex for basic character set in SMS, including special characters
+    const char *p_regex = "[a-zA-Z0-9!@#$%&*();:./<>?]+";
+
+    set_value(p_args,
+              args_length,
+              DeviceConfig::p_page->sms_keyword,
+              sizeof(DeviceConfig::p_page->sms_keyword),
               p_regex);
 }
 
@@ -880,8 +901,8 @@ static void set_audio_parameters(const char *p_args, const size_t args_length)
            DeviceConfig::p_page->num_audio_channels);
     printf("Sampling frequency set to %d\n",
            DeviceConfig::p_page->sampling_rate);
-    printf("Audio gain set to 0.1*%d\n",
-           DeviceConfig::p_page->mic_gain_times_ten);
+    printf("Bits per sample set to %d\n",
+           DeviceConfig::p_page->audio_sampling_width);
 
     if (updated)
     {
@@ -1875,6 +1896,10 @@ void new_console_command_handler(const char *p_cmd, uint32_t length)
 
         case console_config_cmd_t::PASSWORD:
             set_device_password(p_args, args_length);
+            break;
+
+        case console_config_cmd_t::SMS_KEYWORD:
+            set_sms_keyword(p_args, args_length);
             break;
 
         case console_config_cmd_t::SMS_KEY:
