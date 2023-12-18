@@ -62,6 +62,10 @@ static constexpr uint32_t MIN_SMS_UPLOAD_FREQUENCY     = 300; // Min SMS upload
                                                               // frequency
 static constexpr uint32_t DEFAULT_SMS_UPLOAD_FREQUENCY = 900;
 
+static constexpr uint32_t A2P_MESSAGE_COUNT_TO = 60; // Idle time to wait
+                                                     // to receive all
+                                                     // the messages
+
 // Size of audio sample to store in buffer
 static constexpr uint32_t DEFAULT_BITS_PER_AUDIO_SAMPLE =
     BITS_PER_AUDIO_SAMPLE_16;

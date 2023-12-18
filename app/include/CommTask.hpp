@@ -425,6 +425,11 @@ class CommTask :
                                         // remaining in SMS
                                         // request
 
+    uint8_t  m_number_of_msgs_received; // Number of
+                                        // messages received
+    uint8_t  m_number_of_msgs_total;    // Total number of message sent by the
+                                        // application
+
     device_config_params_st m_device_config; // Parameters from
                                              // device config
 

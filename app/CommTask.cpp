@@ -5,6 +5,7 @@
 #include "bson_encode.hpp"
 #include "console.hpp"
 #include "constants.hpp"
+#include "re.h"
 #include "shared.hpp"
 #include "trace.hpp"
 #include "version.hpp"
@@ -418,7 +419,9 @@ void                   CommTask::initialize(queues_info_t &queues_info)
         (DeviceConfig::p_page->a2p_phone_number[0] != '\0');
     m_p2a_phone_number_exists =
         (DeviceConfig::p_page->p2a_phone_number[0] != '\0');
-    m_sms_chars_remaining = 0;
+    m_sms_chars_remaining     = 0;
+    m_number_of_msgs_received = 0;
+    m_number_of_msgs_total    = 0;
 
     // Check immediately for SMS
     m_last_check_receive_sms_time.clear();
@@ -1949,27 +1952,74 @@ void CommTask::parse_received_sms(char *p_buffer, uint32_t length)
     // Parse the received SMS line by line
     const char *p_line = p_buffer;
     uint32_t    buffer_index;
-    for (buffer_index = 0; buffer_index < length; buffer_index++)
-    {
-        if ((p_buffer[buffer_index] == '\r') ||
-            (p_buffer[buffer_index] == '\n'))
-        {
-            uint32_t line_length = p_buffer + buffer_index - p_line;
-            if (line_length > 0)
-            {
-                // Replace line terminator with Null terminator
-                p_buffer[buffer_index] = '\0';
-                new_console_command_handler(p_line, line_length);
-            }
-            p_line = p_buffer + buffer_index + 1;
-        }
-    }
+    int         match_length = 0;
+    int         match_index;
 
-    // If there is a partial line left, then assume it is a new line
-    if (p_line < (p_buffer + length))
+    match_index = re_match("\\(Msg\\s+\\d+\\s+of\\s+",
+                           p_buffer,
+                           static_cast<int>(length),
+                           &match_length);
+
+    if (match_index != RE_NO_MATCH_INDEX)
     {
-        uint32_t line_length = p_buffer + length - p_line;
-        new_console_command_handler(p_line, line_length);
+        // Skip matched string
+        p_buffer += match_index + match_length;
+        length -= static_cast<uint32_t>(match_index + match_length);
+
+        // Scan for SMS count
+        match_index = re_match("\\d+)",
+                               p_buffer,
+                               static_cast<int>(length),
+                               &match_length);
+
+        if (match_index != RE_NO_MATCH_INDEX)
+        {
+            int total = atoi(&p_buffer[match_index]);
+
+            if (m_number_of_msgs_total != total)
+            {
+                // Unexpected so reset
+                m_number_of_msgs_received = 0;
+            }
+
+            m_number_of_msgs_total = total;
+
+            if (++m_number_of_msgs_received == m_number_of_msgs_total)
+            {
+                m_number_of_msgs_received = 0;
+                m_number_of_msgs_total    = 0;
+            }
+
+            p_buffer += (match_index + match_length) + 1;
+            length -= static_cast<uint32_t>((match_index + match_length) + 1);
+            p_line = p_buffer;
+        }
+
+        for (buffer_index = 0; buffer_index < length; buffer_index++)
+        {
+            if ((p_buffer[buffer_index] == '\r') ||
+                (p_buffer[buffer_index] == '\n'))
+            {
+                int line_length = p_buffer + buffer_index - p_line;
+                if (line_length > 0)
+                {
+                    // Replace line terminator with Null terminator
+                    p_buffer[buffer_index] = '\0';
+
+                    new_console_command_handler(
+                        p_line,
+                        static_cast<uint32_t>(line_length));
+                }
+                p_line = p_buffer + buffer_index + 1;
+            }
+        }
+
+        // If there is a partial line left, then assume it is a new line
+        if (p_line < (p_buffer + length))
+        {
+            uint32_t line_length = p_buffer + length - p_line;
+            new_console_command_handler(p_line, line_length);
+        }
     }
 }
 
@@ -2476,6 +2526,19 @@ TaskErrorCode CommTask::run()
     {
         case shutdown_stage_t::Stage_6:
         {
+            w_hal_rtc_time_st       current_time;
+            w_hal_rtc_time_delta_st receive_delta;
+
+            w_hal_rtc_get_time(current_time);
+            current_time.subtract(m_last_check_receive_sms_time, receive_delta);
+
+            // Check if the device is expecting more messages
+            if ((m_number_of_msgs_received != m_number_of_msgs_total) &&
+                (receive_delta.seconds < A2P_MESSAGE_COUNT_TO))
+            {
+                break;
+            }
+
             // Check for Comm task request queue and response queue to be empty
             // and go to sleep
             error = w_hal_gsm_handler();
