@@ -1,3 +1,5 @@
+#if __CORE__ == CORE_0
+
 #include "console.hpp"
 #include "constants.hpp"
 #include "device_config.hpp"
@@ -237,6 +239,12 @@ static console_config_cmd_t console_cmd_lookup_func(const char *cmd,
             if (next_char_is_space)
             {
                 arg_offset = lenpre + 1;
+
+                // Skip any additional spaces
+                while (cmd[arg_offset] == ' ')
+                {
+                    arg_offset++;
+                }
             }
             else
             {
@@ -1876,11 +1884,25 @@ static void fw_version_info()
  */
 void new_console_command_handler(const char *p_cmd, uint32_t length)
 {
-    uint32_t             arg_offset = 0;
-    console_config_cmd_t val    = console_cmd_lookup_func(p_cmd, arg_offset);
+    // Skip leading spaces
+    while ((length > 0) && isspace(p_cmd[0]))
+    {
+        p_cmd++;
+        length--;
+    }
 
-    const char *         p_args = &p_cmd[arg_offset];
-    const size_t         args_length = length - arg_offset;
+    // Ignore trailing spaces
+    while ((length > 0) && isspace(p_cmd[length - 1]))
+    {
+        length--;
+    }
+
+    uint32_t             arg_offset = 0;
+    console_config_cmd_t val = console_cmd_lookup_func(p_cmd, arg_offset);
+    SYSTEM_ASSERT_LTEQ(arg_offset, length);
+
+    const char * p_args      = &p_cmd[arg_offset];
+    const size_t args_length = length - arg_offset;
 
     switch (val)
     {
@@ -2146,14 +2168,21 @@ static void new_character_handler(char c)
             uart_cmd_len = uart_char_cnt;
         }
 
-        // Only command should be forced to upper case. Command length of
-        // zero means we are still entering the command name, in which case
-        // convert the input character to upper case.
-        if (uart_cmd_len == 0)
+        // Ignore spaces at the beginning of the command
+        if ((uart_char_cnt > 0) || !isspace(c))
         {
-            c = toupper(c);
+            // Only command should be forced to upper case. Command length of
+            // zero means we are still entering the command name, in which case
+            // convert the input character to upper case.
+            if (uart_cmd_len == 0)
+            {
+                c = toupper(c);
+            }
+
+            printf("%c", c);
+            uart_console_cmd[uart_char_cnt++] = c;
         }
-        printf("%c", c);
-        uart_console_cmd[uart_char_cnt++] = c;
     }
 }
+
+#endif // __CORE__ == CORE_0
