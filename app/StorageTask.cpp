@@ -584,7 +584,10 @@ void StorageTask::setup_current_time()
     // Otherwise, time should be for the next file
     if (latest_time_from_file)
     {
-        m_current_time.time_seconds += m_recording_length;
+        // Increment time by only 1 second.
+        // This is to ensure that the next file created will have a different
+        // name than the previous one.
+        m_current_time.time_seconds++;
     }
 
     // Filename should be based on max time between gprs and last file
