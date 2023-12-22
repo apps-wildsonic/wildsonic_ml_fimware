@@ -60,7 +60,9 @@ static constexpr int      DEFAULT_MIC_GAIN_TIMES_TEN     = 0;
 
 static constexpr uint32_t MIN_SMS_UPLOAD_FREQUENCY     = 300; // Min SMS upload
                                                               // frequency
-static constexpr uint32_t DEFAULT_SMS_UPLOAD_FREQUENCY = 900;
+static constexpr uint32_t DEFAULT_SMS_UPLOAD_FREQUENCY = 60 * 60; // Default SMS
+                                                                  // upload
+                                                                  // frequency
 
 static constexpr uint32_t A2P_MESSAGE_COUNT_TO = 60; // Idle time to wait
                                                      // to receive all
