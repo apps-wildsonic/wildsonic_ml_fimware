@@ -712,26 +712,15 @@ void StorageTask::initialize(queues_info_t &queues_info)
 }
 
 /**
- * @brief Check if new folder is needed and create one.
+ * @brief Check if need to go up one folder to create next new folder
  *
- * @return true if done
+ * @return true if need to go up one folder
  * @return false otherwise
  */
-bool StorageTask::check_new_folder()
+bool StorageTask::check_go_up_one_folder() const
 {
-    bool           folder_change;
-    wHalErrorCode  error;
-    bool           done                 = false;
-    folder_level_t deepest_folder_level = get_deepest_folder_level();
+    bool folder_change = false;
 
-    // If flat folder structure, then no need to create new folder. Stay in
-    // root.
-    if (m_folder_structure == DeviceConfig::folder_structure_t::FLAT)
-    {
-        return true;
-    }
-
-    folder_change = false;
     switch (m_current_folder_level)
     {
         case folder_level_t::YEAR_MONTH_DAY_HOUR:
@@ -757,11 +746,37 @@ bool StorageTask::check_new_folder()
         }
     }
 
+    return folder_change;
+}
+
+/**
+ * @brief Check if new folder is needed and create one.
+ *
+ * @return true if done
+ * @return false otherwise
+ */
+bool StorageTask::check_new_folder()
+{
+    wHalErrorCode  error;
+    bool           done                 = false;
+    folder_level_t deepest_folder_level = get_deepest_folder_level();
+
+    // If flat folder structure, then no need to create new folder. Stay in
+    // root.
+    if (m_folder_structure == DeviceConfig::folder_structure_t::FLAT)
+    {
+        return true;
+    }
+
     switch (m_folder_check_state)
     {
         case folder_check_state_t::CHECK_GO_UP_ONE_FOLDER:
         {
-            if (!folder_change)
+            if (check_go_up_one_folder())
+            {
+                m_folder_check_state = folder_check_state_t::GO_UP_ONE_FOLDER;
+            }
+            else
             {
                 if (m_current_folder_level == deepest_folder_level)
                 {

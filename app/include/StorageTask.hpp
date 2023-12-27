@@ -213,6 +213,9 @@ class StorageTask :
     // Setup current timestamp
     void           setup_current_time();
 
+    // Check if need to go up one folder to create next new folder
+    bool           check_go_up_one_folder() const;
+
     // Check if new folder is needed and create one.
     bool           check_new_folder();
 
