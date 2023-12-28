@@ -54,20 +54,26 @@ static const char     ASCII_MAX          = 127;    // Maximum ASCII
 static const int      GSM_COMMAND_TIMEOUT_SECONDS = 120; // Timeout time for
                                                          // GSM commands
 
-static const int MAX_REGISTRATION_TIME_SECONDS    = 20; // Timeout time for GSM
-                                                        // registration
-static const int REATTACH_WAIT_TIME_SECONDS       = 3;  // Time to wait
-                                                        // before
-                                                        // reattaching to
-                                                        // network after
-                                                        // receiving URC
+static const int      MAX_WAIT_FOR_OPERATOR_NAME_SECONDS = 60; // Timeout time
+                                                               // for waiting
+                                                               // for operator
+                                                               // name
+static const int      MAX_REGISTRATION_TIME_SECONDS      = 20; // Timeout time
+                                                               // for GSM
+                                                               // registration
+static const int      REATTACH_WAIT_TIME_SECONDS         = 3;  // Time to wait
+                                                               // before
+                                                               // reattaching
+                                                               // to network
+                                                               // after
+                                                               // receiving URC
 
-static const int INVALID_SMS_INDEX                = -1;  // Invalid SMS index
-static const uint32_t MAX_SMS_IN_SYSTEM           = 256; // Max number of SMS
-                                                         // that can be stored
-                                                         // in system
+static const int      INVALID_SMS_INDEX = -1;  // Invalid SMS index
+static const uint32_t MAX_SMS_IN_SYSTEM = 256; // Max number of SMS
+                                               // that can be stored
+                                               // in system
 
-using sms_index_mask_t                            = uint32_t; // SMS mask type
+using sms_index_mask_t                  = uint32_t; // SMS mask type
 
 static const uint32_t SMS_MASK_BIT_WIDTH =
     sizeof(sms_index_mask_t) * CHAR_BIT; // SMS mask bit width
@@ -199,6 +205,32 @@ static const uint32_t SMS_RECEIVE_CHECK_TIMEOUT_SECONDS = 10; // Timeout for
                                                               // checking
                                                               // for SMS
                                                               // messages
+
+/**
+ * @brief CME error code enumeration
+ */
+enum class cme_error_t : uint32_t
+{
+    PHONE_FAILURE = 0,
+    NO_CONNECTION_TO_PHONE,
+    PHONE_ADAPTOR_LINK_RESERVED,
+    OPERATION_NOT_ALLOWED,
+    OPERATION_NOT_SUPPORTED,
+    PH_SIM_PIN_REQUIRED,
+    PH_FSIM_PIN_REQUIRED,
+    PH_FSIM_PUK_REQUIRED,
+    SIM_NOT_INSERTED = 10,
+    SIM_PIN_REQUIRED,
+    SIM_PUK_REQUIRED,
+    SIM_FAILURE,
+    SIM_BUSY,
+    SIM_WRONG,
+    INCORRECT_PASSWORD,
+    SIM_PIN2_REQUIRED,
+    SIM_PUK2_REQUIRED,
+    MEMORY_FULL = 20,
+    INVALID_INDEX,
+};
 
 /**
  * @brief activation error code enum
@@ -738,6 +770,9 @@ struct init_tracker_st
                                                         // is done
     bool   gsm_sleep_flag;                              // Flag to check state
                                                         // of the modem
+    bool   sim_not_inserted_detected;                   // Indicates if SIM
+                                                        // not inserted event
+                                                        // detected
 };
 
 /**
@@ -1846,6 +1881,25 @@ static const ublox_command_info_st reattach_sequence[] = {
      "1",
      &generic_send_command,
      &handle_reattach_response},
+};
+
+/**
+ * @brief Sequence during initialization waiting for operator name
+ */
+static const ublox_command_info_st check_operator_name_sequence[] = {
+    // Get operator information
+    {"+COPS",
+     sizeof("+COPS") - 1,
+     at_command_type_t::READ,
+     {.bit = {.s3              = 1,
+              .s4              = 1,
+              .download_prompt = 0,
+              .space           = 0,
+              .ignore          = 0,
+              .rsvd            = 0}},
+     "",
+     &generic_send_command,
+     &handle_cops_read_response},
 };
 
 /**
@@ -3323,8 +3377,11 @@ static bool is_response_ERROR(char *p_response_buffer, uint32_t response_length)
                                           match_index + match_length);
             int error = atoi(p_response_buffer);
 
-            // If it is SIM not inserted error, assert
-            SYSTEM_ASSERT_NOT_EQUAL(error, 10);
+            // If it is SIM not inserted error, set flag
+            if (error == static_cast<int>(cme_error_t::SIM_NOT_INSERTED))
+            {
+                init_tracker.sim_not_inserted_detected = true;
+            }
         }
         return true;
     }
@@ -9236,6 +9293,7 @@ wHalErrorCode w_hal_gsm_init(DeviceConfig::config_page_st &device_config)
     init_tracker.has_files_to_delete         = false;
     init_tracker.operator_type               = operator_t::NUM_OPERATORS;
     init_tracker.cusd_done                   = false;
+    init_tracker.sim_not_inserted_detected   = false;
 
     memset(&ublox_info, 0, sizeof(ublox_info));
     ublox_info.operator_mode                  = operator_mode_t::DEREGISTER;
@@ -9358,6 +9416,39 @@ wHalErrorCode w_hal_gsm_init(DeviceConfig::config_page_st &device_config)
                                           sizeof(ublox_command_info_st));
 
     w_hal_gsm_send_internal_sequence(true);
+
+    // Return error if initialization failed due to SIM not inserted
+    if (init_tracker.sim_not_inserted_detected)
+    {
+        return wHalErrorCode::GSM_SIM_NOT_INSERTED;
+    }
+
+    LOG_MSG(TraceFile::W_HAL_GSM_CPP, "Waiting for operator...\n");
+
+    for (int delay_index = 0; delay_index < MAX_WAIT_FOR_OPERATOR_NAME_SECONDS;
+         delay_index++)
+    {
+        // Check if operator name has been received
+        if (ublox_info.operator_name[0] != NULL_TERMINATOR)
+        {
+            break;
+        }
+
+        // Setup sequence tracker
+        w_hal_gsm_setup_internal_sequence(check_operator_name_sequence,
+                                          sizeof(check_operator_name_sequence) /
+                                              sizeof(ublox_command_info_st));
+
+        w_hal_gsm_send_internal_sequence(true);
+
+        // Delay to allow for operator name to be received
+        w_hal_system_delay(1);
+    }
+
+    if (ublox_info.operator_name[0] == NULL_TERMINATOR)
+    {
+        LOG_MSG(TraceFile::W_HAL_GSM_CPP, "Operator name not received\n");
+    }
 
     LOG_MSG(TraceFile::W_HAL_GSM_CPP, "Begin Registration\n");
 
