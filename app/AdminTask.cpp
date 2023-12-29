@@ -32,7 +32,7 @@ TaskErrorCode AdminTask::run()
     // To update the power management info for every 10 seconds
     if (current_time - m_last_power_info_logged_time > 10)
     {
-        w_hal_pm_get_fuel_gauge_info(
+        wHalErrorCode error = w_hal_pm_get_fuel_gauge_info(
             shared_glbl.power_mgmt_info.voltage,
             shared_glbl.power_mgmt_info.current,
             shared_glbl.power_mgmt_info.remaining_capacity,
@@ -45,7 +45,8 @@ TaskErrorCode AdminTask::run()
         // Checking whether the power is sufficient to run properly
         if (!m_first_run && !shared_glbl.power_mgmt_info.low_battery_flag &&
             (shared_glbl.power_mgmt_info.voltage <
-             shared_glbl.device_config.low_battery_voltage_cutoff))
+             shared_glbl.device_config.low_battery_voltage_cutoff) &&
+            (error == wHalErrorCode::NO_ERROR))
         {
             LOG_MSG_WITH_ARGS(
                 TraceFile::W_HAL_PM_CPP,

@@ -121,6 +121,8 @@ enum class wHalErrorCode : uint32_t
     OCM_TRANSFER_FAILED,
     OCM_COMMAND_DONE,
 
+    PM_INVALID_FUEL_GAUGE_DATA,
+
     NOT_IMPLEMENTED,
 };
 

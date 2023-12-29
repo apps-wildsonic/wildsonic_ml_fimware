@@ -33,15 +33,17 @@ wHalErrorCode w_hal_pm_handler()
  * @param time_to_empty[out]:in minutes
  * @param average_power[out]:in mW
  * @param temperature[out]: in Centigrade
+ * @return wHalErrorCode PM_INVALID_FUEL_GAUGE_DATA if no valid fuel gauge data
+ * is available, otherwise NO_ERROR
  */
-void w_hal_pm_get_fuel_gauge_info(int32_t &voltage,
-                                  int32_t &current,
-                                  int32_t &remaining_capacity,
-                                  int32_t &full_charge_capacity,
-                                  int32_t &average_current,
-                                  int32_t &time_to_empty,
-                                  int32_t &average_power,
-                                  int32_t &temperature)
+wHalErrorCode w_hal_pm_get_fuel_gauge_info(int32_t &voltage,
+                                           int32_t &current,
+                                           int32_t &remaining_capacity,
+                                           int32_t &full_charge_capacity,
+                                           int32_t &average_current,
+                                           int32_t &time_to_empty,
+                                           int32_t &average_power,
+                                           int32_t &temperature)
 {
     voltage              = 0;
     current              = 0;
@@ -51,6 +53,8 @@ void w_hal_pm_get_fuel_gauge_info(int32_t &voltage,
     time_to_empty        = 0;
     average_power        = 0;
     temperature          = 0;
+
+    return wHalErrorCode::NO_ERROR;
 }
 
 #endif // __CORE__ == PM_CORE

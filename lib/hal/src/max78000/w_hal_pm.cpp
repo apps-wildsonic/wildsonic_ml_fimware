@@ -733,15 +733,17 @@ wHalErrorCode w_hal_pm_handler()
  * @param time_to_empty[out]:in minutes
  * @param average_power[out]:in mW
  * @param temperature[out]: in Centigrade
+ * @return wHalErrorCode PM_INVALID_FUEL_GAUGE_DATA if no valid fuel gauge data
+ * is available, otherwise NO_ERROR
  */
-void w_hal_pm_get_fuel_gauge_info(int32_t &voltage,
-                                  int32_t &current,
-                                  int32_t &remaining_capacity,
-                                  int32_t &full_charge_capacity,
-                                  int32_t &average_current,
-                                  int32_t &time_to_empty,
-                                  int32_t &average_power,
-                                  int32_t &temperature)
+wHalErrorCode w_hal_pm_get_fuel_gauge_info(int32_t &voltage,
+                                           int32_t &current,
+                                           int32_t &remaining_capacity,
+                                           int32_t &full_charge_capacity,
+                                           int32_t &average_current,
+                                           int32_t &time_to_empty,
+                                           int32_t &average_power,
+                                           int32_t &temperature)
 {
     voltage            = pm_state.fuel_gauge.voltage;
     current            = pm_state.fuel_gauge.current;
@@ -761,10 +763,12 @@ void w_hal_pm_get_fuel_gauge_info(int32_t &voltage,
     {
         // To convert from 0.1Kelvin to Centigrade
         temperature = ((pm_state.fuel_gauge.temperature - 2732) / 10);
+        return wHalErrorCode::NO_ERROR;
     }
     else
     {
         temperature = INT8_MIN;
+        return wHalErrorCode::PM_INVALID_FUEL_GAUGE_DATA;
     }
 }
 
