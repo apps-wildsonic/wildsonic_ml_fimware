@@ -13,17 +13,20 @@
 #include <string.h>
 
 DeviceConfig::config_page_st *DeviceConfig::p_page; // Global config info
+DeviceConfig::transmission_mode_t
+    DeviceConfig::max_transmission_mode; // Global declaration of
+                                         // max_transmission_mode
 
-static const uint32_t         NUM_CONFIG_PAGES = 2;
-static const uint32_t         MAGIC_NUMBER     = 0x13245768;
-static const uint32_t         VERSION_NUMBER   = 1;
+static const uint32_t NUM_CONFIG_PAGES = 2;
+static const uint32_t MAGIC_NUMBER     = 0x13245768;
+static const uint32_t VERSION_NUMBER   = 1;
 
 /**
  * @brief Generate checksum for config page.
  *
  * @return uint32_t checksum
  */
-uint32_t                      DeviceConfig::generate_checksum()
+uint32_t              DeviceConfig::generate_checksum()
 {
     uint32_t checksum = 0;
     for (uint32_t index = 0;
@@ -476,9 +479,10 @@ bool DeviceConfig::param_validate(bool fix)
  */
 void DeviceConfig::initialize(DeviceConfig::config_page_st &device_config)
 {
-    p_page              = &device_config;
+    p_page                = &device_config;
+    max_transmission_mode = DeviceConfig::transmission_mode_t::MODE_4G;
 
-    wHalErrorCode error = w_hal_flash_init();
+    wHalErrorCode error   = w_hal_flash_init();
     SYSTEM_ASSERT_EQUAL(error, wHalErrorCode::NO_ERROR);
 
     uint32_t memory_size;

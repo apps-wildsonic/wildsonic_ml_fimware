@@ -9354,7 +9354,7 @@ wHalErrorCode w_hal_gsm_init(DeviceConfig::config_page_st &device_config)
     // transmission mode
     if (is_sim800l_module())
     {
-        device_config.transmission_mode =
+        DeviceConfig::max_transmission_mode =
             DeviceConfig::transmission_mode_t::MODE_2G;
     }
 
@@ -11860,6 +11860,7 @@ static wHalErrorCode w_hal_gsm_validate_phone_number(char *p_phone_number,
 wHalErrorCode
 w_hal_gsm_validate_config(DeviceConfig::config_page_st &device_config, bool fix)
 {
+
     // Validate the A2P server phone number
     wHalErrorCode error =
         w_hal_gsm_validate_phone_number(device_config.a2p_phone_number, fix);
@@ -11876,6 +11877,28 @@ w_hal_gsm_validate_config(DeviceConfig::config_page_st &device_config, bool fix)
     if (error != wHalErrorCode::NO_ERROR)
     {
         return error;
+    }
+
+    // Validate the GSM mode supported by modem
+    if (static_cast<uint32_t>(device_config.transmission_mode) >
+        static_cast<uint32_t>(DeviceConfig::max_transmission_mode))
+    {
+        if (fix)
+        {
+            printf("Mentioned GSM mode won't be supported\n");
+            device_config.transmission_mode =
+                DeviceConfig::max_transmission_mode;
+        }
+        else
+        {
+            LOG_MSG_WITH_ARGS(
+                TraceFile::W_HAL_GSM_CPP,
+                "Transmission mode %d exceeds max transmission mode %d\n",
+                static_cast<uint32_t>(device_config.transmission_mode),
+                static_cast<uint32_t>(DeviceConfig::max_transmission_mode));
+
+            return wHalErrorCode::GSM_INVALID_CONFIG;
+        }
     }
 
     if (device_config.transmission_mode !=

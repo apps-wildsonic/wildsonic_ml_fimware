@@ -72,6 +72,7 @@ enum class console_config_cmd_t : uint32_t
     AUDIO,            // Audio recording parameters
     WILDLY,           // Ignore this command
     VERSION,          // Provides version info
+    DEFAULT,          // Set default configuration
     NUM_CMDS          // Number of Commands
 };
 
@@ -121,7 +122,8 @@ const char *console_cmd_lookup_table[] = {
     "SENDSTS",    // SEND_STATUS
     "AUDIO",      // AUDIO
     "Wildly",     // WILDLY
-    "VERSION"     // VERSION
+    "VERSION",    // VERSION
+    "DEFAULT"     // DEFAULT
 };
 
 const char *console_cmd_description_table[] = {
@@ -172,6 +174,7 @@ const char *console_cmd_description_table[] = {
     "Audio recording parameters",                      // AUDIO
     "Ignore this command",                             // WILDLY
     "Provides the version information",                // VERSION
+    "Sets Default configurations",                     // DEFAULT
 };
 
 // Ensure the length of the string table matches the enum
@@ -688,10 +691,16 @@ static void set_server_wildsonic_settings()
 static void set_gsm_transmission_mode(const char * p_args,
                                       const size_t args_length)
 {
-    const char *p_two_g   = "2G";
-    const char *p_three_g = "3G";
-    const char *p_four_g  = "4G";
-    bool        update    = false;
+    const char *                      p_two_g   = "2G";
+    const char *                      p_three_g = "3G";
+    const char *                      p_four_g  = "4G";
+    bool                              update    = false;
+
+    char                              gsm_transmission_mode[10];
+    DeviceConfig::transmission_mode_t old_value;
+
+    // Temporarily storing old value for reference
+    old_value = DeviceConfig::p_page->transmission_mode;
 
     // Check if the value if octet-stream or form-data and set the appropriate
     // enum in device config
@@ -717,9 +726,18 @@ static void set_gsm_transmission_mode(const char * p_args,
         update = true;
     }
 
+    // Validate the GSM mode
+    if (!DeviceConfig::param_validate(true))
+    {
+        printf("\nInvalid value %s\n", p_args);
+        DeviceConfig::p_page->transmission_mode = old_value;
+    }
+
     if (update)
     {
-        printf("\nValue is updated to %s\n", p_args);
+        DeviceConfig::get_transmission_mode(gsm_transmission_mode,
+                                            sizeof(gsm_transmission_mode));
+        printf("\nValue is updated to %s\n", gsm_transmission_mode);
         printf("\nSend APPLY command and reboot for changes to take effect\n");
     }
     else
@@ -730,10 +748,9 @@ static void set_gsm_transmission_mode(const char * p_args,
         }
         else
         {
-            char transmission_mode[10];
-            DeviceConfig::get_transmission_mode(transmission_mode,
-                                                sizeof(transmission_mode));
-            printf("\nValue is set to %s\n", p_args);
+            DeviceConfig::get_transmission_mode(gsm_transmission_mode,
+                                                sizeof(gsm_transmission_mode));
+            printf("\nValue is set to %s\n", gsm_transmission_mode);
         }
     }
 }
@@ -1877,6 +1894,43 @@ static void fw_version_info()
 }
 
 /**
+ * @brief Set the default device configuration
+ */
+static void set_default_config()
+{
+    DeviceConfig::p_page->sampling_rate = DEFAULT_AUDIO_SAMPLE_RATE;
+    DeviceConfig::p_page->sms_send_upload_frequency_seconds =
+        DEFAULT_SMS_UPLOAD_FREQUENCY;
+    DeviceConfig::p_page->mic_gain_times_ten   = DEFAULT_MIC_GAIN_TIMES_TEN;
+    DeviceConfig::p_page->audio_sampling_width = DEFAULT_BITS_PER_AUDIO_SAMPLE;
+    DeviceConfig::p_page->num_audio_channels   = DEFAULT_NUM_AUDIO_CHANNELS;
+    DeviceConfig::p_page->recording_length     = DEFAULT_SECONDS_PER_AUDIO_FILE;
+    DeviceConfig::p_page->sleep_pause_interval = DEFAULT_SLEEP_PAUSE_INTERVAL;
+
+    DeviceConfig::p_page->folder_structure =
+        DeviceConfig::folder_structure_t::HOUR;
+
+    DeviceConfig::p_page->detector = DeviceConfig::detector_select_t::NONE;
+    DeviceConfig::p_page->ai_sensitivity         = 50; // Balanced sensitivity
+
+    DeviceConfig::p_page->lower_cutoff_frequency = 0;
+    DeviceConfig::p_page->upper_cutoff_frequency =
+        DEFAULT_AUDIO_SAMPLE_RATE / 2;
+    DeviceConfig::p_page->transmission_mode =
+        DeviceConfig::transmission_mode_t::MODE_4G;
+    DeviceConfig::p_page->low_battery_voltage_cutoff =
+        DEFAULT_LOW_BATTERY_VOLTAGE;
+    DeviceConfig::p_page->num_battery_cells_used =
+        DEFAULT_NUMBER_OF_BATTERY_CELLS;
+
+    DeviceConfig::p_page->flags.dw = 0;
+
+    DeviceConfig::param_validate(true);
+
+    printf("\nDefault device configurations are set\n");
+}
+
+/**
  * @brief Handling of full command string
  *
  * @param p_cmd command string
@@ -2098,6 +2152,11 @@ void new_console_command_handler(const char *p_cmd, uint32_t length)
         // Command to get version information
         case console_config_cmd_t::VERSION:
             fw_version_info();
+            break;
+
+        // Command to set default configuration
+        case console_config_cmd_t::DEFAULT:
+            set_default_config();
             break;
 
         // Ignore this command
