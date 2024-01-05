@@ -163,18 +163,34 @@ class CommTask :
                                                                      // check
                                                                      // empty
                                                                      // SMS
-    static const uint32_t EMPTY_SMS_LIMIT_BEFORE_SLEEP    = 2; // Max limit
-                                                               // to check
-                                                               // for sms before
-                                                               // going to sleep
-    static const uint32_t SMS_SEND_STATUS_TIMEOUT_SECONDS = 15 * 60; // Timeout
-                                                                     // for
-                                                                     // sending
-                                                                     // status
-                                                                     // over
-                                                                     // SMS
-    static const uint32_t CUTOFF_FREQ_RANGE           = 15; // Size of cutoff
-                                                            // frequency range
+    static const uint32_t EMPTY_SMS_LIMIT_BEFORE_SLEEP     = 2; // Max limit
+                                                                // to check for
+                                                                // sms before
+                                                                // going to
+                                                                // sleep
+    static const uint32_t SMS_SEND_STATUS_TIMEOUT_SECONDS  = 15 * 60; // Timeout
+                                                                      // for
+                                                                      // sending
+                                                                      // status
+                                                                      // over
+                                                                      // SMS
+
+    static const uint32_t MAX_WAV_SECONDS_PER_POST_REQUEST = 10; // Max number
+                                                                 // of seconds
+                                                                 // that can
+                                                                 // be sent
+                                                                 // per post
+                                                                 // request.
+
+    static const uint32_t MAX_WAV_DATA_PER_POST_REQUEST = 700000; // Max number
+                                                                  // of bytes
+                                                                  // that can
+                                                                  // be sent
+                                                                  // per post
+                                                                  // request
+
+    static const uint32_t CUTOFF_FREQ_RANGE             = 15; // Size of cutoff
+                                                              // frequency range
 
     static const uint32_t START_END_DATE_STRING_SIZE  = 22; // Size of start/end
                                                             // date string
@@ -364,35 +380,38 @@ class CommTask :
                                                              // recorded since
                                                              // the last
                                                              // data/sms sent
-    uint32_t            m_empty_sms_count_before_sleep;      // Count to check
+    uint32_t          m_empty_sms_count_before_sleep;        // Count to check
                                              // for empty messages
-    w_hal_rtc_time_st   m_last_check_receive_sms_time;   // Last time check
-                                                         // for SMS  messages
-                                                         // was performed
-    w_hal_rtc_time_st   m_last_send_status_time;         // Last time status
-                                                         // was sent
-    uint64_t            m_comm_request_time_ms;          // Time of comm
-                                                         // request
-    uint64_t            m_comm_request_transfer_time_ms; // Time of comm request
-                                                         // transfer
-    wav_header_t        m_wav_header;                    // Header for WAV file
-    uint16_t            m_remaining_audio_buffers_to_write; // Remaining audio
-                                                            // buffers to
-                                                            // transfer
-    gsm_info_st         m_gsm_info;                         // Contains all GSM
-                                                            // status info
-    uint32_t            m_section_index;                    // Indicates current
-                                                            // section that is
-                                                            // being transferred
+    w_hal_rtc_time_st m_last_check_receive_sms_time;   // Last time check
+                                                       // for SMS  messages
+                                                       // was performed
+    w_hal_rtc_time_st m_last_send_status_time;         // Last time status
+                                                       // was sent
+    uint64_t          m_comm_request_time_ms;          // Time of comm
+                                                       // request
+    uint64_t          m_comm_request_transfer_time_ms; // Time of comm request
+                                                       // transfer
+    wav_header_t      m_wav_header;                    // Header for WAV file
+    uint32_t          m_max_wav_data_size_in_post_request; // Max wav data that
+                                                           // can be sent in one
+                                                           // post request
+    uint16_t          m_remaining_audio_buffers_to_write;  // Remaining audio
+                                                           // buffers to
+                                                           // transfer
+    gsm_info_st       m_gsm_info;                          // Contains all GSM
+                                                           // status info
+    uint32_t          m_section_index;                     // Indicates current
+                                                           // section that is
+                                                           // being transferred
 
-    const uint8_t *     m_section_pointers[NUM_DATA_SECTIONS]; // Section data
-                                                               // pointers
-    uint32_t            m_section_sizes[NUM_DATA_SECTIONS];    // Sizes of each
-                                                               // data section
-    uint32_t            m_bson_field_sizes[NUM_DATA_SECTIONS]; // Sizes of each
-                                                               // bson field
-    bson_encode::type_t m_section_types[NUM_DATA_SECTIONS];    // Types of each
-                                                               // data section
+    const uint8_t *   m_section_pointers[NUM_DATA_SECTIONS]; // Section data
+                                                             // pointers
+    uint32_t          m_section_sizes[NUM_DATA_SECTIONS];    // Sizes of each
+                                                             // data section
+    uint32_t          m_bson_field_sizes[NUM_DATA_SECTIONS]; // Sizes of each
+                                                             // bson field
+    bson_encode::type_t m_section_types[NUM_DATA_SECTIONS];  // Types of each
+                                                             // data section
 
     uint8_t             m_bson_buffer[BSON_BUFFER_SIZE]; // BSON buffer
     bool                m_bson_header_populated;         // Indicates if BSON

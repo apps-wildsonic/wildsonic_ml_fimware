@@ -194,38 +194,37 @@ static_assert((sizeof(console_cmd_description_table) /
  *
  * @param c is the character returned from terminal
  */
-static void                 new_character_handler(char c);
+static void     new_character_handler(char c);
 
 /**
  * @brief Variable to form console command from character input
  *
  */
-static char                 uart_console_cmd[MAX_UART_CMD_LEN] = "";
+static char     uart_console_cmd[MAX_UART_CMD_LEN] = "";
 
 /**
  * @brief Counter for tracking command length
  *
  */
-static uint16_t             uart_char_cnt                      = 0;
+static uint16_t uart_char_cnt                      = 0;
 
 /**
  * @brief Variable to track command length
  */
-static uint16_t             uart_cmd_len                       = 0;
+static uint16_t uart_cmd_len                       = 0;
 
 /**
  * @brief Func to lookup command table
  *
  * @param cmd buffer containing characters from terminal
+ * @param length length of the command passed
  * @param arg_offset is the offset to the arguments in the command
  *
  * @return console_config_cmd_t command ID
  */
-static console_config_cmd_t console_cmd_lookup_func(const char *cmd,
-                                                    uint32_t &  arg_offset)
+static console_config_cmd_t
+console_cmd_lookup_func(const char *cmd, uint32_t length, uint32_t &arg_offset)
 {
-    size_t lenstr = strlen(cmd);
-
     for (int cmd_id = 0;
          cmd_id < static_cast<int>(console_config_cmd_t::NUM_CMDS);
          cmd_id++)
@@ -233,8 +232,8 @@ static console_config_cmd_t console_cmd_lookup_func(const char *cmd,
         size_t lenpre             = strlen(console_cmd_lookup_table[cmd_id]);
         // Check if the lookup table entry is a substring of the command
         // and the next character is a space or the end of the string
-        bool   equal_length       = (lenstr == lenpre);
-        bool   next_char_is_space = ((lenstr > lenpre) && (cmd[lenpre] == ' '));
+        bool   equal_length       = (length == lenpre);
+        bool   next_char_is_space = ((length > lenpre) && (cmd[lenpre] == ' '));
 
         if ((equal_length || next_char_is_space) &&
             (memcmp(console_cmd_lookup_table[cmd_id], cmd, lenpre) == 0))
@@ -244,7 +243,7 @@ static console_config_cmd_t console_cmd_lookup_func(const char *cmd,
                 arg_offset = lenpre + 1;
 
                 // Skip any additional spaces
-                while (cmd[arg_offset] == ' ')
+                while ((cmd[arg_offset] == ' ') && (arg_offset < length))
                 {
                     arg_offset++;
                 }
@@ -590,7 +589,7 @@ static void set_server_post_route(const char *p_args, const size_t args_length)
               args_length,
               DeviceConfig::p_page->server_post_route,
               sizeof(DeviceConfig::p_page->server_post_route),
-              "[a-zA-Z0-9_\\.\\-\\/]+");
+              "\\/[a-zA-Z0-9_\\.\\-\\/]+");
 }
 
 /**
@@ -1910,6 +1909,19 @@ static void set_default_config()
     DeviceConfig::p_page->folder_structure =
         DeviceConfig::folder_structure_t::HOUR;
 
+    DeviceConfig::p_page->start_date.year  = DeviceConfig::INVALID_YEAR;
+    DeviceConfig::p_page->start_date.month = DeviceConfig::INVALID_MONTH;
+    DeviceConfig::p_page->start_date.day   = DeviceConfig::INVALID_DAY_IN_MONTH;
+
+    DeviceConfig::p_page->end_date.year    = DeviceConfig::INVALID_YEAR;
+    DeviceConfig::p_page->end_date.month   = DeviceConfig::INVALID_MONTH;
+    DeviceConfig::p_page->end_date.day     = DeviceConfig::INVALID_DAY_IN_MONTH;
+
+    DeviceConfig::p_page->start_time_of_day = 0;
+    DeviceConfig::p_page->end_time_of_day   = DeviceConfig::NUM_SECONDS_IN_DAY;
+    DeviceConfig::p_page->day_of_week_mask =
+        DeviceConfig::FULL_WEEK_MASK; // All days of the week
+
     DeviceConfig::p_page->detector = DeviceConfig::detector_select_t::NONE;
     DeviceConfig::p_page->ai_sensitivity         = 50; // Balanced sensitivity
 
@@ -1952,7 +1964,8 @@ void new_console_command_handler(const char *p_cmd, uint32_t length)
     }
 
     uint32_t             arg_offset = 0;
-    console_config_cmd_t val = console_cmd_lookup_func(p_cmd, arg_offset);
+    console_config_cmd_t val =
+        console_cmd_lookup_func(p_cmd, length, arg_offset);
     SYSTEM_ASSERT_LTEQ(arg_offset, length);
 
     const char * p_args      = &p_cmd[arg_offset];

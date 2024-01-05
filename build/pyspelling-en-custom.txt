@@ -90,6 +90,7 @@ fixme
 fmt
 fs
 FsFile
+fsmem
 fthr
 func
 fw

@@ -270,21 +270,21 @@ void w_hal_gsm_get_operator_name(const char *&p_operator_name,
  *
  * @return uint8_t: Returns the gprs attachment status
  */
-uint8_t w_hal_gsm_get_gprs_status();
+uint8_t  w_hal_gsm_get_gprs_status();
 
 /**
  * @brief Get the gsm power status
  *
  * @return uint8_t: Returns the gsm power status
  */
-uint8_t w_hal_gsm_get_power_status();
+uint8_t  w_hal_gsm_get_power_status();
 
 /**
  * @brief Get the gsm sim status
  *
  * @return uint8_t: Returns SIM status
  */
-uint8_t w_hal_gsm_get_sim_status();
+uint8_t  w_hal_gsm_get_sim_status();
 
 /**
  * @brief Get the gsm signal quality
@@ -297,19 +297,19 @@ uint8_t w_hal_gsm_get_sim_status();
  * @param rsrp[out]: reference signal received power
  * @param rsrq[out]: reference signal received quality
  */
-void    w_hal_gsm_get_signal_quality(int32_t &rssi,
-                                     int32_t &rxqual,
-                                     int32_t &rscp,
-                                     int32_t &ecno,
-                                     int32_t &rsrp,
-                                     int32_t &rsrq);
+void     w_hal_gsm_get_signal_quality(int32_t &rssi,
+                                      int32_t &rxqual,
+                                      int32_t &rscp,
+                                      int32_t &ecno,
+                                      int32_t &rsrp,
+                                      int32_t &rsrq);
 
 /**
  * @brief Get the gsm carrier time
  *
  * @return time_t: Returns the Carrier time
  */
-time_t  w_hal_gsm_get_carrier_time();
+time_t   w_hal_gsm_get_carrier_time();
 
 /**
  * @brief Get the gsm pdp address string
@@ -317,8 +317,8 @@ time_t  w_hal_gsm_get_carrier_time();
  * @param p_pdp_address[out]: PDP address
  * @param pdp_address_size[out]: size of the PDP address string
  */
-void    w_hal_gsm_get_pdp_address(const char *&p_pdp_address,
-                                  uint32_t &   pdp_address_size);
+void     w_hal_gsm_get_pdp_address(const char *&p_pdp_address,
+                                   uint32_t &   pdp_address_size);
 
 /**
  * @brief Get the gsm location area code string
@@ -326,8 +326,8 @@ void    w_hal_gsm_get_pdp_address(const char *&p_pdp_address,
  * @param p_location_area_code[out]: location area code
  * @param location_area_code_size[out]: size of the location area code string
  */
-void    w_hal_gsm_get_location_area_code(const char *&p_location_area_code,
-                                         uint32_t &   location_area_code_size);
+void     w_hal_gsm_get_location_area_code(const char *&p_location_area_code,
+                                          uint32_t &   location_area_code_size);
 
 /**
  * @brief Get the gsm cell id string
@@ -335,7 +335,7 @@ void    w_hal_gsm_get_location_area_code(const char *&p_location_area_code,
  * @param p_cell_id[out]: cell id
  * @param cell_id_size[out]: size of the cell id string
  */
-void    w_hal_gsm_get_cell_id(const char *&p_cell_id, uint32_t &cell_id_size);
+void     w_hal_gsm_get_cell_id(const char *&p_cell_id, uint32_t &cell_id_size);
 
 /**
  * @brief To get the phone number from the SIM
@@ -343,8 +343,15 @@ void    w_hal_gsm_get_cell_id(const char *&p_cell_id, uint32_t &cell_id_size);
  * @param p_phone_number[out]: phone number
  * @param phone_number_size[out]: size of the phone number string
  */
-void    w_hal_gsm_get_phone_number(const char *&p_phone_number,
-                                   uint32_t &   phone_number_size);
+void     w_hal_gsm_get_phone_number(const char *&p_phone_number,
+                                    uint32_t &   phone_number_size);
+
+/**
+ * @brief To get the max file system size for post request
+ *
+ * @return uint32_t: Returns the max supported post request size
+ */
+uint32_t w_hal_gsm_get_max_post_request_size();
 
 /**
  * @brief To enter to the sleep mode for gsm

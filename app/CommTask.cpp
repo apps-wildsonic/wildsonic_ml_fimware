@@ -122,18 +122,18 @@ const CommTask::section_flags_st
                   .reserved          = 0}}, // RECORD_TIME
         {.bits = {.data_status       = 1,
                   .every_sms_status  = 1,
-                  .every_sms_message = 1,
+                  .every_sms_message = 0,
                   .first_sms_status  = 0,
                   .reserved          = 0}}, // CREATED_AT
         {.bits = {.data_status       = 1,
                   .every_sms_status  = 0,
                   .every_sms_message = 0,
-                  .first_sms_status  = 1,
+                  .first_sms_status  = 0,
                   .reserved          = 0}}, // DEVICE_ID
         {.bits = {.data_status       = 1,
                   .every_sms_status  = 0,
                   .every_sms_message = 0,
-                  .first_sms_status  = 1,
+                  .first_sms_status  = 0,
                   .reserved          = 0}}, // DEVICE_UNIQUE_ID
         {.bits = {.data_status       = 1,
                   .every_sms_status  = 0,
@@ -218,27 +218,27 @@ const CommTask::section_flags_st
         {.bits = {.data_status       = 1,
                   .every_sms_status  = 0,
                   .every_sms_message = 0,
-                  .first_sms_status  = 1,
+                  .first_sms_status  = 0,
                   .reserved          = 0}}, // GSM_MODEM_NAME
         {.bits = {.data_status       = 1,
                   .every_sms_status  = 0,
                   .every_sms_message = 0,
-                  .first_sms_status  = 1,
+                  .first_sms_status  = 0,
                   .reserved          = 0}}, // GSM_FIRMWARE_VERSION
         {.bits = {.data_status       = 1,
                   .every_sms_status  = 0,
                   .every_sms_message = 0,
-                  .first_sms_status  = 1,
+                  .first_sms_status  = 0,
                   .reserved          = 0}}, // GSM_IMEI_NUMBER
         {.bits = {.data_status       = 1,
                   .every_sms_status  = 0,
                   .every_sms_message = 0,
-                  .first_sms_status  = 1,
+                  .first_sms_status  = 0,
                   .reserved          = 0}}, // GSM_IMSI
         {.bits = {.data_status       = 1,
                   .every_sms_status  = 0,
                   .every_sms_message = 0,
-                  .first_sms_status  = 1,
+                  .first_sms_status  = 0,
                   .reserved          = 0}}, // GSM_ICCID
         {.bits = {.data_status       = 1,
                   .every_sms_status  = 0,
@@ -248,12 +248,12 @@ const CommTask::section_flags_st
         {.bits = {.data_status       = 1,
                   .every_sms_status  = 0,
                   .every_sms_message = 0,
-                  .first_sms_status  = 1,
+                  .first_sms_status  = 0,
                   .reserved          = 0}}, // GSM_GPRS_ATTACH
         {.bits = {.data_status       = 1,
                   .every_sms_status  = 0,
                   .every_sms_message = 0,
-                  .first_sms_status  = 1,
+                  .first_sms_status  = 0,
                   .reserved          = 0}}, // GSM_POWER_STATUS
         {.bits = {.data_status       = 1,
                   .every_sms_status  = 0,
@@ -308,12 +308,12 @@ const CommTask::section_flags_st
         {.bits = {.data_status       = 1,
                   .every_sms_status  = 0,
                   .every_sms_message = 0,
-                  .first_sms_status  = 1,
+                  .first_sms_status  = 0,
                   .reserved          = 0}}, // GSM_LOCATION_AREA_CODE
         {.bits = {.data_status       = 1,
                   .every_sms_status  = 0,
                   .every_sms_message = 0,
-                  .first_sms_status  = 1,
+                  .first_sms_status  = 0,
                   .reserved          = 0}}, // GSM_CELL_ID
         {.bits = {.data_status       = 1,
                   .every_sms_status  = 0,
@@ -480,7 +480,16 @@ void                   CommTask::initialize(queues_info_t &queues_info)
                          DeviceConfig::p_page->audio_sampling_width);
     m_remaining_audio_buffers_to_write = 0;
 
-    m_file_name[0]                     = '\0';
+    // Getting the value of data size in post request from max data cap
+    // and time cap
+    m_max_wav_data_size_in_post_request =
+        (DeviceConfig::get_data_bit_rate() / CHAR_BIT) *
+        MAX_WAV_SECONDS_PER_POST_REQUEST;
+    m_max_wav_data_size_in_post_request =
+        std::min(MAX_WAV_DATA_PER_POST_REQUEST,
+                 m_max_wav_data_size_in_post_request);
+
+    m_file_name[0] = '\0';
 
     // Set up serial number
     strncpy(m_serial_number,
@@ -650,7 +659,7 @@ void                   CommTask::initialize(queues_info_t &queues_info)
     m_section_pointers[static_cast<uint32_t>(data_section_t::START_END_DATE)] =
         reinterpret_cast<uint8_t *>(m_device_config.start_end_date_string);
     m_section_sizes[static_cast<uint32_t>(data_section_t::START_END_DATE)] =
-        sizeof(m_device_config.start_end_date_string);
+        strlen(m_device_config.start_end_date_string) + 1;
     m_section_types[static_cast<uint32_t>(data_section_t::START_END_DATE)] =
         bson_encode::type_t::STRING;
 
@@ -663,7 +672,7 @@ void                   CommTask::initialize(queues_info_t &queues_info)
         reinterpret_cast<uint8_t *>(m_device_config.start_end_time_string);
     m_section_sizes[static_cast<uint32_t>(
         data_section_t::START_END_TIME_OF_DAY)] =
-        sizeof(m_device_config.start_end_time_string);
+        strlen(m_device_config.start_end_time_string) + 1;
     m_section_types[static_cast<uint32_t>(
         data_section_t::START_END_TIME_OF_DAY)] = bson_encode::type_t::STRING;
 
@@ -673,7 +682,7 @@ void                   CommTask::initialize(queues_info_t &queues_info)
     m_section_pointers[static_cast<uint32_t>(data_section_t::DAYS_OF_WEEK)] =
         reinterpret_cast<uint8_t *>(m_device_config.day_of_week_string);
     m_section_sizes[static_cast<uint32_t>(data_section_t::DAYS_OF_WEEK)] =
-        sizeof(m_device_config.day_of_week_string);
+        strlen(m_device_config.day_of_week_string) + 1;
     m_section_types[static_cast<uint32_t>(data_section_t::DAYS_OF_WEEK)] =
         bson_encode::type_t::STRING;
 
@@ -683,7 +692,7 @@ void                   CommTask::initialize(queues_info_t &queues_info)
     m_section_pointers[static_cast<uint32_t>(data_section_t::DETECTOR_SELECT)] =
         reinterpret_cast<uint8_t *>(m_device_config.detector_select_string);
     m_section_sizes[static_cast<uint32_t>(data_section_t::DETECTOR_SELECT)] =
-        sizeof(m_device_config.detector_select_string);
+        strlen(m_device_config.detector_select_string) + 1;
     m_section_types[static_cast<uint32_t>(data_section_t::DETECTOR_SELECT)] =
         bson_encode::type_t::STRING;
 
@@ -731,7 +740,7 @@ void                   CommTask::initialize(queues_info_t &queues_info)
         data_section_t::FOLDER_STRUCTURE)] =
         reinterpret_cast<uint8_t *>(m_device_config.folder_structure_string);
     m_section_sizes[static_cast<uint32_t>(data_section_t::FOLDER_STRUCTURE)] =
-        sizeof(m_device_config.folder_structure_string);
+        strlen(m_device_config.folder_structure_string) + 1;
     m_section_types[static_cast<uint32_t>(data_section_t::FOLDER_STRUCTURE)] =
         bson_encode::type_t::STRING;
 
@@ -744,7 +753,7 @@ void                   CommTask::initialize(queues_info_t &queues_info)
         reinterpret_cast<uint8_t *>(&m_device_config.transmission_mode_string);
     m_section_sizes[static_cast<uint32_t>(
         data_section_t::GSM_TRANSMISSION_MODE)] =
-        sizeof(m_device_config.transmission_mode_string);
+        strlen(m_device_config.transmission_mode_string) + 1;
     m_section_types[static_cast<uint32_t>(
         data_section_t::GSM_TRANSMISSION_MODE)] = bson_encode::type_t::STRING;
 
@@ -1309,6 +1318,9 @@ uint32_t CommTask::prepare_data_header()
     SYSTEM_ASSERT_NOT_EQUAL(m_request_id, INVALID_COMM_MSG_ID);
     CommRequestMsg *p_comm_request = &m_p_comm_msgs[m_request_id];
 
+    // Get maximum post request size from the modem
+    uint32_t max_post_request_size = w_hal_gsm_get_max_post_request_size();
+
     // Update the seconds recorded since last status
     update_seconds_recorded();
 
@@ -1354,6 +1366,15 @@ uint32_t CommTask::prepare_data_header()
     uint32_t wav_data_size = m_remaining_audio_buffers_to_write;
     wav_data_size <<= BUFFER_SIZE_LOG2;
 
+    if (wav_data_size >= m_max_wav_data_size_in_post_request)
+    {
+        // Cap the max data size
+        m_remaining_audio_buffers_to_write =
+            m_max_wav_data_size_in_post_request >> BUFFER_SIZE_LOG2;
+        wav_data_size = m_remaining_audio_buffers_to_write;
+        wav_data_size <<= BUFFER_SIZE_LOG2;
+    }
+
     wav_file_set_data_size(m_wav_header, wav_data_size);
 
     static_assert(
@@ -1373,6 +1394,37 @@ uint32_t CommTask::prepare_data_header()
         uint32_t pad_align =
             DUMMY_ALIGN_SIZE - (binary_size & DUMMY_ALIGN_MASK);
         binary_size += pad_align;
+    }
+
+    // Re computing to get the minimum size value for gsm upload
+    if (max_post_request_size < binary_size)
+    {
+        wav_data_size -= (binary_size - max_post_request_size);
+        m_remaining_audio_buffers_to_write = wav_data_size >> BUFFER_SIZE_LOG2;
+
+        wav_data_size                      = m_remaining_audio_buffers_to_write;
+        wav_data_size <<= BUFFER_SIZE_LOG2;
+        wav_file_set_data_size(m_wav_header, wav_data_size);
+
+        static_assert(static_cast<uint32_t>(data_section_t::WAV) ==
+                          NUM_DATA_SECTIONS - 1,
+                      "WAV DATA should be last section. We have special "
+                      "handling for it.");
+
+        m_section_sizes[static_cast<uint32_t>(data_section_t::WAV)] =
+            sizeof(m_wav_header) + wav_data_size;
+
+        // Compute bson document size for bson header
+        binary_size = compute_bson_document_size();
+
+        // Ensure the binary data is aligned to 4-byte boundary
+        if (binary_size & DUMMY_ALIGN_MASK)
+        {
+            // Pad end of document field to 4-byte boundary
+            uint32_t pad_align =
+                DUMMY_ALIGN_SIZE - (binary_size & DUMMY_ALIGN_MASK);
+            binary_size += pad_align;
+        }
     }
 
     return binary_size;

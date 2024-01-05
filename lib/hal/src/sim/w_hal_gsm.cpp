@@ -847,3 +847,13 @@ bool w_hal_gsm_get_sleep_state()
 void w_hal_gsm_cleanup(void)
 {
 }
+
+/**
+ * @brief To get the max file system size for post request
+ *
+ * @return uint32_t: Returns the max supported post request size
+ */
+uint32_t w_hal_gsm_get_max_post_request_size()
+{
+    return 1024 * 1024;
+}

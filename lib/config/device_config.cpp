@@ -294,10 +294,9 @@ void DeviceConfig::initialize_test_server_setting()
  */
 void DeviceConfig::initialize_wildsonic_server_setting()
 {
-    const char server_url[] =
-        "ec2-13-232-157-99.ap-south-1.compute.amazonaws.com";
+    const char                server_url[]        = "dwsai.gleeze.com";
     const char                server_post_route[] = "/api/upload-device-params";
-    const uint16_t            server_port         = 5000;
+    const uint16_t            server_port         = 80;
     const http_content_type_t server_content_type =
         http_content_type_t::OCTET_STREAM;
 
