@@ -27,6 +27,27 @@ globals_t                      glbl;
 SHARED shared_t                shared_glbl;
 SHARED_BUFFER shared_buffers_t shared_buffers_glbl;
 
+#if __CORE__ == COMM_CORE
+/**
+ * @brief Initialize GSM and set the time
+ */
+static void initialize_gsm_and_set_time()
+{
+    wHalErrorCode error_code = w_hal_gsm_init(*DeviceConfig::p_page);
+    SYSTEM_ASSERT_EQUAL(error_code, wHalErrorCode::NO_ERROR);
+
+    time_t            current_time = w_hal_gsm_get_init_time();
+
+    w_hal_rtc_time_st rtc_time;
+    rtc_time.time_seconds     = current_time;
+    rtc_time.time_nanoseconds = 0;
+    error_code                = w_hal_rtc_set_time(rtc_time);
+    SYSTEM_ASSERT_EQUAL(error_code, wHalErrorCode::NO_ERROR);
+
+    w_hal_gsm_print_info();
+}
+#endif // __CORE__ == COMM_CORE
+
 #if __CORE__ == CORE_0
 /**
  * @brief
@@ -40,8 +61,7 @@ static void hal_boot_init()
     SYSTEM_ASSERT_EQUAL(error_code, wHalErrorCode::NO_ERROR);
 
 #if __CORE__ == COMM_CORE
-    error_code = w_hal_gsm_init(*DeviceConfig::p_page);
-    SYSTEM_ASSERT_EQUAL(error_code, wHalErrorCode::NO_ERROR);
+    initialize_gsm_and_set_time();
 #endif // __CORE__ == COMM_CORE
 
 #if __CORE__ == STORAGE_CORE
@@ -93,18 +113,7 @@ static void hal_init()
 #endif
 
 #if __CORE__ == COMM_CORE && (__CORE__ != CORE_0)
-    error_code = w_hal_gsm_init(*DeviceConfig::p_page);
-    SYSTEM_ASSERT_EQUAL(error_code, wHalErrorCode::NO_ERROR);
-
-    time_t            current_time = w_hal_gsm_get_init_time();
-
-    w_hal_rtc_time_st rtc_time;
-    rtc_time.time_seconds     = current_time;
-    rtc_time.time_nanoseconds = 0;
-    error_code                = w_hal_rtc_set_time(rtc_time);
-    SYSTEM_ASSERT_EQUAL(error_code, wHalErrorCode::NO_ERROR);
-
-    w_hal_gsm_print_info();
+    initialize_gsm_and_set_time();
 #endif // __CORE__ == COMM_CORE
 
 #if __CORE__ == OFF_CHIP_MEMORY_CORE
