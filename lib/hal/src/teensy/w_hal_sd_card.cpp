@@ -499,18 +499,19 @@ wHalErrorCode w_hal_sd_card_write_to_file(const void *p_buffer,
  *
  * @param p_buffer : Pointer to data buffer
  * @param buffer_size : Size of the data buffer
+ * @param bytes_read [out] : Stores the number of bytes read
  * @param file_handle : Pointer to file object
  * @return wHalErrorCode : return enum type error code value
  */
 wHalErrorCode w_hal_sd_card_read_from_file(void *      p_buffer,
                                            uint32_t    buffer_size,
+                                           uint32_t &  bytes_read,
                                            wFileHandle file_handle)
 {
-    size_t  bytes_read = 0; // Variable to store number of bytes read
     // Convert void pointer to type "FsFile"
-    FsFile *p_file     = static_cast<FsFile *>(file_handle);
+    FsFile *p_file = static_cast<FsFile *>(file_handle);
     // read from file
-    bytes_read         = p_file->read(p_buffer, buffer_size);
+    bytes_read     = p_file->read(p_buffer, buffer_size);
     // Check if there is error while reading cause it needs to return '0' as
     // there was no error along end of line reached and less than '0' if error
     // occur

@@ -1,0 +1,810 @@
+#if __CORE__ == STORAGE_CORE
+
+#include "OnBootConfig.hpp"
+#include "Buffer.hpp"
+#include "assert.hpp"
+#include "console.hpp"
+#include "device_config.hpp"
+#include "shared.hpp"
+
+#include "w_hal_sd_card.hpp"
+
+#include "re.h"
+
+#include <algorithm>
+#include <ctype.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+
+/**
+ * @brief SD card device config commands
+ *
+ */
+enum class sd_device_config_cmd_t : uint32_t
+{
+    SYSTEMTIME, // Date and time
+    GSM,        // GSM Transmission mode
+    SAMF,       // Sampling frequency
+    RECT,       // Recording time
+    SLEEP,      // Sleep time
+    DATERANGE,  // Recording date range
+    TIMEOFDAY,  // Recording time of day
+    DAYSOFWEEK, // Recording days of week
+    BTPS,       // Bits per sample
+    NUMCH,      // Number of channels
+    GAIN,       // Audio gain
+    LCUTOFF,    // Lower cutoff frequency
+    UCUTOFF,    // Upper cutoff frequency
+    FLDR,       // folder structure
+    SMSFREQ,    // SMS upload frequency
+    LBAT,       // Low battery_indicating voltage
+    NUM_CMDS    // Number of Commands
+};
+
+/**
+ *  Device config commands lookup / translation table
+ */
+const char *config_cmd_lookup_table[] = {
+    "system_time",            // SYSTEMTIME
+    "transmission_mode",      // GSM
+    "sampling_frequency",     // SAMF
+    "record_length",          // RECT
+    "sleep_interval",         // SLEEP
+    "date_range",             // DATERANGE
+    "time_of_day",            // TIMEOFDAY
+    "days_of_week",           // DAYSOFWEEK
+    "bits_per_sample",        // BTPS
+    "number_of_channels",     // NUMCH
+    "mic_gain",               // GAIN
+    "lower_cutoff_frequency", // LCUTOFF
+    "upper_cutoff_frequency", // UCUTOFF
+    "folder_structure",       // FLDR
+    "sms_frequency",          // SMSFREQ
+    "low_battery_threshold",  // LBAT
+};
+
+/**
+ * @brief Func to lookup console command
+ *
+ * @param cmd buffer containing characters from terminal
+ * @param length length of the command string
+ * @return sd_device_config_cmd_t command ID
+ */
+static sd_device_config_cmd_t cmd_lookup_func(const char *cmd, uint32_t length)
+{
+    for (int cmd_id = 0;
+         cmd_id < static_cast<int>(sd_device_config_cmd_t::NUM_CMDS);
+         cmd_id++)
+    {
+        size_t lenpre            = strlen(config_cmd_lookup_table[cmd_id]);
+        // Check if the lookup table entry is a substring of the command
+        // and the next character is a space or the end of the string
+        bool   equal_length      = (length == lenpre);
+        bool   next_char_is_null = ((length > lenpre) && (cmd[lenpre] == '\0'));
+
+        if ((equal_length || next_char_is_null) &&
+            (memcmp(config_cmd_lookup_table[cmd_id], cmd, lenpre) == 0))
+        {
+            return static_cast<sd_device_config_cmd_t>(cmd_id);
+        }
+    }
+
+    char temp_buffer[30];
+    memset(temp_buffer, 0, sizeof(temp_buffer));
+    strncpy(temp_buffer, cmd, length);
+    printf("\nUnknown or BAD config option : %s\n", temp_buffer);
+
+    return sd_device_config_cmd_t::NUM_CMDS;
+}
+
+/**
+ * @brief Create configuration status file
+ */
+static void create_config_status_file()
+{
+    const char    STATUS_FILE_PATH[] = "/config_status.txt";
+
+    wHalErrorCode error_code =
+        w_hal_sd_card_check_exists(STATUS_FILE_PATH, strlen(STATUS_FILE_PATH));
+
+    wHalErrorCode error_set[] = {
+        wHalErrorCode::NO_ERROR,
+        wHalErrorCode::SD_CARD_FILE_OR_FOLDER_DOES_NOT_EXIST};
+    SYSTEM_ASSERT_IN_SET(error_code,
+                         error_set,
+                         sizeof(error_set) / sizeof(error_set[0]));
+
+    if (error_code == wHalErrorCode::NO_ERROR)
+    {
+        // Delete the file
+        error_code = w_hal_sd_card_delete_file(STATUS_FILE_PATH,
+                                               strlen(STATUS_FILE_PATH));
+
+        SYSTEM_ASSERT_EQUAL(error_code, wHalErrorCode::NO_ERROR);
+    }
+
+    wFileHandle config_status_handle = nullptr;
+    error_code = w_hal_sd_card_create_file(STATUS_FILE_PATH,
+                                           strlen(STATUS_FILE_PATH),
+                                           config_status_handle);
+    SYSTEM_ASSERT_EQUAL(error_code, wHalErrorCode::NO_ERROR);
+
+    SYSTEM_ASSERT_NOT_EQUAL(config_status_handle,
+                            static_cast<wFileHandle>(nullptr));
+
+    // Write config status to file
+
+    // Set up buffer to write to file
+    uint8_t *const p_buffer    = shared_buffers_glbl.audio_buffer;
+    const uint32_t buffer_size = BUFFER_SIZE * NUM_BUFFERS;
+
+    memset(p_buffer, 0, buffer_size);
+
+    // Populate the buffer with the config status
+    uint32_t buffer_offset = 0;
+
+    buffer_offset += static_cast<uint32_t>(
+        snprintf(reinterpret_cast<char *>(p_buffer) + buffer_offset,
+                 buffer_size - buffer_offset,
+                 "Below are the parameters that are configured.\n"));
+
+    // Populate all the parameters in the buffer
+    for (int cmd_id = 0;
+         cmd_id < static_cast<int>(sd_device_config_cmd_t::NUM_CMDS);
+         cmd_id++)
+    {
+        SYSTEM_ASSERT_LT(buffer_offset, buffer_size);
+
+        switch (static_cast<sd_device_config_cmd_t>(cmd_id))
+        {
+            case sd_device_config_cmd_t::SYSTEMTIME:
+            {
+                // Write date and time
+                struct tm tm_struct;
+                time_t    current_time = DeviceConfig::p_page->program_time;
+                gmtime_r(&current_time, &tm_struct);
+
+                buffer_offset += static_cast<uint32_t>(
+                    snprintf(reinterpret_cast<char *>(p_buffer) + buffer_offset,
+                             buffer_size - buffer_offset,
+                             "%s=%04d-%02d-%02d %02d:%02d:%02d\n",
+                             config_cmd_lookup_table[cmd_id],
+                             tm_struct.tm_year + 1900,
+                             tm_struct.tm_mon + 1,
+                             tm_struct.tm_mday,
+                             tm_struct.tm_hour,
+                             tm_struct.tm_min,
+                             tm_struct.tm_sec));
+                break;
+            }
+#if COMM_CORE != INVALID_CORE_NUM
+            case sd_device_config_cmd_t::GSM:
+            {
+                buffer_offset += static_cast<uint32_t>(
+                    snprintf(reinterpret_cast<char *>(p_buffer) + buffer_offset,
+                             buffer_size - buffer_offset,
+                             "%s=",
+                             config_cmd_lookup_table[cmd_id]));
+
+                DeviceConfig::get_transmission_mode(
+                    reinterpret_cast<char *>(p_buffer) + buffer_offset,
+                    buffer_size - buffer_offset);
+                buffer_offset +=
+                    strlen(reinterpret_cast<char *>(p_buffer) + buffer_offset);
+
+                p_buffer[buffer_offset++] = '\n';
+
+                break;
+            }
+            case sd_device_config_cmd_t::SMSFREQ:
+            {
+                buffer_offset += static_cast<uint32_t>(snprintf(
+                    reinterpret_cast<char *>(p_buffer) + buffer_offset,
+                    buffer_size - buffer_offset,
+                    "%s=%d\n",
+                    config_cmd_lookup_table[cmd_id],
+                    DeviceConfig::p_page->sms_send_upload_frequency_seconds));
+
+                break;
+            }
+#endif // COMM_CORE != INVALID_CORE_NUM
+#if AUDIO_CORE != INVALID_CORE_NUM
+            case sd_device_config_cmd_t::SAMF:
+            {
+                buffer_offset += static_cast<uint32_t>(
+                    snprintf(reinterpret_cast<char *>(p_buffer) + buffer_offset,
+                             buffer_size - buffer_offset,
+                             "%s=%d\n",
+                             config_cmd_lookup_table[cmd_id],
+                             DeviceConfig::p_page->sampling_rate));
+                break;
+            }
+            case sd_device_config_cmd_t::BTPS:
+            {
+                buffer_offset += static_cast<uint32_t>(
+                    snprintf(reinterpret_cast<char *>(p_buffer) + buffer_offset,
+                             buffer_size - buffer_offset,
+                             "%s=%d\n",
+                             config_cmd_lookup_table[cmd_id],
+                             DeviceConfig::p_page->audio_sampling_width));
+                break;
+            }
+            case sd_device_config_cmd_t::NUMCH:
+            {
+                buffer_offset += static_cast<uint32_t>(
+                    snprintf(reinterpret_cast<char *>(p_buffer) + buffer_offset,
+                             buffer_size - buffer_offset,
+                             "%s=%d\n",
+                             config_cmd_lookup_table[cmd_id],
+                             DeviceConfig::p_page->num_audio_channels));
+                break;
+            }
+            case sd_device_config_cmd_t::GAIN:
+            {
+                buffer_offset += static_cast<uint32_t>(
+                    snprintf(reinterpret_cast<char *>(p_buffer) + buffer_offset,
+                             buffer_size - buffer_offset,
+                             "%s=%f\n",
+                             config_cmd_lookup_table[cmd_id],
+                             DeviceConfig::p_page->mic_gain_times_ten / 10.0));
+                break;
+            }
+            case sd_device_config_cmd_t::LCUTOFF:
+            {
+                buffer_offset += static_cast<uint32_t>(
+                    snprintf(reinterpret_cast<char *>(p_buffer) + buffer_offset,
+                             buffer_size - buffer_offset,
+                             "%s=%d\n",
+                             config_cmd_lookup_table[cmd_id],
+                             DeviceConfig::p_page->lower_cutoff_frequency));
+                break;
+            }
+            case sd_device_config_cmd_t::UCUTOFF:
+            {
+                buffer_offset += static_cast<uint32_t>(
+                    snprintf(reinterpret_cast<char *>(p_buffer) + buffer_offset,
+                             buffer_size - buffer_offset,
+                             "%s=%d\n",
+                             config_cmd_lookup_table[cmd_id],
+                             DeviceConfig::p_page->upper_cutoff_frequency));
+                break;
+            }
+#endif // AUDIO_CORE != INVALID_CORE_NUM
+
+#if STORAGE_CORE != INVALID_CORE_NUM
+            case sd_device_config_cmd_t::RECT:
+            {
+                buffer_offset += static_cast<uint32_t>(
+                    snprintf(reinterpret_cast<char *>(p_buffer) + buffer_offset,
+                             buffer_size - buffer_offset,
+                             "%s=%d\n",
+                             config_cmd_lookup_table[cmd_id],
+                             DeviceConfig::p_page->recording_length));
+                break;
+            }
+            case sd_device_config_cmd_t::SLEEP:
+            {
+                buffer_offset += static_cast<uint32_t>(
+                    snprintf(reinterpret_cast<char *>(p_buffer) + buffer_offset,
+                             buffer_size - buffer_offset,
+                             "%s=%d\n",
+                             config_cmd_lookup_table[cmd_id],
+                             DeviceConfig::p_page->sleep_pause_interval));
+                break;
+            }
+            case sd_device_config_cmd_t::DATERANGE:
+            {
+                buffer_offset += static_cast<uint32_t>(
+                    snprintf(reinterpret_cast<char *>(p_buffer) + buffer_offset,
+                             buffer_size - buffer_offset,
+                             "%s=",
+                             config_cmd_lookup_table[cmd_id]));
+
+                DeviceConfig::get_start_end_date(
+                    reinterpret_cast<char *>(p_buffer) + buffer_offset,
+                    buffer_size - buffer_offset);
+                buffer_offset +=
+                    strlen(reinterpret_cast<char *>(p_buffer) + buffer_offset);
+
+                buffer_offset += static_cast<uint32_t>(snprintf(
+                    reinterpret_cast<char *>(p_buffer) + buffer_offset,
+                    buffer_size - buffer_offset,
+                    ", Note: The date range is inclusive of the start and end "
+                    "dates. 9999/99/99 means no date is selected.\n"));
+
+                p_buffer[buffer_offset++] = '\n';
+
+                break;
+            }
+            case sd_device_config_cmd_t::TIMEOFDAY:
+            {
+                buffer_offset += static_cast<uint32_t>(
+                    snprintf(reinterpret_cast<char *>(p_buffer) + buffer_offset,
+                             buffer_size - buffer_offset,
+                             "%s=",
+                             config_cmd_lookup_table[cmd_id]));
+
+                DeviceConfig::get_start_end_time_of_day(
+                    reinterpret_cast<char *>(p_buffer) + buffer_offset,
+                    buffer_size - buffer_offset);
+                buffer_offset +=
+                    strlen(reinterpret_cast<char *>(p_buffer) + buffer_offset);
+
+                p_buffer[buffer_offset++] = '\n';
+
+                break;
+            }
+            case sd_device_config_cmd_t::DAYSOFWEEK:
+            {
+                buffer_offset += static_cast<uint32_t>(
+                    snprintf(reinterpret_cast<char *>(p_buffer) + buffer_offset,
+                             buffer_size - buffer_offset,
+                             "%s=",
+                             config_cmd_lookup_table[cmd_id]));
+
+                DeviceConfig::get_days_of_week(
+                    reinterpret_cast<char *>(p_buffer) + buffer_offset,
+                    buffer_size - buffer_offset);
+                buffer_offset +=
+                    strlen(reinterpret_cast<char *>(p_buffer) + buffer_offset);
+
+                p_buffer[buffer_offset++] = '\n';
+
+                break;
+            }
+            case sd_device_config_cmd_t::FLDR:
+            {
+                buffer_offset += static_cast<uint32_t>(
+                    snprintf(reinterpret_cast<char *>(p_buffer) + buffer_offset,
+                             buffer_size - buffer_offset,
+                             "%s=",
+                             config_cmd_lookup_table[cmd_id]));
+
+                DeviceConfig::get_folder_structure(
+                    reinterpret_cast<char *>(p_buffer) + buffer_offset,
+                    buffer_size - buffer_offset);
+                buffer_offset +=
+                    strlen(reinterpret_cast<char *>(p_buffer) + buffer_offset);
+
+                p_buffer[buffer_offset++] = '\n';
+
+                break;
+            }
+#endif // STORAGE_CORE != INVALID_CORE_NUM
+
+            case sd_device_config_cmd_t::LBAT:
+            {
+                buffer_offset += static_cast<uint32_t>(
+                    snprintf(reinterpret_cast<char *>(p_buffer) + buffer_offset,
+                             buffer_size - buffer_offset,
+                             "%s=%d\n",
+                             config_cmd_lookup_table[cmd_id],
+                             DeviceConfig::p_page->low_battery_voltage_cutoff));
+                break;
+            }
+            default:
+            {
+                printf("Invalid command entered\n");
+                break;
+            }
+        }
+    }
+
+    // Write to sd card
+    error_code = w_hal_sd_card_write_to_file(p_buffer,
+                                             buffer_offset,
+                                             config_status_handle);
+
+    SYSTEM_ASSERT_EQUAL(error_code, wHalErrorCode::NO_ERROR);
+
+    do
+    {
+        // Check if busy
+        error_code = w_hal_sd_card_handler();
+    } while (error_code == wHalErrorCode::BUSY);
+
+    SYSTEM_ASSERT_EQUAL(error_code, wHalErrorCode::NO_ERROR);
+
+    // Close the outstanding file
+    error_code = w_hal_sd_card_close_file(config_status_handle);
+    SYSTEM_ASSERT_EQUAL(error_code, wHalErrorCode::NO_ERROR);
+
+    printf("Configuration status file is created\n");
+}
+
+/**
+ *@brief Convert sd card config parameter to console command
+ *
+ * @param p_command command to be converted
+ * @param length length of the command string
+ * @param p_out_buffer[out]: output command string
+ * @param buffer_length: size of the output buffer
+ * @return uint32_t returns the string length of the command
+ */
+static uint32_t extract_command(const char *p_command,
+                                uint32_t    length,
+                                char *      p_out_buffer,
+                                uint32_t    buffer_length)
+{
+    int match_length = 0;
+    int match_index;
+
+    match_index = re_match("[a-zA-Z0-9_]+\\s*=",
+                           p_command,
+                           static_cast<int>(length),
+                           &match_length);
+
+    if (match_index != RE_NO_MATCH_INDEX)
+    {
+        p_command += match_index;
+
+        const char *value_buff = p_command + match_length;
+        uint32_t    value_length =
+            length - static_cast<uint32_t>(match_length + match_index);
+
+        // Skip spaces and tabs
+        while (isspace(*value_buff))
+        {
+            value_buff++;
+        }
+
+        // Skip spaces and equal sign
+        while (match_length > 0)
+        {
+            const char *p_last_char = p_command + match_length - 1;
+            if (!isspace(*p_last_char) && (*p_last_char != '='))
+            {
+                break;
+            }
+
+            match_length--;
+        }
+
+        sd_device_config_cmd_t cmd =
+            cmd_lookup_func(p_command, static_cast<uint32_t>(match_length));
+
+        switch (cmd)
+        {
+            // Command to set date and time
+            case sd_device_config_cmd_t::SYSTEMTIME:
+            {
+                snprintf(p_out_buffer, buffer_length, "DATETIME ");
+                break;
+            }
+
+#if COMM_CORE != INVALID_CORE_NUM
+            // Command to set GSM transmission mode
+            case sd_device_config_cmd_t::GSM:
+            {
+                snprintf(p_out_buffer, buffer_length, "GSM ");
+                break;
+            }
+
+            // Command to set SMS upload frequency
+            case sd_device_config_cmd_t::SMSFREQ:
+            {
+                snprintf(p_out_buffer, buffer_length, "SMSFREQ ");
+                break;
+            }
+#endif // COMM_CORE != INVALID_CORE_NUM
+
+#if AUDIO_CORE != INVALID_CORE_NUM
+            // Command to set recording sampling frequency
+            case sd_device_config_cmd_t::SAMF:
+            {
+                snprintf(p_out_buffer, buffer_length, "SAMF ");
+                break;
+            }
+
+            // Command to set bits per sample
+            case sd_device_config_cmd_t::BTPS:
+            {
+                snprintf(p_out_buffer, buffer_length, "BTPS ");
+                break;
+            }
+
+            // Command to set number of audio channels
+            case sd_device_config_cmd_t::NUMCH:
+            {
+                snprintf(p_out_buffer, buffer_length, "NUMCH ");
+                break;
+            }
+
+            // Command to set digital gain
+            case sd_device_config_cmd_t::GAIN:
+            {
+                snprintf(p_out_buffer, buffer_length, "GAIN ");
+                break;
+            }
+
+            // Command to set lower cutoff frequency
+            case sd_device_config_cmd_t::LCUTOFF:
+            {
+                snprintf(p_out_buffer, buffer_length, "LCUTOFF ");
+                break;
+            }
+
+            // Command to set upper cutoff frequency
+            case sd_device_config_cmd_t::UCUTOFF:
+            {
+                snprintf(p_out_buffer, buffer_length, "UCUTOFF ");
+                break;
+            }
+#endif // AUDIO_CORE != INVALID_CORE_NUM
+
+#if STORAGE_CORE != INVALID_CORE_NUM
+            // Command to set recording length
+            case sd_device_config_cmd_t::RECT:
+            {
+                snprintf(p_out_buffer, buffer_length, "RECT ");
+                break;
+            }
+
+            // Command to set sleep pause interval
+            case sd_device_config_cmd_t::SLEEP:
+            {
+                snprintf(p_out_buffer, buffer_length, "SLEEP ");
+                break;
+            }
+
+            // Command to set operating date range
+            case sd_device_config_cmd_t::DATERANGE:
+            {
+                snprintf(p_out_buffer, buffer_length, "DATERANGE ");
+                break;
+            }
+
+            // Command to set operating time of the day
+            case sd_device_config_cmd_t::TIMEOFDAY:
+            {
+                snprintf(p_out_buffer, buffer_length, "TIMEOFDAY ");
+                break;
+            }
+
+            // Command to set operating days of the week
+            case sd_device_config_cmd_t::DAYSOFWEEK:
+            {
+                snprintf(p_out_buffer, buffer_length, "DAYSOFWEEK ");
+                break;
+            }
+
+            // Command to set folder structure
+            case sd_device_config_cmd_t::FLDR:
+            {
+                snprintf(p_out_buffer, buffer_length, "FLDR ");
+                break;
+            }
+#endif // STORAGE_CORE != INVALID_CORE_NUM
+
+            // Command to set low voltage threshold
+            case sd_device_config_cmd_t::LBAT:
+            {
+                snprintf(p_out_buffer, buffer_length, "LBAT ");
+                break;
+            }
+
+            default:
+            {
+                printf("Invalid command entered\n");
+                return 0;
+            }
+        }
+
+        uint32_t str_len = strlen(p_out_buffer);
+        strncpy(p_out_buffer + str_len, value_buff, value_length);
+
+        return strlen(p_out_buffer);
+    }
+    return 0;
+}
+
+/**
+ * @brief To process the config file
+ *
+ * @param p_line command string
+ * @param length length of the command string
+ */
+static void process_config_line(char *p_line, uint32_t length)
+{
+    // Trim leading spaces, tabs, and newlines
+    while (isspace(*p_line))
+    {
+        p_line++;
+        length--;
+    }
+
+    // Ignore fully commented lines and parts of lines
+    int match_length = 0;
+    int match_index =
+        re_match("#", p_line, static_cast<int>(length), &match_length);
+
+    if (match_index != RE_NO_MATCH_INDEX)
+    {
+        // Only process the part of the line before the comment
+        length = static_cast<uint32_t>(match_index);
+    }
+
+    // Ignore empty lines
+    if (length == 0)
+    {
+        return;
+    }
+
+    // Trim leading spaces, tabs, and newlines
+    while (isspace(*p_line))
+    {
+        p_line++;
+        length--;
+    }
+
+    // Trim trailing spaces, tabs, and newlines
+    while (length > 0)
+    {
+        char *p_last_char = p_line + length - 1;
+        if (!isspace(*p_last_char))
+        {
+            break;
+        }
+
+        length--;
+    }
+
+    match_length = 0;
+    match_index  = re_match("[a-zA-Z0-9_]+\\s*=\\s*[a-zA-Z0-9_\\-:/\\.]+",
+                           p_line,
+                           static_cast<int>(length),
+                           &match_length);
+
+    if (match_index != RE_NO_MATCH_INDEX)
+    {
+        char console_command_buffer[100];
+        memset(console_command_buffer, 0, sizeof(console_command_buffer));
+
+        uint32_t console_command_length =
+            extract_command(p_line,
+                            length,
+                            console_command_buffer,
+                            sizeof(console_command_buffer));
+
+        if (console_command_length > 0)
+        {
+            console_command_buffer[console_command_length] = '\0';
+
+            printf("OnBootConfig - Sending command to console: %s\n",
+                   console_command_buffer);
+
+            new_console_command_handler(console_command_buffer,
+                                        console_command_length);
+        }
+    }
+}
+
+/**
+ * @brief Read config file from SD card
+ *
+ * @return true if successfully read and applied the configuration
+ * settings
+ * @return false if failed to read config file
+ */
+bool read_config_from_sd_card()
+{
+    // Check if config.ini file exists. It is always located in the root
+    // of the SD card If it does, read it and parse it
+    const char *  config_file_path = "/config.ini";
+
+    wHalErrorCode error =
+        w_hal_sd_card_check_exists(config_file_path, strlen(config_file_path));
+
+    if (error != wHalErrorCode::NO_ERROR)
+    {
+        printf("Configuration file is missing. Using earlier programmed "
+               "configuration.\n");
+
+        return false;
+    }
+
+    wFileHandle config_ini_file = nullptr;
+    error                       = w_hal_sd_card_open_file(config_file_path,
+                                    strlen(config_file_path),
+                                    config_ini_file);
+
+    SYSTEM_ASSERT_EQUAL(error, wHalErrorCode::NO_ERROR);
+
+    uint8_t *const p_buffer      = shared_buffers_glbl.audio_buffer;
+    const uint32_t buffer_size   = BUFFER_SIZE * NUM_BUFFERS;
+
+    uint32_t       buffer_offset = 0;
+
+    // Outer loop to read the config_ini_file in chunks
+    // Inner loop to parse the chunk line by line
+    while (true)
+    {
+        SYSTEM_ASSERT_LT(buffer_offset, buffer_size);
+
+        // Read the config_ini_file
+        uint32_t bytes_read = 0;
+        error = w_hal_sd_card_read_from_file(p_buffer + buffer_offset,
+                                             buffer_size - buffer_offset,
+                                             bytes_read,
+                                             config_ini_file);
+
+        if (error != wHalErrorCode::NO_ERROR)
+        {
+            break;
+        }
+
+        // Nothing more to read?
+        if (bytes_read == 0)
+        {
+            break;
+        }
+
+        bool     end_of_file     = (bytes_read < buffer_size - buffer_offset);
+
+        // Parse the chunk line by line from the beginning of the
+        // buffer
+        uint32_t bytes_in_buffer = buffer_offset + bytes_read;
+        for (buffer_offset = 0; buffer_offset < bytes_in_buffer;)
+        {
+            int match_length = 0;
+            int match_index =
+                re_match("[\r\n]",
+                         reinterpret_cast<char *>(p_buffer + buffer_offset),
+                         static_cast<int>(bytes_in_buffer - buffer_offset),
+                         &match_length);
+
+            if (match_index != RE_NO_MATCH_INDEX)
+            {
+                process_config_line(
+                    reinterpret_cast<char *>(p_buffer + buffer_offset),
+                    static_cast<uint32_t>(match_index));
+            }
+            buffer_offset += static_cast<uint32_t>(match_index) + 1;
+        }
+
+        if (buffer_offset < bytes_in_buffer)
+        {
+            if (end_of_file)
+            {
+                process_config_line(
+                    reinterpret_cast<char *>(p_buffer + buffer_offset),
+                    bytes_in_buffer - buffer_offset);
+
+                buffer_offset = bytes_in_buffer;
+            }
+            else
+            {
+                // Move the remaining bytes to the beginning of the
+                // buffer
+                memmove(p_buffer,
+                        p_buffer + buffer_offset,
+                        bytes_in_buffer - buffer_offset);
+
+                buffer_offset = bytes_in_buffer - buffer_offset;
+            }
+        }
+
+        if (end_of_file)
+        {
+            break;
+        }
+    }
+
+    // Close the outstanding file
+    error = w_hal_sd_card_close_file(config_ini_file);
+    SYSTEM_ASSERT_EQUAL(error, wHalErrorCode::NO_ERROR);
+
+    // Create the configuration status file
+    create_config_status_file();
+
+    // Delete the configuration file from the sd card
+    error =
+        w_hal_sd_card_delete_file(config_file_path, strlen(config_file_path));
+    SYSTEM_ASSERT_EQUAL(error, wHalErrorCode::NO_ERROR);
+    printf("Configuration file has been deleted\n");
+
+    return true;
+}
+
+#endif // __CORE__ == STORAGE_CORE

@@ -50,5 +50,8 @@ build/buildrv
 lib/bson_encode/test/out
 tools/bin_unpack/out
 tools/trace_parse/out
+tools/config_app/build
+tools/config_app/dist
 *.log
 app/version.cpp
+*.spec

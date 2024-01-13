@@ -485,9 +485,10 @@ void                   CommTask::initialize(queues_info_t &queues_info)
     m_max_wav_data_size_in_post_request =
         (DeviceConfig::get_data_bit_rate() / CHAR_BIT) *
         MAX_WAV_SECONDS_PER_POST_REQUEST;
-    m_max_wav_data_size_in_post_request =
-        std::min(MAX_WAV_DATA_PER_POST_REQUEST,
-                 m_max_wav_data_size_in_post_request);
+    if (m_max_wav_data_size_in_post_request > MAX_WAV_DATA_PER_POST_REQUEST)
+    {
+        m_max_wav_data_size_in_post_request = MAX_WAV_DATA_PER_POST_REQUEST;
+    }
 
     m_file_name[0] = '\0';
 
@@ -1051,9 +1052,6 @@ void                   CommTask::initialize(queues_info_t &queues_info)
         data_section_t::SD_CARD_FILE_SYSTEM_FORMAT)] =
         reinterpret_cast<uint8_t *>(
             &shared_glbl.storage_info.sd_card_file_format);
-    m_section_sizes[static_cast<uint32_t>(
-        data_section_t::SD_CARD_FILE_SYSTEM_FORMAT)] =
-        strlen(shared_glbl.storage_info.sd_card_file_format) + 1;
     m_section_types[static_cast<uint32_t>(
         data_section_t::SD_CARD_FILE_SYSTEM_FORMAT)] =
         bson_encode::type_t::STRING;
@@ -1306,6 +1304,14 @@ void CommTask::prepare_sms_source_data()
     m_comm_request_transfer_time_ms =
         static_cast<uint64_t>(transfer_time.time_seconds) * MSEC_PER_SEC +
         (transfer_time.time_nanoseconds / NSEC_PER_MSEC);
+
+    // Setup sd card file format size.
+    // This is done here because the StorageTask is not running when the
+    // device is first powered on so CommTask does not know
+    // the sd card file format at the time of the initialization.
+    m_section_sizes[static_cast<uint32_t>(
+        data_section_t::SD_CARD_FILE_SYSTEM_FORMAT)] =
+        strlen(shared_glbl.storage_info.sd_card_file_format) + 1;
 }
 
 /**
@@ -1339,6 +1345,14 @@ uint32_t CommTask::prepare_data_header()
     m_comm_request_transfer_time_ms =
         static_cast<uint64_t>(transfer_time.time_seconds) * MSEC_PER_SEC +
         (transfer_time.time_nanoseconds / NSEC_PER_MSEC);
+
+    // Setup sd card file format size.
+    // This is done here because the StorageTask is not running when the
+    // device is first powered on so CommTask does not know
+    // the sd card file format at the time of the initialization.
+    m_section_sizes[static_cast<uint32_t>(
+        data_section_t::SD_CARD_FILE_SYSTEM_FORMAT)] =
+        strlen(shared_glbl.storage_info.sd_card_file_format) + 1;
 
     tm tm_struct;
     gmtime_r(&transfer_time.time_seconds, &tm_struct);
@@ -2057,6 +2071,9 @@ void CommTask::parse_received_sms(char *p_buffer, uint32_t length)
                 {
                     // Replace line terminator with Null terminator
                     p_buffer[buffer_index] = '\0';
+
+                    printf("CommTask: Sending command to console: %s\n",
+                           p_line);
 
                     new_console_command_handler(
                         p_line,

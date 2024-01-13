@@ -89,7 +89,7 @@ time_t w_hal_gsm_get_init_time()
 wHalErrorCode w_hal_gsm_read_sms_request(char *p_sms, uint32_t sms_size)
 {
     // Write is going on?
-    if (!sms_request_open)
+    if (sms_request_open)
     {
         return wHalErrorCode::BUSY;
     }

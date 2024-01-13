@@ -242,16 +242,18 @@ wHalErrorCode w_hal_sd_card_write_to_file(const void * p_buffer,
 wHalErrorCode w_hal_sd_card_sync_file(wFileHandle file_handle);
 
 /**
- * @brief : Function to read the data of the file and send the pointer of the
- * buffer
+ * @brief : Function to read the data of the file and send the pointer of
+ * the buffer
  *
  * @param p_buffer : Pointer to data buffer
  * @param buffer_size : Size of the data buffer
+ * @param bytes_read [out] : Stores the number of bytes read
  * @param file_handle : Pointer to file object
  * @return wHalErrorCode : return enum type error code value
  */
 wHalErrorCode w_hal_sd_card_read_from_file(void *      p_buffer,
                                            uint32_t    buffer_size,
+                                           uint32_t &  bytes_read,
                                            wFileHandle file_handle);
 
 /**

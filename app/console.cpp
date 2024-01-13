@@ -1166,6 +1166,16 @@ static void set_start_datetime(const char *p_args, const size_t args_length)
                            args_length,
                            &match_length);
 
+    if (match_index == RE_NO_MATCH_INDEX)
+    {
+        // Try the format YYYY/MM/DD HH:MM:SS
+        match_index =
+            re_match("\\d\\d\\d\\d/\\d\\d/\\d\\d \\d\\d:\\d\\d:\\d\\d",
+                     p_args,
+                     args_length,
+                     &match_length);
+    }
+
     if ((match_index == 0) &&
         (static_cast<size_t>(match_length) == args_length))
     {

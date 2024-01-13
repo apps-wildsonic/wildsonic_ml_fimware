@@ -1,3 +1,4 @@
+#include "OnBootConfig.hpp"
 #include "assert.hpp"
 #include "console.hpp"
 #include "device_config.hpp"
@@ -26,11 +27,12 @@ globals_t                      glbl;
 SHARED shared_t                shared_glbl;
 SHARED_BUFFER shared_buffers_t shared_buffers_glbl;
 
+#if __CORE__ == CORE_0
 /**
  * @brief
- * Initialize hal components
+ * Initialize hal components to boot and apply device configurations
  */
-static void                    hal_init()
+static void hal_boot_init()
 {
     wHalErrorCode error_code;
 
@@ -38,6 +40,59 @@ static void                    hal_init()
     SYSTEM_ASSERT_EQUAL(error_code, wHalErrorCode::NO_ERROR);
 
 #if __CORE__ == COMM_CORE
+    error_code = w_hal_gsm_init(*DeviceConfig::p_page);
+    SYSTEM_ASSERT_EQUAL(error_code, wHalErrorCode::NO_ERROR);
+#endif // __CORE__ == COMM_CORE
+
+#if __CORE__ == STORAGE_CORE
+    error_code = w_hal_sd_card_init(*DeviceConfig::p_page, &shared_glbl.time);
+    SYSTEM_ASSERT_EQUAL(error_code, wHalErrorCode::NO_ERROR);
+
+    // Device configuration by SD_card config.ini file
+    bool new_configuration = read_config_from_sd_card();
+
+    if (new_configuration)
+    {
+        // Teardown the SD card which was initialized
+        error_code = w_hal_sd_card_tear_down();
+        SYSTEM_ASSERT_EQUAL(error_code, wHalErrorCode::NO_ERROR);
+
+#if __CORE__ == COMM_CORE
+        // Teardown the GSM which was initialized
+        error_code = w_hal_gsm_teardown();
+        SYSTEM_ASSERT_EQUAL(error_code, wHalErrorCode::NO_ERROR);
+#endif // __CORE__ == COMM_CORE
+
+        // Update the device config parameter
+        DeviceConfig::write_config_page_to_flash();
+
+        w_hal_system_teardown();
+
+        // Reboot the complete system
+        w_hal_system_reset();
+    }
+#endif // __CORE__ == STORAGE_CORE
+}
+#endif // __CORE__ == CORE_0
+
+/**
+ * @brief
+ * Initialize hal components
+ */
+static void hal_init()
+{
+#if (__CORE__ != CORE_0) || (__CORE__ == OFF_CHIP_MEMORY_CORE) ||              \
+    (__CORE__ == AUDIO_CORE)
+    wHalErrorCode error_code;
+#endif
+
+    // This function is called for Core 0 in function hal_boot_init()
+#if __CORE__ != CORE_0
+    error_code = w_hal_system_init(*DeviceConfig::p_page, &shared_glbl.time);
+    SYSTEM_ASSERT_EQUAL(error_code, wHalErrorCode::NO_ERROR);
+#endif
+
+#if __CORE__ == COMM_CORE && (__CORE__ != CORE_0)
     error_code = w_hal_gsm_init(*DeviceConfig::p_page);
     SYSTEM_ASSERT_EQUAL(error_code, wHalErrorCode::NO_ERROR);
 
@@ -58,7 +113,7 @@ static void                    hal_init()
     shared_glbl.external_memory_size = w_hal_ocm_get_size();
 #endif
 
-#if __CORE__ == STORAGE_CORE
+#if (__CORE__ == STORAGE_CORE) && (__CORE__ != CORE_0)
     error_code = w_hal_sd_card_init(*DeviceConfig::p_page, &shared_glbl.time);
     SYSTEM_ASSERT_EQUAL(error_code, wHalErrorCode::NO_ERROR);
 #endif // __CORE__ == STORAGE_CORE
@@ -153,6 +208,10 @@ static void initialize()
     DeviceConfig::initialize(shared_glbl.device_config);
 #else
     DeviceConfig::set_config_page(shared_glbl.device_config);
+#endif
+
+#if __CORE__ == CORE_0
+    hal_boot_init();
 #endif
 
     hal_init();

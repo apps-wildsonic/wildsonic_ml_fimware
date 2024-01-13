@@ -617,7 +617,7 @@ wHalErrorCode w_hal_sd_card_open_file(const char * p_file_name,
 {
     wHalErrorCode error_code; // Variable to store the
                               // w_hal_error_code enum type
-    BYTE          mode = (FA_READ | FA_WRITE | FA_OPEN_APPEND | FA_OPEN_ALWAYS |
+    BYTE          mode = (FA_READ | FA_WRITE | FA_OPEN_ALWAYS |
                  FA_OPEN_EXISTING); // Set type of mode
     // Call function to open file
     error_code =
@@ -891,11 +891,13 @@ wHalErrorCode w_hal_sd_card_sync_file(wFileHandle file_handle)
  *
  * @param p_buffer : Pointer to data buffer
  * @param buffer_size : Size of the data buffer
+ * @param bytes_read [out] : Stores the number of bytes read
  * @param file_handle : Pointer to file object
  * @return wHalErrorCode : return enum type error code value
  */
 wHalErrorCode w_hal_sd_card_read_from_file(void *      p_buffer,
                                            uint32_t    buffer_size,
+                                           uint32_t &  bytes_read,
                                            wFileHandle file_handle)
 {
     wHalErrorCode return_error = wHalErrorCode::NO_ERROR;
@@ -909,13 +911,13 @@ wHalErrorCode w_hal_sd_card_read_from_file(void *      p_buffer,
     {
         SYSTEM_ASSERT_EQUAL(error, wHalErrorCode::NO_ERROR);
 
-        FRESULT err;            // FFat Result (enum)
-        UINT    bytes_read = 0; // Variable to store number of bytes read
+        FRESULT err;    // FFat Result (enum)
+        UINT    br = 0; // Variable to store number of bytes read
         // Read from file and store it in 'p_buffer'
         if ((err = f_read(static_cast<FIL *>(file_handle),
                           p_buffer,
                           buffer_size,
-                          &bytes_read)) != FR_OK)
+                          &br)) != FR_OK)
         {
             LOG_MSG_WITH_ARGS(TraceFile::W_HAL_SD_CARD_CPP,
                               "Failed to read file with FRESULT %d\n",
@@ -924,10 +926,14 @@ wHalErrorCode w_hal_sd_card_read_from_file(void *      p_buffer,
             // Unmount the default drive from its mount point
             w_hal_sd_card_unmount();
 
+            bytes_read   = 0;
+
             return_error = wHalErrorCode::SD_CARD_FILE_READ_FAILED;
         }
 
-        error = w_hal_spi_shared_release_baton_for_sd_card();
+        bytes_read = br;
+
+        error      = w_hal_spi_shared_release_baton_for_sd_card();
         SYSTEM_ASSERT_EQUAL(error, wHalErrorCode::NO_ERROR);
     }
 
