@@ -106,7 +106,10 @@ wHalErrorCode w_hal_sd_card_init(DeviceConfig::config_page_st &device_config,
     // Create file system object
     file_system = &file_system_object;
 
-    SD_Power(0);
+    if (SD_Power(0) != E_NO_ERROR)
+    {
+        return wHalErrorCode::SD_CARD_POWER_OFF_FAILED;
+    }
 
     // Scale SPI frequency based off data rate. Always provide at least 2x the
     // data rate.
@@ -165,6 +168,11 @@ wHalErrorCode w_hal_sd_card_tear_down()
     if (error != wHalErrorCode::NO_ERROR)
     {
         return error;
+    }
+
+    if (SD_Power(0) != E_NO_ERROR)
+    {
+        return wHalErrorCode::SD_CARD_POWER_OFF_FAILED;
     }
 
     // Release SPI baton
