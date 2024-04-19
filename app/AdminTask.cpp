@@ -85,6 +85,19 @@ TaskErrorCode AdminTask::run()
         // Clearing the first run loop flag
         m_first_run                   = false;
     }
+#elif PM_CORE == INVALID_CORE_NUM
+    shared_glbl.power_mgmt_info.voltage              = 3700;
+    shared_glbl.power_mgmt_info.current              = 100;
+    shared_glbl.power_mgmt_info.full_charge_capacity = 5000;
+    shared_glbl.power_mgmt_info.remaining_capacity =
+        shared_glbl.power_mgmt_info.full_charge_capacity;
+    shared_glbl.power_mgmt_info.average_current =
+        shared_glbl.power_mgmt_info.current;
+    shared_glbl.power_mgmt_info.time_to_empty = INT32_MAX;
+    shared_glbl.power_mgmt_info.average_power =
+        shared_glbl.power_mgmt_info.average_current *
+        shared_glbl.power_mgmt_info.voltage / 1000;
+    shared_glbl.power_mgmt_info.temperature = 25;
 #endif
 
     switch (shared_glbl.shutdown_stage)

@@ -730,7 +730,7 @@ wHalErrorCode w_hal_pm_handler()
  * @param remaining_capacity[out]: in mAh
  * @param full_charge_capacity[out]:in mAh
  * @param average_current[out]:in mA
- * @param time_to_empty[out]:in minutes
+ * @param time_to_empty[out]:in seconds
  * @param average_power[out]:in mW
  * @param temperature[out]: in Centigrade
  * @return wHalErrorCode PM_INVALID_FUEL_GAUGE_DATA if no valid fuel gauge data
@@ -778,23 +778,27 @@ wHalErrorCode w_hal_pm_get_fuel_gauge_info(int32_t &voltage,
  */
 void w_hal_pm_print_info()
 {
-    LOG_MSG_WITH_ARGS(
-        TraceFile::W_HAL_PM_CPP,
-        "Battery_voltage: %d, Battery_current: %d, Battery_remaining_capacity: "
-        "%d, Battery_full_charge_capacity: %d, Battery_average_current: %d, "
-        "Battery_time_to_empty: %d, Battery_average_power: %d, "
-        "Battery_temperature: %d\n",
-        pm_state.fuel_gauge.voltage,
-        pm_state.fuel_gauge.current,
-        shared_glbl.device_config.num_battery_cells_used *
-            pm_state.fuel_gauge.remaining_capacity,
-        shared_glbl.device_config.num_battery_cells_used *
-            pm_state.fuel_gauge.full_charge_capacity,
-        pm_state.fuel_gauge.average_current,
-        SECS_PER_MIN * shared_glbl.device_config.num_battery_cells_used *
-            pm_state.fuel_gauge.time_to_empty,
-        pm_state.fuel_gauge.average_power * 10,
-        ((pm_state.fuel_gauge.temperature - 2732) / 10));
+    LOG_MSG_WITH_ARGS(TraceFile::W_HAL_PM_CPP,
+                      "Battery_voltage: %d mV, "
+                      "Battery_current: %d mA, "
+                      "Battery_remaining_capacity: %d mAH, "
+                      "Battery_full_charge_capacity: %d mAH, "
+                      "Battery_average_current: %d mA, "
+                      "Battery_time_to_empty: %d sec, "
+                      "Battery_average_power: %d mW, "
+                      "Battery_temperature: %d C\n",
+                      pm_state.fuel_gauge.voltage,
+                      pm_state.fuel_gauge.current,
+                      shared_glbl.device_config.num_battery_cells_used *
+                          pm_state.fuel_gauge.remaining_capacity,
+                      shared_glbl.device_config.num_battery_cells_used *
+                          pm_state.fuel_gauge.full_charge_capacity,
+                      pm_state.fuel_gauge.average_current,
+                      SECS_PER_MIN *
+                          shared_glbl.device_config.num_battery_cells_used *
+                          pm_state.fuel_gauge.time_to_empty,
+                      pm_state.fuel_gauge.average_power * 10,
+                      ((pm_state.fuel_gauge.temperature - 2732) / 10));
 }
 
 /**

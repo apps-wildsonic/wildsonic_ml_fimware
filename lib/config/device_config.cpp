@@ -383,7 +383,11 @@ void DeviceConfig::initialize_config_defaults()
  */
 bool DeviceConfig::param_validate(bool fix)
 {
+#if (AUDIO_CORE != INVALID_CORE_NUM) ||                                        \
+    (OFF_CHIP_MEMORY_CORE != INVALID_CORE_NUM) ||                              \
+    (STORAGE_CORE != INVALID_CORE_NUM) || (COMM_CORE != INVALID_CORE_NUM)
     wHalErrorCode error;
+#endif
 
 #if AUDIO_CORE != INVALID_CORE_NUM
     error = w_hal_i2s_validate_config(*DeviceConfig::p_page, fix);

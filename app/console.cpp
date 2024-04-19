@@ -1240,6 +1240,7 @@ static void set_start_datetime(const char *p_args, const size_t args_length)
     }
 }
 
+#if STORAGE_CORE != INVALID_CORE_NUM
 /**
  * @brief Set the recording start and end date
  *
@@ -1743,6 +1744,7 @@ static void set_recording_days_of_week(const char * p_args,
         printf("\nSend APPLY command and reboot for changes to take effect\n");
     }
 }
+#endif // STORAGE_CORE != INVALID_CORE_NUM
 
 /**
  * @brief Apply settings to flash
@@ -1866,21 +1868,23 @@ static void assert_info()
  */
 static void get_battery_status()
 {
-    printf(
-        "Battery_voltage: %d, Battery_current: %d, Battery_remaining_capacity: "
-        "%d, Battery_full_charge_capacity: %d, Battery_average_current: %d, "
-        "Battery_time_to_empty: %d, Battery_average_power: %d, "
-        "Battery_temperature: %d\n",
-        shared_glbl.power_mgmt_info.voltage,
-        shared_glbl.power_mgmt_info.current,
-        shared_glbl.power_mgmt_info.remaining_capacity,
-        shared_glbl.power_mgmt_info.full_charge_capacity,
-        shared_glbl.power_mgmt_info.average_current,
-        shared_glbl.power_mgmt_info.time_to_empty,
-        shared_glbl.power_mgmt_info.average_power * 10,
-        ((shared_glbl.power_mgmt_info.temperature - 2732) / 10));
+    printf("Battery_voltage: %d mV\n", shared_glbl.power_mgmt_info.voltage);
+    printf("Battery_current: %d mA\n", shared_glbl.power_mgmt_info.current);
+    printf("Battery_remaining_capacity: %d mAH\n",
+           shared_glbl.power_mgmt_info.remaining_capacity);
+    printf("Battery_full_charge_capacity: %d mAH\n",
+           shared_glbl.power_mgmt_info.full_charge_capacity);
+    printf("Battery_average_current: %d mA\n",
+           shared_glbl.power_mgmt_info.average_current);
+    printf("Battery_time_to_empty: %d sec\n",
+           shared_glbl.power_mgmt_info.time_to_empty);
+    printf("Battery_average_power: %d mW\n",
+           shared_glbl.power_mgmt_info.average_power);
+    printf("Battery_temperature: %d C\n",
+           shared_glbl.power_mgmt_info.temperature);
 }
 
+#if STORAGE_CORE != INVALID_CORE_NUM
 /**
  * @brief Get the sd card storage status object
  *
@@ -1893,6 +1897,7 @@ static void get_sd_card_storage_status()
            (shared_glbl.storage_info.total_sd_card_capacity -
             shared_glbl.storage_info.total_bytes_written));
 }
+#endif // STORAGE_CORE != INVALID_CORE_NUM
 
 /**
  * @brief Get the firmware version information

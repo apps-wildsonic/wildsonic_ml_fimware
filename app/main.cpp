@@ -139,7 +139,8 @@ static void hal_init()
  */
 static void hal_terminate()
 {
-#if __CORE__ == CORE_0
+#if (__CORE__ == AUDIO_CORE) || (__CORE__ == STORAGE_CORE) ||                  \
+    (__CORE__ == OFF_CHIP_MEMORY_CORE) || (__CORE__ == COMM_CORE)
     wHalErrorCode error_code;
 #endif
 
