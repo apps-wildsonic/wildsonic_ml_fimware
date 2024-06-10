@@ -427,7 +427,7 @@ static void set_serial_number(const char *p_args, const size_t args_length)
               args_length,
               DeviceConfig::p_page->serial_number,
               sizeof(DeviceConfig::p_page->serial_number),
-              "\\d+");
+              "[A-Za-z0-9]+");
 }
 
 /**
