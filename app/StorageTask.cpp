@@ -464,7 +464,7 @@ void StorageTask::setup_current_time()
         m_current_time.time_seconds = latest_file_time_in_root;
         latest_time_from_file       = true;
     }
-    else if (latest_file_time_in_folder > latest_folder_time)
+    else if (latest_file_time_in_folder >= latest_folder_time)
     {
         m_current_time.time_seconds = latest_file_time_in_folder;
         latest_time_from_file       = true;
