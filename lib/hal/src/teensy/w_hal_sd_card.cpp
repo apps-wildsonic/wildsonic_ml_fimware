@@ -24,9 +24,10 @@ static wHalErrorCode w_hal_sd_open_file(const char * p_file_name,
 static wHalErrorCode
 w_hal_sd_card_last_folder_file(char *                p_found_name,
                                uint32_t              found_name_length,
-                               sd_is_file_valid_func is_folder_valid_func,
-                               sd_compare_files_func compare_folder_func,
-                               bool                  find_folder);
+                               sd_is_file_valid_func is_file_folder_valid_func,
+                               sd_compare_files_func compare_file_folder_func,
+                               bool                  find_folder,
+                               uint32_t &            found_size);
 
 // SDCARD_SS_PIN is defined for the built-in SD on some boards.
 #ifndef SDCARD_SS_PIN
@@ -215,15 +216,17 @@ w_hal_sd_card_last_folder_created(char *                p_folder_name,
                                   sd_is_file_valid_func is_folder_valid_func,
                                   sd_compare_files_func compare_folder_func)
 {
-    wHalErrorCode error_code; // Variable to store the
-                              // w_hal_error_code enum type
-    bool find_folder = true;  // Flag to identify to get last folder created
+    wHalErrorCode error_code;    // Variable to store the
+                                 // w_hal_error_code enum type
+    bool     find_folder = true; // Flag to identify to get last folder created
+    uint32_t found_size  = 0;
     // Store the last folder created
-    error_code       = w_hal_sd_card_last_folder_file(p_folder_name,
+    error_code           = w_hal_sd_card_last_folder_file(p_folder_name,
                                                 folder_name_length,
                                                 is_folder_valid_func,
                                                 compare_folder_func,
-                                                find_folder);
+                                                find_folder,
+                                                found_size);
 
     return (error_code);
 }
@@ -402,8 +405,9 @@ wHalErrorCode w_hal_sd_card_open_file(const char * p_file_name,
 /**
  * @brief : Get the last file created
  *
- * @param p_file_name : Pointer to store file name
- * @param file_name_length : Length of the file name string
+ * @param p_file_name [out]: Pointer to store file name
+ * @param file_name_length [out]: Length of the file name string
+ * @param file_size [out]: Size of the file
  * @param is_file_valid_func : function to tell if file is valid
  * @param compare_files_func : function to compare files
  * @return wHalErrorCode : return enum type error code value
@@ -411,18 +415,21 @@ wHalErrorCode w_hal_sd_card_open_file(const char * p_file_name,
 wHalErrorCode
 w_hal_sd_card_last_file_created(char *                p_file_name,
                                 uint32_t              file_name_length,
+                                uint32_t &            file_size,
                                 sd_is_file_valid_func is_file_valid_func,
                                 sd_compare_files_func compare_files_func)
 {
     wHalErrorCode error_code; // Variable to store the
                               // w_hal_error_code enum type
     bool find_folder = false; // Flag to identify to get last file created
+    file_size        = 0;
     // Store the last file created
     error_code       = w_hal_sd_card_last_folder_file(p_file_name,
                                                 file_name_length,
                                                 is_file_valid_func,
                                                 compare_files_func,
-                                                find_folder);
+                                                find_folder,
+                                                file_size);
 
     return (error_code);
 }
@@ -688,6 +695,7 @@ static wHalErrorCode w_hal_sd_open_file(const char * p_file_name,
  * @param compare_file_folder_func : function to compare files/folders
  * @param find_folder : If the value is true then find the 'folder' or else
  * find the 'file' created
+ * @param found_size [out] : Stores the size of the file if find_folder is false
  * @return wHalErrorCode : return enum type error code value
  */
 static wHalErrorCode
@@ -695,7 +703,8 @@ w_hal_sd_card_last_folder_file(char *                p_found_name,
                                uint32_t              found_name_length,
                                sd_is_file_valid_func is_file_folder_valid_func,
                                sd_compare_files_func compare_file_folder_func,
-                               bool                  find_folder)
+                               bool                  find_folder,
+                               uint32_t &            found_size)
 {
     static char       fname[MAXLEN];
     bool              found           = false;
@@ -766,6 +775,7 @@ w_hal_sd_card_last_folder_file(char *                p_found_name,
 
                 // save found information
                 strcpy(p_found_name, fname);
+                found_size = whal_file_info.size;
                 memcpy(&whal_found_info,
                        &whal_file_info,
                        sizeof(whal_file_info));

@@ -166,8 +166,9 @@ wHalErrorCode w_hal_sd_card_open_file(const char * p_file_name,
 /**
  * @brief : Get the last file created
  *
- * @param p_file_name : Pointer to store file name
- * @param file_name_length : Length of the file name string
+ * @param p_file_name [out]: Pointer to store file name
+ * @param file_name_length [out]: Length of the file name string
+ * @param file_size [out]: Size of the file
  * @param is_file_valid_func : function to tell if file is valid
  * @param compare_files_func : function to compare files
  * @return wHalErrorCode : return enum type error code value
@@ -175,6 +176,7 @@ wHalErrorCode w_hal_sd_card_open_file(const char * p_file_name,
 wHalErrorCode
               w_hal_sd_card_last_file_created(char *                p_file_name,
                                               uint32_t              file_name_length,
+                                              uint32_t &            file_size,
                                               sd_is_file_valid_func is_file_valid_func,
                                               sd_compare_files_func compare_files_func);
 

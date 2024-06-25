@@ -232,8 +232,11 @@ void StorageTask::setup_trace_log_file()
  *
  * @param p_filename file name to parse
  * @param time_struct[out] time structure to store parsed time
+ * @param nanoseconds[out] nanoseconds to store parsed time
  */
-void StorageTask::parse_time_from_filename(char *p_filename, tm &time_struct)
+void StorageTask::parse_time_from_filename(char *    p_filename,
+                                           tm &      time_struct,
+                                           uint32_t &nanoseconds)
 {
     memset(&time_struct, 0, sizeof(tm));
 
@@ -260,12 +263,83 @@ void StorageTask::parse_time_from_filename(char *p_filename, tm &time_struct)
     match_index += 2;
 
     time_struct.tm_sec = extract_first_digits(&p_filename[match_index], 2);
-    // Skip over second
-    match_index += 2;
+    // Skip over second and underscore
+    match_index += 3;
+
+    nanoseconds = extract_first_digits(&p_filename[match_index], 3) *
+                  (NSEC_PER_SEC / 1000);
+    // Skip over millisecond
+    match_index += 3;
 
     // Subtract base year and month
     time_struct.tm_year -= static_cast<int>(TIME_BASE_YEAR);
     time_struct.tm_mon -= static_cast<int>(TIME_BASE_MONTH);
+}
+
+/**
+ * @brief Get the duration of a file in seconds
+ *
+ * @param p_file_name Pointer to the file name string
+ * @param file_name_length Length of the file name string
+ * @param file_size Size of the file in bytes
+ * @param time_delta [out] : Duration of the file elapsed since the start of the
+ * file
+ */
+void StorageTask::get_file_duration(const char *             p_file_name,
+                                    uint32_t                 file_name_length,
+                                    uint32_t                 file_size,
+                                    w_hal_rtc_time_delta_st &time_delta)
+{
+    time_delta.seconds     = 0;
+    time_delta.nanoseconds = 0;
+
+    // If no more than the file header, then the file has no data
+    if (file_size <= sizeof(wav_header_t))
+    {
+        return;
+    }
+    // Read the file header to get the sample rate of the file
+    // and get the time elapsed since the start of the file.
+    // This will be used to calculate the time of the next file.
+    wFileHandle   file_handle;
+    wHalErrorCode error_code =
+        w_hal_sd_card_open_file(p_file_name, file_name_length, file_handle);
+    if (error_code != wHalErrorCode::NO_ERROR)
+    {
+        return;
+    }
+
+    wav_header_t wav_header;
+    uint32_t     bytes_read = 0;
+    error_code =
+        w_hal_sd_card_read_from_file(reinterpret_cast<uint8_t *>(&wav_header),
+                                     sizeof(wav_header_t),
+                                     bytes_read,
+                                     file_handle);
+
+    error_code = w_hal_sd_card_close_file(file_handle);
+    SYSTEM_ASSERT_EQUAL(error_code, wHalErrorCode::NO_ERROR);
+
+    if ((error_code == wHalErrorCode::NO_ERROR) &&
+        (bytes_read == sizeof(wav_header_t)))
+    {
+        // Get the byte rate from the file header and the number of samples
+        // from the file size. Don't use the number of samples from the file
+        // header as it may not be accurate due to the file being truncated
+        // when the device was powered off. From the byte rate and the file
+        // size, calculate the duration of the file in nanoseconds.
+        const uint32_t byte_rate = wav_header.format_subchunk.byte_rate;
+
+        if (byte_rate > 0)
+        {
+            // Get the number of samples in the file. Left and right channels
+            // are counted as 1 sample.
+            uint64_t data_size = file_size - sizeof(wav_header_t);
+            time_delta.seconds = static_cast<int64_t>(data_size / byte_rate);
+            time_delta.nanoseconds =
+                ((data_size % byte_rate) * NSEC_PER_SEC) / byte_rate;
+        }
+    }
 }
 
 /**
@@ -278,11 +352,19 @@ void StorageTask::setup_current_time()
 
     folder_level_t folder_level = static_cast<folder_level_t>(
         static_cast<int>(folder_level_t::NUM_LEVELS) - 1);
-    time_t        latest_file_time_in_root   = 0;
-    time_t        latest_file_time_in_folder = 0;
-    time_t        latest_folder_time         = 0;
+    w_hal_rtc_time_st       latest_file_time_in_root       = {.time_seconds     = 0,
+                                                  .time_nanoseconds = 0};
+    w_hal_rtc_time_st       latest_file_time_in_folder     = {.time_seconds     = 0,
+                                                    .time_nanoseconds = 0};
+    w_hal_rtc_time_st       latest_folder_time             = {.time_seconds     = 0,
+                                            .time_nanoseconds = 0};
+    w_hal_rtc_time_delta_st latest_file_duration_in_root   = {.seconds     = 0,
+                                                            .nanoseconds = 0};
+    w_hal_rtc_time_delta_st latest_file_duration_in_folder = {.seconds     = 0,
+                                                              .nanoseconds = 0};
+    uint32_t                file_size                      = 0;
 
-    wHalErrorCode error_code =
+    wHalErrorCode           error_code =
         w_hal_sd_card_goto_folder(ROOT_DIR, FOLDER_NAME_MAX_LENGTH);
     SYSTEM_ASSERT_EQUAL(error_code, wHalErrorCode::NO_ERROR);
 
@@ -290,6 +372,7 @@ void StorageTask::setup_current_time()
     error_code =
         w_hal_sd_card_last_file_created(m_file_name,
                                         FILE_NAME_MAX_LENGTH,
+                                        file_size,
                                         StorageTask::is_wav_file_valid,
                                         StorageTask::compare_wav_files);
 
@@ -302,8 +385,16 @@ void StorageTask::setup_current_time()
                           "Last file detected in root folder: %s\n",
                           m_file_name);
 
-        parse_time_from_filename(m_file_name, last_tm);
-        latest_file_time_in_root = w_hal_rtc_timegm(&last_tm);
+        uint32_t nanoseconds = 0;
+        parse_time_from_filename(m_file_name, last_tm, nanoseconds);
+        latest_file_time_in_root.time_seconds     = w_hal_rtc_timegm(&last_tm);
+        latest_file_time_in_root.time_nanoseconds = nanoseconds;
+
+        get_file_duration(m_file_name,
+                          std::min(strlen(m_file_name),
+                                   static_cast<size_t>(FILE_NAME_MAX_LENGTH)),
+                          file_size,
+                          latest_file_duration_in_root);
     }
 
     // Navigate to latest folder
@@ -411,7 +502,9 @@ void StorageTask::setup_current_time()
             }
         }
 
-        time_t time = w_hal_rtc_timegm(&last_tm);
+        w_hal_rtc_time_st time;
+        time.time_seconds     = w_hal_rtc_timegm(&last_tm);
+        time.time_nanoseconds = 0;
         if (time > latest_folder_time)
         {
             latest_folder_time = time;
@@ -424,6 +517,7 @@ void StorageTask::setup_current_time()
         error_code =
             w_hal_sd_card_last_file_created(m_file_name,
                                             FILE_NAME_MAX_LENGTH,
+                                            file_size,
                                             StorageTask::is_wav_file_valid,
                                             StorageTask::compare_wav_files);
 
@@ -439,12 +533,23 @@ void StorageTask::setup_current_time()
 
             SYSTEM_ASSERT_EQUAL(strlen(m_file_name), AUDIO_FILE_NAME_LENGTH);
 
-            parse_time_from_filename(m_file_name, last_tm);
-            time = w_hal_rtc_timegm(&last_tm);
+            uint32_t nanoseconds = 0;
+            parse_time_from_filename(m_file_name, last_tm, nanoseconds);
+
+            w_hal_rtc_time_st time;
+            time.time_seconds     = w_hal_rtc_timegm(&last_tm);
+            time.time_nanoseconds = nanoseconds;
             if (time > latest_file_time_in_folder)
             {
                 latest_file_time_in_folder = time;
             }
+
+            get_file_duration(
+                m_file_name,
+                std::min(strlen(m_file_name),
+                         static_cast<size_t>(FILE_NAME_MAX_LENGTH)),
+                file_size,
+                latest_file_duration_in_folder);
         }
 
         folder_level =
@@ -456,20 +561,24 @@ void StorageTask::setup_current_time()
                       m_folder_name);
 
     // Compare latest file time in root and folder
-    bool latest_time_from_file      = false;
-    m_current_time.time_nanoseconds = 0;
+    w_hal_rtc_time_delta_st latest_file_duration     = {.seconds     = 0,
+                                                    .nanoseconds = 0};
+    bool                    is_latest_time_from_file = false;
+    m_current_time.time_nanoseconds                  = 0;
     if ((latest_file_time_in_root > latest_file_time_in_folder) &&
         (latest_file_time_in_root > latest_folder_time))
     {
         m_current_time.time_seconds = latest_file_time_in_root;
-        latest_time_from_file       = true;
+        latest_file_duration        = latest_file_duration_in_root;
+        is_latest_time_from_file    = true;
     }
     else if (latest_folder_time > 0)
     {
         if (latest_file_time_in_folder >= latest_folder_time)
         {
             m_current_time.time_seconds = latest_file_time_in_folder;
-            latest_time_from_file       = true;
+            latest_file_duration        = latest_file_duration_in_folder;
+            is_latest_time_from_file    = true;
         }
         else
         {
@@ -585,11 +694,12 @@ void StorageTask::setup_current_time()
 
     // First file of folder should match the start time of the folder
     // Otherwise, time should be for the next file
-    if (latest_time_from_file)
+    if (is_latest_time_from_file)
     {
-        // Increment time by only 1 second.
+        // Increment time by file duration and only 1 extra second.
         // This is to ensure that the next file created will have a different
         // name than the previous one.
+        m_current_time += latest_file_duration;
         m_current_time.time_seconds++;
     }
 
@@ -603,10 +713,7 @@ void StorageTask::setup_current_time()
     }
     else
     {
-        w_hal_rtc_time_st rtc_time_struct;
-        rtc_time_struct.time_seconds     = m_current_time;
-        rtc_time_struct.time_nanoseconds = 0;
-        error_code                       = w_hal_rtc_set_time(rtc_time_struct);
+        error_code = w_hal_rtc_set_time(m_current_time);
         SYSTEM_ASSERT_EQUAL(error_code, wHalErrorCode::NO_ERROR);
     }
 }

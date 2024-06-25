@@ -6,6 +6,7 @@
 #include "Task.hpp"
 #include "WAVFile.hpp"
 #include "constants.hpp"
+#include "w_hal_rtc.hpp"
 #include "w_hal_sd_card.hpp"
 
 #include <chrono>
@@ -208,7 +209,15 @@ class StorageTask :
     void           setup_trace_log_file();
 
     // Parse time from filename
-    void           parse_time_from_filename(char *p_filename, tm &time_struct);
+    void           parse_time_from_filename(char *    p_filename,
+                                            tm &      time_struct,
+                                            uint32_t &nanoseconds);
+
+    // Get the duration of a file in seconds
+    void           get_file_duration(const char *             p_file_name,
+                                     uint32_t                 file_name_length,
+                                     uint32_t                 file_size,
+                                     w_hal_rtc_time_delta_st &time_delta);
 
     // Setup current timestamp
     void           setup_current_time();
