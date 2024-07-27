@@ -673,6 +673,32 @@ extern "C" void __attribute__((interrupt("machine"))) I2S_IRQHandler(void)
 }
 
 /**
+ * @brief Power up/down I2S peripheral
+ *
+ * @param on whether to power up or down
+ * @return wHalErrorCode error code
+ */
+wHalErrorCode w_hal_i2s_power_peripheral(bool on)
+{
+    int power = on ? POWER_ON : POWER_OFF;
+
+    int err;
+    // Enable microphone power on Feather board
+    if ((err = Microphone_Power(power)) != E_NO_ERROR)
+    {
+        LOG_MSG_WITH_ARGS(TraceFile::W_HAL_I2S_SPH_CPP,
+                          "Unable to power on microphone. "
+                          "Got error 0x%x\n",
+                          err);
+        return (wHalErrorCode::I2S_INITIALISATION_FAILED);
+    }
+
+    w_hal_system_delay_ms(200);
+
+    return wHalErrorCode::NO_ERROR;
+}
+
+/**
  * @brief : This function initialises the I2S of the MCU
  *
  * @param device_config device configuration

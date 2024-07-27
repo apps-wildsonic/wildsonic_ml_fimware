@@ -167,8 +167,11 @@ cd build
 # make sure to do a clean first.
 make clean
 
-# Build FW for WildSonic Board
+# Build FW for WildSonic Board (default latest revision)
 make -j TARGET=MAX78000 BOARD=WS_Rev1
+
+# Build FW for WildSonic Board older revision (e.g. 1.2)
+make -j TARGET=MAX78000 BOARD=WS_Rev1 BOARD_REVISION=2
 
 # Build FW for MAX78000 FTHR Board (default uses codec max9867)
 make -j TARGET=MAX78000 BOARD=FTHR_RevA

@@ -1060,6 +1060,12 @@ void static set_biquad_filter_coef(biquad_filter_st &biquad_filter)
 wHalErrorCode
 w_hal_i2s_init_peripheral(DeviceConfig::config_page_st &device_config)
 {
+    wHalErrorCode error = w_hal_i2s_power_peripheral(true);
+    if (error != wHalErrorCode::NO_ERROR)
+    {
+        return error;
+    }
+
     // Calculate the i2s_sample_length
     if (device_config.audio_sampling_width <= BITS_PER_AUDIO_SAMPLE_16)
     {
@@ -1074,9 +1080,9 @@ w_hal_i2s_init_peripheral(DeviceConfig::config_page_st &device_config)
         i2s_sample_length = BITS_PER_AUDIO_SAMPLE_32;
     }
 
-    wHalErrorCode error = w_hal_i2c_init(SGTL5000_I2C_CHANNEL,
-                                         whal_i2c_mode::MASTER,
-                                         I2C_FREQUENCY);
+    error = w_hal_i2c_init(SGTL5000_I2C_CHANNEL,
+                           whal_i2c_mode::MASTER,
+                           I2C_FREQUENCY);
     if (error != wHalErrorCode::NO_ERROR)
     {
         return error;
@@ -1616,7 +1622,13 @@ wHalErrorCode w_hal_i2s_teardown_peripheral()
 
     w_hal_system_delay_ms(10);
 
-    return w_hal_i2c_teardown(SGTL5000_I2C_CHANNEL);
+    error = w_hal_i2c_teardown(SGTL5000_I2C_CHANNEL);
+    if (error != wHalErrorCode::NO_ERROR)
+    {
+        return error;
+    }
+
+    return w_hal_i2s_power_peripheral(false);
 }
 
 #endif // __CORE__ == AUDIO_CORE

@@ -30,6 +30,14 @@ wHalErrorCode w_hal_i2s_peripheral_validate_config(
     bool                          fix);
 
 /**
+ * @brief Power up/down I2S peripheral
+ *
+ * @param on whether to power up or down
+ * @return wHalErrorCode error code
+ */
+wHalErrorCode w_hal_i2s_power_peripheral(bool on);
+
+/**
  * @brief Initialization sequence for I2S Peripheral
  *
  * @param device_config [in]: device configuration

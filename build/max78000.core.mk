@@ -49,6 +49,12 @@ BOARD=WS_Rev1
 endif
 
 ifeq "$(BOARD)" "WS_Rev1"
+ifeq "$(BOARD_REVISION)" ""
+BOARD_REVISION=4
+endif
+endif
+
+ifeq "$(BOARD)" "WS_Rev1"
 ifeq "$(I2S_PERIPHERAL)" ""
 I2S_PERIPHERAL=sgtl5000
 endif
@@ -106,7 +112,7 @@ PROJ_CFLAGS+=-DRV32
 endif
 
 # Define which Board is being used
-PROJ_CFLAGS+=-D$(BOARD)
+PROJ_CFLAGS+=-D$(BOARD) -DBOARD_REVISION=$(BOARD_REVISION)
 
 # Enable all warnings
 PROJ_CFLAGS+=-Wall -Wcast-align -Werror
