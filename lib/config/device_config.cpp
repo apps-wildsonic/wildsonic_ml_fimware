@@ -366,7 +366,7 @@ void DeviceConfig::initialize_config_defaults()
     p_page->transmission_mode          = transmission_mode_t::MODE_4G;
 
     p_page->lower_cutoff_frequency     = 0;
-    p_page->upper_cutoff_frequency     = DEFAULT_AUDIO_SAMPLE_RATE / 2;
+    p_page->upper_cutoff_frequency     = p_page->sampling_rate / 2;
 
     p_page->low_battery_voltage_cutoff = DEFAULT_LOW_BATTERY_VOLTAGE;
     p_page->num_battery_cells_used     = DEFAULT_NUMBER_OF_BATTERY_CELLS;

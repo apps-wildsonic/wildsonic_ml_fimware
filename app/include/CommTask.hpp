@@ -328,6 +328,9 @@ class CommTask :
     // Parse and process received SMS
     void               parse_received_sms(char *p_buffer, uint32_t length);
 
+    // Indicates whether comm requests should be aborted
+    bool               should_abort_comm_requests();
+
     // Handle aborting of comm requests if applicable
     bool               abort_current_comm_request();
 

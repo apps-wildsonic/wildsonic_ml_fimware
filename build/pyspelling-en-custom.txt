@@ -247,6 +247,7 @@ upsv
 urc
 url
 usn
+ussd
 utemp
 uubip
 uuhttpcr

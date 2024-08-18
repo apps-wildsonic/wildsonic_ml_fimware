@@ -1942,7 +1942,7 @@ static void set_default_config()
 
     DeviceConfig::p_page->lower_cutoff_frequency = 0;
     DeviceConfig::p_page->upper_cutoff_frequency =
-        DEFAULT_AUDIO_SAMPLE_RATE / 2;
+        DeviceConfig::p_page->sampling_rate / 2;
     DeviceConfig::p_page->transmission_mode =
         DeviceConfig::transmission_mode_t::MODE_4G;
     DeviceConfig::p_page->low_battery_voltage_cutoff =

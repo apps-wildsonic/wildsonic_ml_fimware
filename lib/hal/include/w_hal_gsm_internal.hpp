@@ -5,7 +5,7 @@
 
 // Only maximum one of these macros should be set to 1
 #define SIMCOM             (0)
-#define MIKROE             (0)
+#define MIKROE             (1)
 
 #define USE_RING_INDICATOR ((SIMCOM) || (MIKROE))
 

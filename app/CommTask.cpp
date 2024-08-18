@@ -1875,6 +1875,18 @@ void CommTask::prepare_data_buffer()
 }
 
 /**
+ * @brief Indicates whether comm requests should be aborted
+ *
+ * @return true if comm requests should be aborted
+ * @return false if comm requests should not be aborted
+ */
+bool CommTask::should_abort_comm_requests()
+{
+    return !m_server_api_route_exists || m_abort_requests ||
+           shared_glbl.power_mgmt_info.low_battery_flag;
+}
+
+/**
  * @brief
  * Handle aborting of comm requests if applicable
  *
@@ -1909,7 +1921,7 @@ bool CommTask::handle_abort_comm_requests()
 {
     if (m_handle == INVALID_GSM_HANDLE)
     {
-        if (!m_server_api_route_exists || m_abort_requests)
+        if (should_abort_comm_requests())
         {
             comm_request_id_t request_id = INVALID_COMM_MSG_ID;
 
@@ -2181,10 +2193,14 @@ TaskErrorCode CommTask::run()
                 }
                 else
                 {
+                    // Only put gsm to sleep if there is no sms to receive and
+                    // no buffer needs to be sent to the server
                     if ((send_delta.seconds >=
                          IDLE_STATE_CHECK_TIMEOUT_SECONDS) &&
                         (receive_delta.seconds >=
-                         IDLE_STATE_CHECK_TIMEOUT_SECONDS))
+                         IDLE_STATE_CHECK_TIMEOUT_SECONDS) &&
+                        (should_abort_comm_requests() ||
+                         m_p_comm_request_queue->isEmpty()))
                     {
                         // enter sleep mode
                         if (w_hal_gsm_sleep(true) == wHalErrorCode::NO_ERROR)
@@ -2194,7 +2210,7 @@ TaskErrorCode CommTask::run()
                     }
                 }
 
-                if (m_server_api_route_exists && !m_abort_requests)
+                if (!should_abort_comm_requests())
                 {
                     if (w_hal_gsm_check_can_open_post_request() ==
                         wHalErrorCode::GSM_TRANSFER_NO_HANDLE_AVAILABLE)
@@ -2218,8 +2234,7 @@ TaskErrorCode CommTask::run()
 
             // If low battery or issue with comm, abort the request
             // and send it back.
-            if (!m_server_api_route_exists || m_abort_requests ||
-                shared_glbl.power_mgmt_info.low_battery_flag)
+            if (should_abort_comm_requests())
             {
                 // Abort the request and send it back
                 abort_current_comm_request();

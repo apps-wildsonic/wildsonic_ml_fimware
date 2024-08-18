@@ -42,6 +42,8 @@ static const uint32_t BAUD_MARGIN_DIVISOR = 5; // Divisor specifying
 #include <string.h>
 #include <time.h>
 
+#define HAL_GSM_AT_DEBUG 0
+
 static const uint32_t INITIAL_BAUD_RATE  = 115200; // Initial Baud rate to the
                                                    // GSM module
 static const uint32_t SARA_MAX_BAUD_RATE = 921600; // Baud rate to use only
@@ -83,12 +85,16 @@ static const uint32_t NUM_SMS_INDEX_MASKS =
     SMS_MASK_BIT_WIDTH; // Number of SMS masks needed to track all SMS in system
 
 // PDP context id type
-using pdp_context_id_t                               = uint8_t;
+using pdp_context_id_t                                 = uint8_t;
 
-static const pdp_context_id_t INVALID_PDP_CONTEXT_ID = 255; // Invalid PDP
-                                                            // context ID
-static const pdp_context_id_t DEFAULT_PDP_CONTEXT_ID = 1;   // Default PDP
-                                                            // context ID
+static const pdp_context_id_t INVALID_PDP_CONTEXT_ID   = 255; // Invalid PDP
+                                                              // context ID
+static const pdp_context_id_t DEFAULT_PDP_CONTEXT_ID   = 1;   // Default PDP
+                                                              // context ID
+static const pdp_context_id_t DEFAULT_PDP_CONTEXT_ID_2 = 8;   // Default PDP
+                                                              // context ID 2
+const uint32_t                NUM_USED_PDP_CONTEXTS    = 2;   // Number of PDP
+                                                              // contexts used
 
 static const uint32_t MAX_FILENAME_LENGTH    = 64;   // Self-imposed restriction
                                                      // for space saving. Ublox
@@ -491,9 +497,8 @@ enum class operator_t : uint16_t
     US_ATT,
     INDIA_AIRTEL,
     INDIA_BSNL,
-    INDIA_IDEA,
     INDIA_JIO,
-    INDIA_VODAFONE,
+    INDIA_VI,
     NUM_OPERATORS,
 };
 
@@ -505,9 +510,8 @@ static const char *OPERATOR_NAME_RE_PATTERNS[] = {
     "[Aa][Tt]&?[Tt]",
     "[Aa][Ii][Rr][Tt][Ee][Ll]",
     "[Bb][Ss][Nn][Ll]",
-    "[Ii][Dd][Ee][Aa]",
     "[Jj][Ii][Oo]",
-    "[Vv][Oo][Dd][Aa][Ff][Oo][Nn][Ee]",
+    "[Vv][Ii]\\s?[Ii][Nn][Dd][Ii][Aa]",
 };
 
 static_assert(sizeof(OPERATOR_NAME_RE_PATTERNS) /
@@ -523,9 +527,8 @@ static const char *OPERATOR_APNS[] = {
     "NXTGENPHONE",
     "airtelgprs.com",
     "bsnlnet",
-    "imis",
     "jionet",
-    "portalnmms",
+    "www",
 };
 
 static_assert(sizeof(OPERATOR_APNS) / sizeof(OPERATOR_APNS[0]) ==
@@ -547,9 +550,8 @@ static const band_mask_st OPERATOR_SUPPORTED_LTE_BANDS[] = {
     {.mask1 = 0x3001281A, .mask2 = 0},       // US_ATT - 2,4,5,12,14,17,29,30
     {.mask1 = 0x8000000085ULL, .mask2 = 0},  // INDIA_AIRTEL - 1,3,8,40
     {.mask1 = 0x10000000081ULL, .mask2 = 0}, // INDIA_BSNL - 1,8,41
-    {.mask1 = 0x85ULL, .mask2 = 0},          // INDIA_IDEA - 1,3,8
     {.mask1 = 0x8000000014ULL, .mask2 = 0},  // INDIA_JIO - 3,5,40
-    {.mask1 = 0x85ULL, .mask2 = 0},          // INDIA_VODAFONE - 1,3,8
+    {.mask1 = 0x85ULL, .mask2 = 0},          // INDIA_VI - 1,3,8
 };
 
 static_assert(sizeof(OPERATOR_SUPPORTED_LTE_BANDS) /
@@ -739,20 +741,24 @@ struct ublox_info_st
  */
 struct init_tracker_st
 {
-    uint32_t          activation_error_code; // CME error code on UPSDA
-    operator_t        operator_type;         // Operator type enum
-    band_mask_st      lte_bands;             // Current lte band configuration
-    bool              has_files_to_delete;   // Indicates the file system
-                                             // needs cleanup
-    bool              deactivation_needed;   // Indicates if PDP deactivation
-                                             // is needed
-    bool              activation_needed;     // Indicates if PDP activation
-                                             // is needed
-    bool              reattach_needed;       // Indicates if modem needs to
-                                             // be disabled then enabled
-    w_hal_rtc_time_st reattach_needed_time;  // Time when it was determined
-                                             // that modem needs to be
-                                             // disabled then enabled
+    uint32_t     activation_error_code; // CME error code on UPSDA
+    operator_t   operator_type;         // Operator type enum
+    band_mask_st lte_bands;             // Current lte band configuration
+    bool         apn_change_needed[NUM_USED_PDP_CONTEXTS];  // Indicates if APN
+                                                            // change is needed
+    bool         pdp_context_active[NUM_USED_PDP_CONTEXTS]; // Indicates if PDP
+                                                            // context is active
+    bool         has_files_to_delete;       // Indicates the file system
+                                            // needs cleanup
+    bool         deactivation_needed;       // Indicates if PDP deactivation
+                                            // is needed
+    bool         activation_needed;         // Indicates if PDP activation
+                                            // is needed
+    bool         reattach_needed;           // Indicates if modem needs to
+                                            // be disabled then enabled
+    w_hal_rtc_time_st reattach_needed_time; // Time when it was determined
+                                            // that modem needs to be
+                                            // disabled then enabled
     int               current_sms_cleanup_index; // Current SMS index to
                                                  // delete
     sms_index_mask_t
@@ -964,7 +970,7 @@ struct interface_params_st
 
 static bool is_sara_module();
 
-static bool is_lara_R6_module();
+static bool is_lara_R6_L6_module();
 
 static bool is_lara_R2_module();
 
@@ -979,6 +985,11 @@ handle_get_free_space_from_file_system_response(char *   p_command_buffer,
                                                 uint32_t command_length,
                                                 char *   p_response_buffer,
                                                 uint32_t response_length);
+
+static wHalErrorCode handle_cgdcont_read_response(char *   p_command_buffer,
+                                                  uint32_t command_length,
+                                                  char *   p_response_buffer,
+                                                  uint32_t response_length);
 
 #if (SIMCOM)
 
@@ -1036,11 +1047,6 @@ static wHalErrorCode handle_uart_frame_setup_response(char *   p_command_buffer,
                                                       char *p_response_buffer,
                                                       uint32_t response_length);
 
-static wHalErrorCode handle_cgdcont_read_response(char *   p_command_buffer,
-                                                  uint32_t command_length,
-                                                  char *   p_response_buffer,
-                                                  uint32_t response_length);
-
 static wHalErrorCode handle_uband_mask_read_response(char *   p_command_buffer,
                                                      uint32_t command_length,
                                                      char *   p_response_buffer,
@@ -1085,9 +1091,27 @@ static wHalErrorCode get_temperature(char *   p_command_buffer,
                                      uint32_t buffer_size,
                                      const ublox_command_info_st *p_info);
 
+static wHalErrorCode
+                     init_detach_from_network(char *                       p_command_buffer,
+                                              uint32_t                     buffer_size,
+                                              const ublox_command_info_st *p_info);
+
+static wHalErrorCode send_activate_command(char *   p_command_buffer,
+                                           uint32_t buffer_size,
+                                           const ublox_command_info_st *p_info);
+
+static wHalErrorCode
+                     send_deactivate_command(char *                       p_command_buffer,
+                                             uint32_t                     buffer_size,
+                                             const ublox_command_info_st *p_info);
+
 static wHalErrorCode set_apn_name(char *                       p_command_buffer,
                                   uint32_t                     buffer_size,
                                   const ublox_command_info_st *p_info);
+
+static wHalErrorCode set_internal_apn_name(char *   p_command_buffer,
+                                           uint32_t buffer_size,
+                                           const ublox_command_info_st *p_info);
 
 static wHalErrorCode start_sms(char *                       p_command_buffer,
                                uint32_t                     buffer_size,
@@ -1156,6 +1180,11 @@ static wHalErrorCode handle_uart_baud_setup_response(char *   p_command_buffer,
                                                      uint32_t command_length,
                                                      char *   p_response_buffer,
                                                      uint32_t response_length);
+
+static wHalErrorCode handle_cfun_response(char *   p_command_buffer,
+                                          uint32_t command_length,
+                                          char *   p_response_buffer,
+                                          uint32_t response_length);
 
 static wHalErrorCode handle_cmee_response(char *   p_command_buffer,
                                           uint32_t command_length,
@@ -1445,7 +1474,7 @@ static const ublox_command_info_st init_sequence[] = {
               .rsvd            = 0}},
      "1",
      &generic_send_command,
-     &handle_generic_response},
+     &handle_cfun_response},
     // Enable network registration, location information, and
     // reject cause URC
     {"+CREG",
@@ -1635,7 +1664,7 @@ static const ublox_command_info_st init_sequence[] = {
      "1",
      &generic_send_command,
      &handle_generic_response},
-    // Set ups the local time from network
+    // Set up the local time from network
     {"+CLTS",
      sizeof("+CLTS") - 1,
      at_command_type_t::SET,
@@ -1935,6 +1964,8 @@ static const ublox_command_info_st check_registration_sequence[] = {
      &handle_cgatt_read_response},
 #if !(SIMCOM)
     // Band selection
+    // FIXME: Restart the cellular functionality (e.g. via
+    // AT+CFUN=16 or AT+CFUN=0/1 cycle) to make the setting effective.
     {"+UBANDMASK",
      sizeof("+UBANDMASK") - 1,
      at_command_type_t::READ,
@@ -2132,7 +2163,7 @@ static const ublox_command_info_st external_pdp_deactivation_sequence[] = {
  * initialization.
  */
 static const ublox_command_info_st external_pdp_activation_sequence[] = {
-    // Activate External PDP Context CID=1 (Default)
+    // Activate both External PDP Contexts
     {"+CGACT",
      sizeof("+CGACT") - 1,
      at_command_type_t::SET,
@@ -2143,6 +2174,18 @@ static const ublox_command_info_st external_pdp_activation_sequence[] = {
               .ignore          = 0,
               .rsvd            = 0}},
      "1,1",
+     &generic_send_command,
+     &handle_cgact_response},
+    {"+CGACT",
+     sizeof("+CGACT") - 1,
+     at_command_type_t::SET,
+     {.bit = {.s3              = 1,
+              .s4              = 1,
+              .download_prompt = 0,
+              .space           = 0,
+              .ignore          = 0,
+              .rsvd            = 0}},
+     "1,8",
      &generic_send_command,
      &handle_cgact_response},
 };
@@ -2152,9 +2195,25 @@ static const ublox_command_info_st external_pdp_activation_sequence[] = {
  * module for external pdp context
  */
 static const ublox_command_info_st external_pdp_apn_sequence[] = {
-    // Deactivate External PDP Context
-    {"+CGACT",
-     sizeof("+CGACT") - 1,
+    // Check which profile needs an APN change
+    {"+CGDCONT",
+     sizeof("+CGDCONT") - 1,
+     at_command_type_t::READ,
+     {.bit = {.s3              = 1,
+              .s4              = 1,
+              .download_prompt = 0,
+              .space           = 0,
+              .ignore          = 0,
+              .rsvd            = 0}},
+     "",
+     &generic_send_command,
+     &handle_cgdcont_read_response},
+    // If any PDP context needs an APN change, then
+    // detach from the network first to allow for
+    // deactivation of PDP context prior to
+    // changing APN.
+    {"+CGATT",
+     sizeof("+CGATT") - 1,
      at_command_type_t::SET,
      {.bit = {.s3              = 1,
               .s4              = 1,
@@ -2163,35 +2222,22 @@ static const ublox_command_info_st external_pdp_apn_sequence[] = {
               .ignore          = 0,
               .rsvd            = 0}},
      "0",
+     &init_detach_from_network,
+     &handle_generic_response},
+    // Read Activation Status
+    {"+CGACT",
+     sizeof("+CGACT") - 1,
+     at_command_type_t::READ,
+     {.bit = {.s3              = 1,
+              .s4              = 1,
+              .download_prompt = 0,
+              .space           = 0,
+              .ignore          = 0,
+              .rsvd            = 0}},
+     "",
      &generic_send_command,
-     &handle_generic_response},
-    // Set IP-V4V6 APN for CID=1 (Default)
-    {"+CGDCONT",
-     sizeof("+CGDCONT") - 1,
-     at_command_type_t::SET,
-     {.bit = {.s3              = 1,
-              .s4              = 1,
-              .download_prompt = 0,
-              .space           = 0,
-              .ignore          = 0,
-              .rsvd            = 0}},
-     "1,\"IPV4V6\",\"%s\"",
-     &set_apn_name,
-     &handle_generic_response},
-    // Set IP-V4 APN for CID=8
-    {"+CGDCONT",
-     sizeof("+CGDCONT") - 1,
-     at_command_type_t::SET,
-     {.bit = {.s3              = 1,
-              .s4              = 1,
-              .download_prompt = 0,
-              .space           = 0,
-              .ignore          = 0,
-              .rsvd            = 0}},
-     "8,\"IP\",\"%s\"",
-     &set_apn_name,
-     &handle_generic_response},
-    // Activate External PDP Context CID=1 (Default)
+     &handle_cgact_read_response},
+    // Deactivate an External PDP Context
     {"+CGACT",
      sizeof("+CGACT") - 1,
      at_command_type_t::SET,
@@ -2201,9 +2247,126 @@ static const ublox_command_info_st external_pdp_apn_sequence[] = {
               .space           = 0,
               .ignore          = 0,
               .rsvd            = 0}},
-     "1,1",
+     "0,%d",
+     &send_deactivate_command,
+     &handle_generic_response},
+    // Deactivate another External PDP Context
+    {"+CGACT",
+     sizeof("+CGACT") - 1,
+     at_command_type_t::SET,
+     {.bit = {.s3              = 1,
+              .s4              = 1,
+              .download_prompt = 0,
+              .space           = 0,
+              .ignore          = 0,
+              .rsvd            = 0}},
+     "0,%d",
+     &send_deactivate_command,
+     &handle_generic_response},
+    // Read Activation Status after deactivation
+    {"+CGACT",
+     sizeof("+CGACT") - 1,
+     at_command_type_t::READ,
+     {.bit = {.s3              = 1,
+              .s4              = 1,
+              .download_prompt = 0,
+              .space           = 0,
+              .ignore          = 0,
+              .rsvd            = 0}},
+     "",
      &generic_send_command,
+     &handle_cgact_read_response},
+    // Set APN for a PDP Context
+    {"+CGDCONT",
+     sizeof("+CGDCONT") - 1,
+     at_command_type_t::SET,
+     {.bit = {.s3              = 1,
+              .s4              = 1,
+              .download_prompt = 0,
+              .space           = 0,
+              .ignore          = 0,
+              .rsvd            = 0}},
+     "%d,\"%s\",\"%s\"",
+     &set_apn_name,
+     &handle_generic_response},
+    // Set APN for another PDP Context
+    {"+CGDCONT",
+     sizeof("+CGDCONT") - 1,
+     at_command_type_t::SET,
+     {.bit = {.s3              = 1,
+              .s4              = 1,
+              .download_prompt = 0,
+              .space           = 0,
+              .ignore          = 0,
+              .rsvd            = 0}},
+     "%d,\"%s\",\"%s\"",
+     &set_apn_name,
+     &handle_generic_response},
+    // Re-attach to the network
+    {"+CGATT",
+     sizeof("+CGATT") - 1,
+     at_command_type_t::SET,
+     {.bit = {.s3              = 1,
+              .s4              = 1,
+              .download_prompt = 0,
+              .space           = 0,
+              .ignore          = 0,
+              .rsvd            = 0}},
+     "1",
+     &generic_send_command,
+     &handle_generic_response},
+    // Read Activation Status
+    {"+CGACT",
+     sizeof("+CGACT") - 1,
+     at_command_type_t::READ,
+     {.bit = {.s3              = 1,
+              .s4              = 1,
+              .download_prompt = 0,
+              .space           = 0,
+              .ignore          = 0,
+              .rsvd            = 0}},
+     "",
+     &generic_send_command,
+     &handle_cgact_read_response},
+    // Activate an External PDP Context
+    {"+CGACT",
+     sizeof("+CGACT") - 1,
+     at_command_type_t::SET,
+     {.bit = {.s3              = 1,
+              .s4              = 1,
+              .download_prompt = 0,
+              .space           = 0,
+              .ignore          = 0,
+              .rsvd            = 0}},
+     "1,%d",
+     &send_activate_command,
      &handle_cgact_response},
+    // Activate another External PDP Context
+    {"+CGACT",
+     sizeof("+CGACT") - 1,
+     at_command_type_t::SET,
+     {.bit = {.s3              = 1,
+              .s4              = 1,
+              .download_prompt = 0,
+              .space           = 0,
+              .ignore          = 0,
+              .rsvd            = 0}},
+     "1,%d",
+     &send_activate_command,
+     &handle_cgact_response},
+    // Read Activation Status
+    {"+CGACT",
+     sizeof("+CGACT") - 1,
+     at_command_type_t::READ,
+     {.bit = {.s3              = 1,
+              .s4              = 1,
+              .download_prompt = 0,
+              .space           = 0,
+              .ignore          = 0,
+              .rsvd            = 0}},
+     "",
+     &generic_send_command,
+     &handle_cgact_read_response},
 };
 
 /**
@@ -2301,7 +2464,7 @@ static const ublox_command_info_st internal_pdp_apn_sequence[] = {
               .ignore          = 0,
               .rsvd            = 0}},
      "0,1,\"%s\"",
-     &set_apn_name,
+     &set_internal_apn_name,
      &handle_generic_response},
     // Activate Internal PDP Context
     {"+UPSDA",
@@ -2406,7 +2569,7 @@ static const ublox_command_info_st test_sequence[] = {
               .space = 0,
               .ignore = 0,
               .rsvd = 0}},
-     "0,0,\"/\",\"head.ffs\"",
+     "0,5,\"/post\",\"post.ffs\",\"name_post=MyName&age_post=30\",0",
      &generic_send_command,
      &handle_generic_response},
 #endif
@@ -3206,9 +3369,24 @@ static char          scratch_buffer[BUFF_SIZE];       // Used as intermediate
                                                       // between commands
 
 /**
+ * @brief Indicates whether the registration status is a working status
+ *
+ * @param status the registration status
+ * @return true if the status is a working status
+ * @return false otherwise
+ */
+static bool is_working_network_registration_status(registration_status_t status)
+{
+    return (status != registration_status_t::NOT_REGISTERED) &&
+           (status != registration_status_t::SEARCHING) &&
+           (status != registration_status_t::DENIED) &&
+           (status != registration_status_t::UNKNOWN);
+}
+
+/**
  * @brief Flag the module for reattach
  */
-static void          w_hal_gsm_flag_for_reattach()
+static void w_hal_gsm_flag_for_reattach()
 {
     init_tracker.reattach_needed      = true;
     init_tracker.reattach_needed_time = w_hal_rtc_get_time();
@@ -4062,12 +4240,10 @@ static bool check_pdp_address_valid(char *   p_pdp_address_buffer,
     // These are patterns for IPV4 addresses that are not valid
     const char *p_invalid_patterns[] = {
         "\"\"",                                 // empty string
-        "\"[0\\.]+[\\s\"]",                     // all zeros
         "\"255\\.255\\.255\\.[0-9\\.]+[\\s\"]", // broadcast address
         "\"127\\.[0-9\\.]+[\\s\"]",             // loopback
         "\"169\\.254\\.[0-9\\.]+[\\s\"]",     // automatic private ip addresses
         "\"192\\.168\\.*[\\s\"]",             // private network ip addresses
-        "\"10\\.[0-9\\.]+[\\s\"]",            // test network ip addresses
         "\"172\\.1[6-9]\\.*[\\s\"]",          // private network ip addresses
         "\"172\\.2[0-9]\\.*[\\s\"]",          // private network ip addresses
         "\"172\\.31\\.*[\\s\"]",              // private network ip addresses
@@ -4315,6 +4491,27 @@ static bool is_lara_R6_module()
     SYSTEM_ASSERT_NOT_EQUAL(ublox_info.model_name[0], NULL_TERMINATOR);
 
     match_index = re_match("LARA-R6",
+                           ublox_info.model_name,
+                           sizeof(ublox_info.model_name),
+                           &match_length);
+
+    return (match_index != RE_NO_MATCH_INDEX);
+}
+
+/**
+ * @brief Check if model name is LARA-R6 or LARA-L6
+ *
+ * @return true if model name is LARA-R6 or LARA-L6
+ * @return false otherwise
+ */
+static bool is_lara_R6_L6_module()
+{
+    int match_index;
+    int match_length;
+
+    SYSTEM_ASSERT_NOT_EQUAL(ublox_info.model_name[0], NULL_TERMINATOR);
+
+    match_index = re_match("LARA-[LR]6",
                            ublox_info.model_name,
                            sizeof(ublox_info.model_name),
                            &match_length);
@@ -4607,6 +4804,36 @@ static wHalErrorCode handle_uart_baud_setup_response(char *   p_command_buffer,
         error = w_hal_uart_set_baud_rate(GSM_UART_CHANNEL, baud_rate);
 
         SYSTEM_ASSERT_EQUAL(error, wHalErrorCode::NO_ERROR);
+    }
+
+    return error;
+}
+
+/**
+ * @brief Handler for +CFUN SIM reset command response processing
+ *
+ * @param p_command_buffer the command sent to gsm module
+ * @param command_length the length of the command string
+ * @param p_response_buffer the response from the gsm module
+ * @param response_length the length of the response string
+ * @return wHalErrorCode BUSY if nothing to do, NO_ERROR if successful
+ * response received, GSM_ERROR if error response received,
+ * GSM_UNEXPECTED_RESPONSE if unknown response received
+ */
+static wHalErrorCode handle_cfun_response(char *   p_command_buffer,
+                                          uint32_t command_length,
+                                          char *   p_response_buffer,
+                                          uint32_t response_length)
+{
+    wHalErrorCode error = handle_generic_response(p_command_buffer,
+                                                  command_length,
+                                                  p_response_buffer,
+                                                  response_length);
+
+    if (error == wHalErrorCode::NO_ERROR)
+    {
+        // Wait 1s to allow SIM card to initialize
+        w_hal_system_delay(1);
     }
 
     return error;
@@ -5081,6 +5308,8 @@ static wHalErrorCode handle_cgatt_read_response(char *   p_command_buffer,
                     if (ublox_info.gprs_attachment ==
                         gprs_attachment_t::DETACHED)
                     {
+                        LOG_MSG(TraceFile::W_HAL_GSM_CPP,
+                                "GPRS not attached. Reattaching...\n");
                         w_hal_gsm_flag_for_reattach();
                     }
                 }
@@ -5165,7 +5394,8 @@ static wHalErrorCode handle_cgact_read_response(char *   p_command_buffer,
                 // If we could not parse the pdp context id or it is not the
                 // pdp context that was configured earlier, then break
                 if ((cid == INVALID_PDP_CONTEXT_ID) ||
-                    (cid != DEFAULT_PDP_CONTEXT_ID))
+                    ((cid != DEFAULT_PDP_CONTEXT_ID) &&
+                     (cid != DEFAULT_PDP_CONTEXT_ID_2)))
                 {
                     break;
                 }
@@ -5191,7 +5421,23 @@ static wHalErrorCode handle_cgact_read_response(char *   p_command_buffer,
 
                 int status = atoi(&p_response_buffer[match_index]);
 
-                if (status == 0)
+                if (cid == DEFAULT_PDP_CONTEXT_ID)
+                {
+                    init_tracker.pdp_context_active[0] = (status == 1);
+                }
+                else if (cid == DEFAULT_PDP_CONTEXT_ID_2)
+                {
+                    init_tracker.pdp_context_active[1] = (status == 1);
+                }
+
+                bool all_active = true;
+                for (uint32_t index = 0; index < NUM_USED_PDP_CONTEXTS; index++)
+                {
+                    all_active =
+                        all_active && init_tracker.pdp_context_active[index];
+                }
+
+                if (!all_active)
                 {
                     // Reactivate the pdp context
                     init_tracker.deactivation_needed = false;
@@ -5204,7 +5450,6 @@ static wHalErrorCode handle_cgact_read_response(char *   p_command_buffer,
     return error_code;
 }
 
-#if !(SIMCOM)
 /**
  * @brief Handler for +CGDCONT command response processing
  *
@@ -5269,7 +5514,8 @@ static wHalErrorCode handle_cgdcont_read_response(char *   p_command_buffer,
                 // If we could not parse the pdp context id or it is not the
                 // pdp context that was configured earlier, then break
                 if ((cid == INVALID_PDP_CONTEXT_ID) ||
-                    (cid != DEFAULT_PDP_CONTEXT_ID))
+                    ((cid != DEFAULT_PDP_CONTEXT_ID) &&
+                     (cid != DEFAULT_PDP_CONTEXT_ID_2)))
                 {
                     break;
                 }
@@ -5292,6 +5538,17 @@ static wHalErrorCode handle_cgdcont_read_response(char *   p_command_buffer,
                     break;
                 }
 
+                // Check for PDP context type mismatch
+                bool pdp_type_mismatch = false;
+                if (cid == DEFAULT_PDP_CONTEXT_ID)
+                {
+                    pdp_type_mismatch = (pdp_type != pdp_type_t::IPV4V6);
+                }
+                else if (cid == DEFAULT_PDP_CONTEXT_ID_2)
+                {
+                    pdp_type_mismatch = (pdp_type != pdp_type_t::IPV4);
+                }
+
                 // Skip over PDP context type
                 adjust_string_buffer_position(p_response_buffer,
                                               response_length,
@@ -5300,9 +5557,8 @@ static wHalErrorCode handle_cgdcont_read_response(char *   p_command_buffer,
                 // Skip over spaces and commas
                 skip_comma_spaces(p_response_buffer, response_length);
 
-                // Skip over APN. It was configured on boot, so it should
-                // not have changed.
-                match_index = re_match("\"[^\"]+\"",
+                // Check for APN mismatch
+                match_index = re_match("\"[^\"]*\"",
                                        p_response_buffer,
                                        response_length,
                                        &match_length);
@@ -5310,6 +5566,29 @@ static wHalErrorCode handle_cgdcont_read_response(char *   p_command_buffer,
                 if (match_index == RE_NO_MATCH_INDEX)
                 {
                     break;
+                }
+
+                // Compare APN to see if it is the same as the one that was
+                // configured on boot. If it is not, then we need to
+                // reconfigure the pdp context.
+                bool apn_change_needed =
+                    (strlen(OPERATOR_APNS[static_cast<int>(
+                         init_tracker.operator_type)]) !=
+                     static_cast<size_t>(match_length - 2)) ||
+                    (strncmp(OPERATOR_APNS[static_cast<int>(
+                                 init_tracker.operator_type)],
+                             p_response_buffer + match_index + 1,
+                             match_length - 2) != 0);
+
+                if (cid == DEFAULT_PDP_CONTEXT_ID)
+                {
+                    init_tracker.apn_change_needed[0] =
+                        apn_change_needed || pdp_type_mismatch;
+                }
+                else if (cid == DEFAULT_PDP_CONTEXT_ID_2)
+                {
+                    init_tracker.apn_change_needed[1] =
+                        apn_change_needed || pdp_type_mismatch;
                 }
 
                 // Skip over APN
@@ -5335,6 +5614,9 @@ static wHalErrorCode handle_cgdcont_read_response(char *   p_command_buffer,
                 if (!check_pdp_address_valid(p_response_buffer + match_index,
                                              match_length))
                 {
+                    LOG_MSG(
+                        TraceFile::W_HAL_GSM_CPP,
+                        "Invalid PDP address. Reconfiguring pdp context...\n");
                     init_tracker.deactivation_needed = true;
                     init_tracker.activation_needed   = true;
                 }
@@ -5355,7 +5637,8 @@ static wHalErrorCode handle_cgdcont_read_response(char *   p_command_buffer,
 
     return error_code;
 }
-#else
+
+#if SIMCOM
 /**
  * @brief Handler for +CGPADDR command response processing
  *
@@ -5368,13 +5651,13 @@ static wHalErrorCode handle_cgdcont_read_response(char *   p_command_buffer,
  * GSM_UNEXPECTED_RESPONSE if unknown response received
  * @return wHalErrorCode
  */
-static wHalErrorCode handle_cgpaddr_read_response(char *p_command_buffer,
+static wHalErrorCode handle_cgpaddr_read_response(char *   p_command_buffer,
                                                   uint32_t command_length,
-                                                  char *p_response_buffer,
+                                                  char *   p_response_buffer,
                                                   uint32_t response_length)
 {
     wHalErrorCode error_code = wHalErrorCode::GSM_UNEXPECTED_RESPONSE;
-    bool error_code_valid;
+    bool          error_code_valid;
 
     if (response_precheck(p_response_buffer,
                           response_length,
@@ -5390,8 +5673,8 @@ static wHalErrorCode handle_cgpaddr_read_response(char *p_command_buffer,
             do
             {
                 const char prefix_pattern[] = "\\+CGPADDR\\s*:\\s*";
-                int match_length;
-                int match_index;
+                int        match_length;
+                int        match_index;
 
                 // Check if expected prefix has shown up
                 match_index = re_match(prefix_pattern,
@@ -5445,8 +5728,11 @@ static wHalErrorCode handle_cgpaddr_read_response(char *p_command_buffer,
                 if (!check_pdp_address_valid(p_response_buffer + match_index,
                                              match_length))
                 {
+                    LOG_MSG(
+                        TraceFile::W_HAL_GSM_CPP,
+                        "Invalid PDP address. Reconfiguring pdp context...\n");
                     init_tracker.deactivation_needed = true;
-                    init_tracker.activation_needed = true;
+                    init_tracker.activation_needed   = true;
                 }
 
                 // Don't include quotes in pdp address parsing
@@ -5461,7 +5747,7 @@ static wHalErrorCode handle_cgpaddr_read_response(char *p_command_buffer,
                 ublox_info.pdp_address[match_length] = NULL_TERMINATOR;
 
                 // Wait for OK response
-                error_code = wHalErrorCode::BUSY;
+                error_code                           = wHalErrorCode::BUSY;
             } while (false);
         }
     }
@@ -5499,6 +5785,7 @@ static wHalErrorCode handle_reattach_response(char *   p_command_buffer,
         }
         else
         {
+            LOG_MSG(TraceFile::W_HAL_GSM_CPP, "Reattach failed. Retrying...\n");
             w_hal_gsm_flag_for_reattach();
         }
     }
@@ -5532,10 +5819,29 @@ static wHalErrorCode handle_cgact_response(char *   p_command_buffer,
     {
         if (error == wHalErrorCode::NO_ERROR)
         {
-            init_tracker.activation_error_code = ACTIVATION_ERROR_CODE_NONE;
+            if (init_tracker.activation_error_code ==
+                ACTIVATION_ERROR_CODE_INVALID)
+            {
+                bool all_active = true;
+                for (uint32_t index = 0; index < NUM_USED_PDP_CONTEXTS; index++)
+                {
+                    all_active =
+                        all_active && init_tracker.pdp_context_active[index];
+                }
+
+                // Only set the activation error code to none if all pdp
+                // contexts are active. It should only be set once.
+                if (all_active)
+                {
+                    init_tracker.activation_error_code =
+                        ACTIVATION_ERROR_CODE_NONE;
+                }
+            }
         }
         else
         {
+            LOG_MSG(TraceFile::W_HAL_GSM_CPP,
+                    "PDP context activation failed. Retrying...\n");
             init_tracker.activation_error_code = ACTIVATION_ERROR_CODE_NON_ZERO;
         }
 
@@ -7532,6 +7838,38 @@ static wHalErrorCode check_for_response(ublox_response_func_t response_handler)
 
     if (found_response_terminator)
     {
+#if HAL_GSM_AT_DEBUG
+        char     print_buffer[64];
+        uint32_t strncpy_length =
+            scan_index - command_tracker.response_processed_index;
+
+        // Trim off any trailing S3 or S4 characters
+        while ((strncpy_length > 0) &&
+               ((response_buffer[command_tracker.response_processed_index +
+                                 strncpy_length - 1] == S3_CHARACTER) ||
+                (response_buffer[command_tracker.response_processed_index +
+                                 strncpy_length - 1] == S4_CHARACTER)))
+        {
+            strncpy_length--;
+        }
+
+        if (strncpy_length > sizeof(print_buffer) - 1)
+        {
+            strncpy_length = sizeof(print_buffer) - 1;
+        }
+
+        if (strncpy_length > 0)
+        {
+            // String to print should be greater than 0 and it should
+            strncpy(print_buffer,
+                    &response_buffer[command_tracker.response_processed_index],
+                    strncpy_length);
+            print_buffer[strncpy_length] = NULL_TERMINATOR;
+
+            printf("AT_RSP: %s\n", print_buffer);
+        }
+#endif
+
         response_error = response_handler(
             command_buffer,
             command_tracker.command_buffer_length,
@@ -7799,6 +8137,10 @@ wHalErrorCode send_command(char *            p_command_buffer,
     // against response)
     p_command_buffer[total_size]          = NULL_TERMINATOR;
 
+#if HAL_GSM_AT_DEBUG
+    printf("AT_CMD: %s\n", p_command_buffer);
+#endif
+
     return w_hal_uart_write_data(GSM_UART_CHANNEL,
                                  reinterpret_cast<uint8_t *>(p_command_buffer),
                                  total_size);
@@ -7927,8 +8269,8 @@ disable_message_waiting_urc(char *                       p_command_buffer,
                             uint32_t                     buffer_size,
                             const ublox_command_info_st *p_info)
 {
-    // LARA-R6 does not support MT storage
-    if (is_lara_R6_module())
+    // LARA-L6 and LARA-R6 do not support MT storage
+    if (is_lara_R6_L6_module())
     {
         return wHalErrorCode::GSM_SKIP_COMMAND;
     }
@@ -7957,7 +8299,7 @@ enable_signalling_connection_status(char *   p_command_buffer,
                                     const ublox_command_info_st *p_info)
 {
     // LARA-R2 and SARA do not support +CSCON command
-    if (!is_lara_R6_module())
+    if (!is_lara_R6_L6_module())
     {
         return wHalErrorCode::GSM_SKIP_COMMAND;
     }
@@ -7986,7 +8328,7 @@ static wHalErrorCode send_uart_parity_setup(char *   p_command_buffer,
                                             uint32_t buffer_size,
                                             const ublox_command_info_st *p_info)
 {
-    if (is_lara_R6_module())
+    if (is_lara_R6_L6_module())
     {
         return wHalErrorCode::GSM_SKIP_COMMAND;
     }
@@ -8099,9 +8441,9 @@ send_uband_mask_read_command(char *                       p_command_buffer,
                              uint32_t                     buffer_size,
                              const ublox_command_info_st *p_info)
 {
-    if (!is_lara_R6_module())
+    if (!is_lara_R6_L6_module())
     {
-        // Only LARA-R6 supports this command
+        // Only LARA-L6 and LARA-R6 support this command
         return wHalErrorCode::GSM_SKIP_COMMAND;
     }
     else
@@ -8175,6 +8517,155 @@ send_uband_mask_write_command(char *                       p_command_buffer,
 #endif //!(SIMCOM)
 
 /**
+ * @brief Send detach command to the gsm module over UART
+ *
+ * @param p_command_buffer command write buffer
+ * @param buffer_size size of command buffer in bytes
+ * @param p_info command information to prepare into write buffer
+ * @return wHalErrorCode UART_WRITE_FAILED if failed to write, BUSY if
+ * another write is occurring, UART_WRITE_COMPLETE if write completed,
+ * NO_ERROR otherwise
+ */
+static wHalErrorCode
+init_detach_from_network(char *                       p_command_buffer,
+                         uint32_t                     buffer_size,
+                         const ublox_command_info_st *p_info)
+{
+    uint32_t index;
+
+    // Find an active PDP context with the wrong APN
+    for (index = 0; index < NUM_USED_PDP_CONTEXTS; index++)
+    {
+        if (init_tracker.apn_change_needed[index])
+        {
+
+            break;
+        }
+    }
+
+    // If no PDP context with wrong APN is found, then skip this command
+    if (index == NUM_USED_PDP_CONTEXTS)
+    {
+        return wHalErrorCode::GSM_SKIP_COMMAND;
+    }
+    else
+    {
+        // Send AT+CGATT=0 command
+        return send_command(p_command_buffer,
+                            buffer_size,
+                            p_info->p_command,
+                            p_info->command_length,
+                            p_info->type,
+                            p_info->p_set_value);
+    }
+}
+
+/**
+ * @brief Send activate command to the gsm module over UART
+ *
+ * @param p_command_buffer command write buffer
+ * @param buffer_size size of command buffer in bytes
+ * @param p_info command information to prepare into write buffer
+ * @return wHalErrorCode UART_WRITE_FAILED if failed to write, BUSY if
+ * another write is occurring, UART_WRITE_COMPLETE if write completed,
+ * NO_ERROR otherwise
+ */
+static wHalErrorCode send_activate_command(char *   p_command_buffer,
+                                           uint32_t buffer_size,
+                                           const ublox_command_info_st *p_info)
+{
+    pdp_context_id_t pdp_context_id = INVALID_PDP_CONTEXT_ID;
+
+    // Find an inactive PDP context with the correct APN set
+    for (uint32_t index = 0; index < NUM_USED_PDP_CONTEXTS; index++)
+    {
+        if (!init_tracker.pdp_context_active[index] &&
+            !init_tracker.apn_change_needed[index])
+        {
+            if (index == 0)
+            {
+                pdp_context_id = DEFAULT_PDP_CONTEXT_ID;
+            }
+            else
+            {
+                pdp_context_id = DEFAULT_PDP_CONTEXT_ID_2;
+            }
+
+            init_tracker.pdp_context_active[index] = true;
+
+            break;
+        }
+    }
+
+    if (pdp_context_id == INVALID_PDP_CONTEXT_ID)
+    {
+        return wHalErrorCode::GSM_SKIP_COMMAND;
+    }
+
+    // Send AT+CGACT or AT+UPSDA command
+    return send_command(p_command_buffer,
+                        buffer_size,
+                        p_info->p_command,
+                        p_info->command_length,
+                        p_info->type,
+                        p_info->p_set_value,
+                        static_cast<int>(pdp_context_id));
+}
+
+/**
+ * @brief Send deactivate command to the gsm module over UART
+ *
+ * @param p_command_buffer command write buffer
+ * @param buffer_size size of command buffer in bytes
+ * @param p_info command information to prepare into write buffer
+ * @return wHalErrorCode UART_WRITE_FAILED if failed to write, BUSY if
+ * another write is occurring, UART_WRITE_COMPLETE if write completed,
+ * NO_ERROR otherwise
+ */
+static wHalErrorCode
+send_deactivate_command(char *                       p_command_buffer,
+                        uint32_t                     buffer_size,
+                        const ublox_command_info_st *p_info)
+{
+    pdp_context_id_t pdp_context_id = INVALID_PDP_CONTEXT_ID;
+
+    // Find an active PDP context with the wrong APN
+    for (uint32_t index = 0; index < NUM_USED_PDP_CONTEXTS; index++)
+    {
+        if (init_tracker.pdp_context_active[index] &&
+            init_tracker.apn_change_needed[index])
+        {
+            if (index == 0)
+            {
+                pdp_context_id = DEFAULT_PDP_CONTEXT_ID;
+            }
+            else
+            {
+                pdp_context_id = DEFAULT_PDP_CONTEXT_ID_2;
+            }
+
+            init_tracker.pdp_context_active[index] = false;
+
+            break;
+        }
+    }
+
+    if (pdp_context_id == INVALID_PDP_CONTEXT_ID)
+    {
+        return wHalErrorCode::GSM_SKIP_COMMAND;
+    }
+
+    // Send AT+CGACT or AT+UPSDA command
+    return send_command(p_command_buffer,
+                        buffer_size,
+                        p_info->p_command,
+                        p_info->command_length,
+                        p_info->type,
+                        p_info->p_set_value,
+                        static_cast<int>(pdp_context_id));
+}
+
+/**
  * @brief Set the apn name for the operator
  *
  * @param p_command_buffer command write buffer
@@ -8188,7 +8679,64 @@ static wHalErrorCode set_apn_name(char *                       p_command_buffer,
                                   uint32_t                     buffer_size,
                                   const ublox_command_info_st *p_info)
 {
-    // Send AT+CGDCONT or AT+UPSD command
+    pdp_context_id_t pdp_context_id = INVALID_PDP_CONTEXT_ID;
+
+    for (uint32_t index = 0; index < NUM_USED_PDP_CONTEXTS; index++)
+    {
+        if (!init_tracker.pdp_context_active[index] &&
+            init_tracker.apn_change_needed[index])
+        {
+            if (index == 0)
+            {
+                pdp_context_id = DEFAULT_PDP_CONTEXT_ID;
+            }
+            else
+            {
+                pdp_context_id = DEFAULT_PDP_CONTEXT_ID_2;
+            }
+
+            init_tracker.apn_change_needed[index] = false;
+
+            break;
+        }
+    }
+
+    if (pdp_context_id == INVALID_PDP_CONTEXT_ID)
+    {
+        return wHalErrorCode::GSM_SKIP_COMMAND;
+    }
+
+    const char *const pdp_type_string =
+        (pdp_context_id == DEFAULT_PDP_CONTEXT_ID) ? "IPV4V6" : "IP";
+
+    // Send AT+CGDCONT command
+    return send_command(
+        p_command_buffer,
+        buffer_size,
+        p_info->p_command,
+        p_info->command_length,
+        p_info->type,
+        p_info->p_set_value,
+        static_cast<int>(pdp_context_id),
+        pdp_type_string,
+        OPERATOR_APNS[static_cast<int>(init_tracker.operator_type)]);
+}
+
+/**
+ * @brief Set the internal PDP context apn name for the operator
+ *
+ * @param p_command_buffer command write buffer
+ * @param buffer_size size of command buffer in bytes
+ * @param p_info command information to prepare into write buffer
+ * @return wHalErrorCode UART_WRITE_FAILED if failed to write, BUSY if
+ * another write is occurring, UART_WRITE_COMPLETE if write completed,
+ * NO_ERROR otherwise
+ */
+static wHalErrorCode set_internal_apn_name(char *   p_command_buffer,
+                                           uint32_t buffer_size,
+                                           const ublox_command_info_st *p_info)
+{
+    // Send AT+UPSD command
     return send_command(
         p_command_buffer,
         buffer_size,
@@ -8891,9 +9439,11 @@ send_phone_number_enquiry_command(char *                       p_command_buffer,
                                   uint32_t                     buffer_size,
                                   const ublox_command_info_st *p_info)
 {
+    // FIXME: For airtel, we need to send a USSD string to get the phone
+    // number. But this is not working right now, hence why it is disabled.
+#if 0
     if (!is_lara_R2_module())
     {
-        // TODO: Support other carriers.
         if (init_tracker.operator_type == operator_t::INDIA_AIRTEL)
         {
             return send_command(p_command_buffer,
@@ -8905,6 +9455,7 @@ send_phone_number_enquiry_command(char *                       p_command_buffer,
                                 "1,\"*282#\",15");
         }
     }
+#endif
 
     // Skip sending AT command.
     init_tracker.cusd_done = true;
@@ -9049,7 +9600,7 @@ static void w_hal_gsm_get_runtime_pdp_activation_sequence(
     const ublox_command_info_st *&p_apn_sequence,
     uint32_t &                    num_commands_in_apn_sequence)
 {
-    if (is_lara_R6_module())
+    if (is_lara_R6_L6_module())
     {
         p_apn_sequence = external_pdp_activation_sequence;
         num_commands_in_apn_sequence =
@@ -9412,10 +9963,15 @@ wHalErrorCode w_hal_gsm_init(DeviceConfig::config_page_st &device_config)
     internal_command_sequence_tracker.last_time.invalidate();
 
     init_tracker.activation_error_code = 0;
-    init_tracker.done                  = false;
-    init_tracker.deactivation_needed   = false;
-    init_tracker.activation_needed     = true; // First time activation
-    init_tracker.reattach_needed       = false;
+    for (uint32_t index = 0; index < NUM_USED_PDP_CONTEXTS; index++)
+    {
+        init_tracker.apn_change_needed[index]  = false;
+        init_tracker.pdp_context_active[index] = false;
+    }
+    init_tracker.done                = false;
+    init_tracker.deactivation_needed = false;
+    init_tracker.activation_needed   = true; // First time activation
+    init_tracker.reattach_needed     = false;
     init_tracker.reattach_needed_time.invalidate();
     init_tracker.current_sms_cleanup_index = INVALID_SMS_INDEX;
     init_tracker.gsm_sleep_flag            = false;
@@ -9606,10 +10162,8 @@ wHalErrorCode w_hal_gsm_init(DeviceConfig::config_page_st &device_config)
             (strlen(ublox_info.operator_name) > 0) &&
             ((TIME_BASE_YEAR + static_cast<uint32_t>(tm_struct.tm_year)) >
              2022) &&
-            ((ublox_info.network.registration_status ==
-              registration_status_t::REGISTERED) ||
-             (ublox_info.network.registration_status ==
-              registration_status_t::ROAMING)) &&
+            is_working_network_registration_status(
+                ublox_info.network.registration_status) &&
             (init_tracker.operator_type != operator_t::NUM_OPERATORS) &&
             (!is_lara_R6_module() ||
              ((init_tracker.lte_bands.mask1 ==
@@ -9632,7 +10186,8 @@ wHalErrorCode w_hal_gsm_init(DeviceConfig::config_page_st &device_config)
 
         w_hal_gsm_send_internal_sequence(true);
 
-        // Wait for URC
+        // Wait for URC to indicate device is not registered
+        // to any network.
         while (ublox_info.network.registration_status !=
                registration_status_t::NOT_REGISTERED)
         {
@@ -9660,19 +10215,24 @@ wHalErrorCode w_hal_gsm_init(DeviceConfig::config_page_st &device_config)
                                                     MSEC_PER_SEC / delay_ms;
              delay_index++)
         {
-            if (((ublox_info.network.registration_status ==
-                  registration_status_t::REGISTERED) ||
-                 (ublox_info.network.registration_status ==
-                  registration_status_t::ROAMING)) &&
-                ((ublox_info.gprs_network.registration_status ==
-                  registration_status_t::REGISTERED) ||
-                 (ublox_info.gprs_network.registration_status ==
-                  registration_status_t::ROAMING)) &&
+            if (is_working_network_registration_status(
+                    ublox_info.network.registration_status) &&
                 ((device_config.transmission_mode ==
                   DeviceConfig::transmission_mode_t::MODE_2G) ||
-                 (ublox_info.eps_network.registration_status ==
-                  registration_status_t::REGISTERED)))
+                 is_working_network_registration_status(
+                     ublox_info.eps_network.registration_status)))
             {
+                if (!is_working_network_registration_status(
+                        ublox_info.gprs_network.registration_status))
+                {
+                    // GPRS is not an absolute requirement, but if it
+                    // is not registered, then log it
+                    LOG_MSG_WITH_ARGS(
+                        TraceFile::W_HAL_GSM_CPP,
+                        "Unexpected GPRS network registration status: %d\n",
+                        ublox_info.gprs_network.registration_status);
+                }
+
                 break;
             }
 
