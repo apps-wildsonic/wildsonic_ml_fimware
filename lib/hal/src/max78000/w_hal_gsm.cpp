@@ -746,6 +746,8 @@ struct init_tracker_st
     band_mask_st lte_bands;             // Current lte band configuration
     bool         apn_change_needed[NUM_USED_PDP_CONTEXTS];  // Indicates if APN
                                                             // change is needed
+    bool         pdp_context_exists[NUM_USED_PDP_CONTEXTS]; // Indicates if PDP
+                                                            // context exists
     bool         pdp_context_active[NUM_USED_PDP_CONTEXTS]; // Indicates if PDP
                                                             // context is active
     bool         has_files_to_delete;       // Indicates the file system
@@ -2195,7 +2197,7 @@ static const ublox_command_info_st external_pdp_activation_sequence[] = {
  * module for external pdp context
  */
 static const ublox_command_info_st external_pdp_apn_sequence[] = {
-    // Check which profile needs an APN change
+    // Check which profile needs an APN change or needs to be set up
     {"+CGDCONT",
      sizeof("+CGDCONT") - 1,
      at_command_type_t::READ,
@@ -5400,6 +5402,15 @@ static wHalErrorCode handle_cgact_read_response(char *   p_command_buffer,
                     break;
                 }
 
+                if (cid == DEFAULT_PDP_CONTEXT_ID)
+                {
+                    init_tracker.pdp_context_exists[0] = true;
+                }
+                else if (cid == DEFAULT_PDP_CONTEXT_ID_2)
+                {
+                    init_tracker.pdp_context_exists[1] = true;
+                }
+
                 // Skip over PDP context ID
                 adjust_string_buffer_position(p_response_buffer,
                                               response_length,
@@ -5520,6 +5531,15 @@ static wHalErrorCode handle_cgdcont_read_response(char *   p_command_buffer,
                     break;
                 }
 
+                if (cid == DEFAULT_PDP_CONTEXT_ID)
+                {
+                    init_tracker.pdp_context_exists[0] = true;
+                }
+                else if (cid == DEFAULT_PDP_CONTEXT_ID_2)
+                {
+                    init_tracker.pdp_context_exists[1] = true;
+                }
+
                 // Skip over PDP context ID
                 adjust_string_buffer_position(p_response_buffer,
                                               response_length,
@@ -5538,15 +5558,20 @@ static wHalErrorCode handle_cgdcont_read_response(char *   p_command_buffer,
                     break;
                 }
 
-                // Check for PDP context type mismatch
+                // Check for PDP context type mismatch.
+                // If the current pdp type is unexpected, then we need to
+                // reconfigure the pdp context. Set the flag to indicate
+                // that we need to reconfigure the pdp context.
                 bool pdp_type_mismatch = false;
                 if (cid == DEFAULT_PDP_CONTEXT_ID)
                 {
                     pdp_type_mismatch = (pdp_type != pdp_type_t::IPV4V6);
+                    init_tracker.apn_change_needed[0] = pdp_type_mismatch;
                 }
                 else if (cid == DEFAULT_PDP_CONTEXT_ID_2)
                 {
                     pdp_type_mismatch = (pdp_type != pdp_type_t::IPV4);
+                    init_tracker.apn_change_needed[1] = pdp_type_mismatch;
                 }
 
                 // Skip over PDP context type
@@ -5580,6 +5605,8 @@ static wHalErrorCode handle_cgdcont_read_response(char *   p_command_buffer,
                              p_response_buffer + match_index + 1,
                              match_length - 2) != 0);
 
+                // If the APN is different or the pdp type is different,
+                // then we need to reconfigure the pdp context
                 if (cid == DEFAULT_PDP_CONTEXT_ID)
                 {
                     init_tracker.apn_change_needed[0] =
@@ -8536,7 +8563,8 @@ init_detach_from_network(char *                       p_command_buffer,
     // Find an active PDP context with the wrong APN
     for (index = 0; index < NUM_USED_PDP_CONTEXTS; index++)
     {
-        if (init_tracker.apn_change_needed[index])
+        if (!init_tracker.pdp_context_exists[index] &&
+            init_tracker.apn_change_needed[index])
         {
 
             break;
@@ -8579,7 +8607,8 @@ static wHalErrorCode send_activate_command(char *   p_command_buffer,
     // Find an inactive PDP context with the correct APN set
     for (uint32_t index = 0; index < NUM_USED_PDP_CONTEXTS; index++)
     {
-        if (!init_tracker.pdp_context_active[index] &&
+        if (init_tracker.pdp_context_exists[index] &&
+            !init_tracker.pdp_context_active[index] &&
             !init_tracker.apn_change_needed[index])
         {
             if (index == 0)
@@ -8632,7 +8661,8 @@ send_deactivate_command(char *                       p_command_buffer,
     // Find an active PDP context with the wrong APN
     for (uint32_t index = 0; index < NUM_USED_PDP_CONTEXTS; index++)
     {
-        if (init_tracker.pdp_context_active[index] &&
+        if (init_tracker.pdp_context_exists[index] &&
+            init_tracker.pdp_context_active[index] &&
             init_tracker.apn_change_needed[index])
         {
             if (index == 0)
@@ -8683,8 +8713,9 @@ static wHalErrorCode set_apn_name(char *                       p_command_buffer,
 
     for (uint32_t index = 0; index < NUM_USED_PDP_CONTEXTS; index++)
     {
-        if (!init_tracker.pdp_context_active[index] &&
-            init_tracker.apn_change_needed[index])
+        if (!init_tracker.pdp_context_exists[index] ||
+            (!init_tracker.pdp_context_active[index] &&
+             init_tracker.apn_change_needed[index]))
         {
             if (index == 0)
             {
@@ -8695,7 +8726,8 @@ static wHalErrorCode set_apn_name(char *                       p_command_buffer,
                 pdp_context_id = DEFAULT_PDP_CONTEXT_ID_2;
             }
 
-            init_tracker.apn_change_needed[index] = false;
+            init_tracker.pdp_context_exists[index] = true;
+            init_tracker.apn_change_needed[index]  = false;
 
             break;
         }
@@ -9966,6 +9998,7 @@ wHalErrorCode w_hal_gsm_init(DeviceConfig::config_page_st &device_config)
     for (uint32_t index = 0; index < NUM_USED_PDP_CONTEXTS; index++)
     {
         init_tracker.apn_change_needed[index]  = false;
+        init_tracker.pdp_context_exists[index] = false;
         init_tracker.pdp_context_active[index] = false;
     }
     init_tracker.done                = false;
