@@ -295,9 +295,18 @@ class w_hal_rtc_time_st
  * RTC initialization
  *
  * @param p_time time variable to update
+ * @param p_time_update flag to indicate time updated
  * @return wHalErrorCode error code if failure, NO_ERROR if successful
  */
-wHalErrorCode w_hal_rtc_init(w_hal_rtc_time_st *p_time);
+wHalErrorCode w_hal_rtc_init(w_hal_rtc_time_st *p_time,
+                             uint32_t *         p_time_update);
+
+/**
+ * @brief RTC post initialization
+ *
+ * @return wHalErrorCode NO_ERROR if successful, error code otherwise
+ */
+wHalErrorCode w_hal_rtc_post_init();
 
 /**
  * @brief

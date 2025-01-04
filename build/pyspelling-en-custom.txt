@@ -138,7 +138,9 @@ lte
 lteq
 mcc
 mclk
+mcp
 mcu
+mday
 mem
 memcpy
 mgmt
@@ -147,9 +149,11 @@ mikroe
 miso
 mm
 mnc
+mon
 mosi
 msb
 msg
+mth
 MTWRFSU
 mxc
 namespace
@@ -186,6 +190,7 @@ rsrq
 rssa
 rssi
 rtc
+rtcwkday
 rts
 rx
 rxqual
@@ -221,6 +226,7 @@ tcp
 teardown
 Teensy
 timeofday
+tm
 tmobile
 todo
 tparam
@@ -266,8 +272,10 @@ vtable
 wakeup
 wav
 wavfile
+wday
 WF
 whal
+wkday
 wildsonic
 writeable
 ws

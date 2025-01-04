@@ -1,22 +1,35 @@
 #include "w_hal_rtc.hpp"
 
 // pointer to time variable to update
-static w_hal_rtc_time_st *p_current_time = nullptr;
+static w_hal_rtc_time_st *p_current_time        = nullptr;
+static uint32_t *         p_current_time_update = nullptr;
 
 /**
  * @brief
  * RTC initialization
  *
  * @param p_time time variable to update
+ * @param p_time_update flag to indicate time updated
  * @return wHalErrorCode error code if failure, NO_ERROR if successful
  */
-wHalErrorCode             w_hal_rtc_init(w_hal_rtc_time_st *p_time)
+wHalErrorCode w_hal_rtc_init(w_hal_rtc_time_st *p_time, uint32_t *p_time_update)
 {
     // Save pointer
-    p_current_time = p_time;
+    p_current_time        = p_time;
+    p_current_time_update = p_time_update;
     p_time->clear();
     p_time->time_seconds = time(0);
 
+    return wHalErrorCode::NO_ERROR;
+}
+
+/**
+ * @brief RTC post initialization
+ *
+ * @return wHalErrorCode NO_ERROR if successful, error code otherwise
+ */
+wHalErrorCode w_hal_rtc_post_init()
+{
     return wHalErrorCode::NO_ERROR;
 }
 

@@ -61,6 +61,10 @@ endif
 ifeq "$(OCM_PERIPHERAL)" ""
 OCM_PERIPHERAL=is66wvs
 endif
+# options: none, mcp7940n
+ifeq "$(RTC_PERIPHERAL)" ""
+RTC_PERIPHERAL=mcp7940n
+endif
 endif
 
 ifeq "$(BOARD)" "FTHR_RevA"
@@ -84,12 +88,14 @@ WHAL_PERIPHERAL_PATH=../lib/hal/src/peripheral/
 WHAL_I2S_PERIPHERAL_FILE=$(WHAL_PERIPHERAL_PATH)w_hal_i2s_$(I2S_PERIPHERAL).cpp
 WHAL_OCM_PERIPHERAL_COMMON=$(WHAL_PERIPHERAL_PATH)w_hal_ocm_common.cpp
 WHAL_OCM_PERIPHERAL_FILE=$(WHAL_PERIPHERAL_PATH)w_hal_ocm_$(OCM_PERIPHERAL).cpp
+WHAL_RTC_PERIPHERAL_FILE=$(WHAL_PERIPHERAL_PATH)w_hal_rtc_$(RTC_PERIPHERAL).cpp
 
 # Source files for this test (add path to VPATH below)
 SRCS=$(PROJ_CXX_FILES)
 SRCS+=$(wildcard $(WHAL_PATH)*.cpp)
 SRCS+=$(WHAL_I2S_PERIPHERAL_FILE)
 SRCS+=$(WHAL_OCM_PERIPHERAL_COMMON) $(WHAL_OCM_PERIPHERAL_FILE)
+SRCS+=$(WHAL_RTC_PERIPHERAL_FILE)
 # Where to find source files for this test
 VPATH=$(PROJ_FOLDERS)
 VPATH+=$(WHAL_PATH)

@@ -57,7 +57,9 @@ static void hal_boot_init()
 {
     wHalErrorCode error_code;
 
-    error_code = w_hal_system_init(*DeviceConfig::p_page, &shared_glbl.time);
+    error_code = w_hal_system_init(*DeviceConfig::p_page,
+                                   &shared_glbl.time,
+                                   &shared_glbl.time_updated);
     SYSTEM_ASSERT_EQUAL(error_code, wHalErrorCode::NO_ERROR);
 
 #if __CORE__ == COMM_CORE
@@ -108,7 +110,9 @@ static void hal_init()
 
     // This function is called for Core 0 in function hal_boot_init()
 #if __CORE__ != CORE_0
-    error_code = w_hal_system_init(*DeviceConfig::p_page, &shared_glbl.time);
+    error_code = w_hal_system_init(*DeviceConfig::p_page,
+                                   &shared_glbl.time,
+                                   &shared_glbl.time_updated);
     SYSTEM_ASSERT_EQUAL(error_code, wHalErrorCode::NO_ERROR);
 #endif
 
@@ -200,6 +204,7 @@ static void initialize()
     // This needs to be done before HAL initialization since RTC needs an
     // initial time value
     shared_glbl.time                = DeviceConfig::get_minimum_start_time();
+    shared_glbl.time_updated        = 0;
     shared_glbl.shutdown_stage      = shutdown_stage_t::NONE;
     shared_glbl.reboot_flag         = false;
     shared_glbl.save_config_flag    = false;

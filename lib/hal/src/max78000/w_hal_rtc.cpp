@@ -1,5 +1,6 @@
 #include "w_hal_rtc.hpp"
 #include "w_hal_error_code.hpp"
+#include "w_hal_rtc_internal.hpp"
 #include "w_hal_system.hpp"
 
 #include "trace.hpp"
@@ -23,7 +24,8 @@ static const uint32_t SUBSECOND_NSEC_0 =
     NANOSECONDS_PER_SECOND / ALARMS_PER_SECOND;
 
 // pointer to time variable to update
-static w_hal_rtc_time_st *p_current_time = nullptr;
+static w_hal_rtc_time_st *p_current_time        = nullptr;
+static uint32_t *         p_current_time_update = nullptr;
 
 #if __CORE__ == RTC_CORE
 
@@ -61,17 +63,33 @@ extern "C" void __attribute__((interrupt("machine"))) RTC_IRQHandler(void)
  * RTC initialization
  *
  * @param p_time time variable to update
+ * @param p_time_update flag to indicate time updated
  * @return wHalErrorCode error code if failure, NO_ERROR if successful
  */
-wHalErrorCode w_hal_rtc_init(w_hal_rtc_time_st *p_time)
+wHalErrorCode w_hal_rtc_init(w_hal_rtc_time_st *p_time, uint32_t *p_time_update)
 {
     // Save pointer
-    p_current_time = p_time;
+    p_current_time        = p_time;
+    p_current_time_update = p_time_update;
 
 #if __CORE__ == RTC_CORE
 
     // stop all interrupts while setting up RTC
     __disable_irq();
+
+    wHalErrorCode peripheral_init_error =
+        w_hal_rtc_init_peripheral(*p_current_time);
+    if (peripheral_init_error != wHalErrorCode::NO_ERROR &&
+        peripheral_init_error != wHalErrorCode::RTC_TIME_UPDATED)
+    {
+        LOG_MSG_WITH_ARGS(
+            TraceFile::W_HAL_RTC_CPP,
+            "Failed RTC peripheral initialization with errorcode: %d\n",
+            static_cast<int>(peripheral_init_error));
+        return peripheral_init_error;
+    }
+
+    *p_current_time_update = 0;
 
     if (MXC_RTC_Init(0, 0) != E_NO_ERROR)
     {
@@ -116,9 +134,47 @@ wHalErrorCode w_hal_rtc_init(w_hal_rtc_time_st *p_time)
         return wHalErrorCode::RTC_INITIALISATION_FAILED;
     }
 
+    if (peripheral_init_error == wHalErrorCode::RTC_TIME_UPDATED)
+    {
+        LOG_MSG(TraceFile::W_HAL_RTC_CPP, "Using time from External RTC\n");
+    }
+
+    tm time_struct = {0};
+    gmtime_r(&p_current_time->time_seconds, &time_struct);
+    LOG_MSG_WITH_ARGS(TraceFile::W_HAL_RTC_CPP,
+                      "RTC Time: %04d-%02d-%02d %02d:%02d:%02d\n",
+                      time_struct.tm_year + TIME_BASE_YEAR,
+                      time_struct.tm_mon + TIME_BASE_MONTH,
+                      time_struct.tm_mday,
+                      time_struct.tm_hour,
+                      time_struct.tm_min,
+                      time_struct.tm_sec);
 #endif // __CORE__ == RTC_CORE
 
     return wHalErrorCode::NO_ERROR;
+}
+
+/**
+ * @brief RTC post initialization
+ *
+ * @return wHalErrorCode NO_ERROR if successful, error code otherwise
+ */
+wHalErrorCode w_hal_rtc_post_init()
+{
+#if __CORE__ == RTC_CORE
+    // If the time has been updated, update the RTC time on the RTC core
+    if (*p_current_time_update)
+    {
+        // Clear the flag to indicate that the time has been updated in the RTC
+        // core
+        *p_current_time_update = 0;
+        return w_hal_rtc_peripheral_set_time(*p_current_time);
+    }
+    else
+#endif // __CORE__ == RTC_CORE
+    {
+        return wHalErrorCode::NO_ERROR;
+    }
 }
 
 /**
@@ -130,6 +186,8 @@ wHalErrorCode w_hal_rtc_init(w_hal_rtc_time_st *p_time)
  */
 wHalErrorCode w_hal_rtc_set_time(w_hal_rtc_time_st &time)
 {
+    wHalErrorCode error = wHalErrorCode::NO_ERROR;
+
     // Disable alarm before setting it up
     if (MXC_RTC_DisableInt(MXC_F_RTC_CTRL_SSEC_ALARM_IE) == E_BUSY)
     {
@@ -146,6 +204,16 @@ wHalErrorCode w_hal_rtc_set_time(w_hal_rtc_time_st &time)
 
     *p_current_time = time;
 
+#if __CORE__ == RTC_CORE
+    // Set the time on the RTC core
+    *p_current_time_update = 0;
+    error                  = w_hal_rtc_peripheral_set_time(*p_current_time);
+#else
+    // Set a flag to indicate that the time has been updated
+    // This will be used to update the RTC time on the RTC core
+    *p_current_time_update = 1;
+#endif
+
     // Re-enable interrupts
     __enable_irq();
 
@@ -155,7 +223,7 @@ wHalErrorCode w_hal_rtc_set_time(w_hal_rtc_time_st &time)
         return wHalErrorCode::BUSY;
     }
 
-    return wHalErrorCode::NO_ERROR;
+    return error;
 }
 
 /**

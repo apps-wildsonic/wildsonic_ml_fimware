@@ -124,6 +124,11 @@ struct shared_t
                                                        // message arrays
                                                        // and queues
     w_hal_rtc_time_st            time;                 // current time
+    uint32_t                     time_updated;         // flag to indicate time
+                                                       // has been updated in
+                                                       // this structure and
+                                                       // needs to be updated
+                                                       // in the RTC.
     uint32_t                     external_memory_size; // external memory size
     int                          core_init_done[NUM_CORES];
     int                          core_tasks_done[NUM_CORES];

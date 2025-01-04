@@ -20,12 +20,14 @@ wHalErrorCode w_hal_system_reset()
  *
  * @param device_config device configuration
  * @param p_time time variable to update
+ * @param p_time_update flag to indicate time updated
  * @return wHalErrorCode error code if failure, NO_ERROR if successful
  */
 wHalErrorCode w_hal_system_init(DeviceConfig::config_page_st &device_config,
-                                w_hal_rtc_time_st *           p_time)
+                                w_hal_rtc_time_st *           p_time,
+                                uint32_t *                    p_time_update)
 {
-    return w_hal_rtc_init(p_time);
+    return w_hal_rtc_init(p_time, p_time_update);
 }
 
 /**
