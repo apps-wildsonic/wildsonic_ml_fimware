@@ -1054,11 +1054,13 @@ void static set_biquad_filter_coef(biquad_filter_st &biquad_filter)
  * @brief Initialization sequence for I2S Peripheral
  *
  * @param device_config [in]: device configuration
+ * @param input_source [in]: input source for I2S peripheral
  *
  * @return wHalErrorCode error code
  */
 wHalErrorCode
-w_hal_i2s_init_peripheral(DeviceConfig::config_page_st &device_config)
+w_hal_i2s_init_peripheral(DeviceConfig::config_page_st &device_config,
+                          i2s_peripheral_input_source_t input_source)
 {
     wHalErrorCode error = w_hal_i2s_power_peripheral(true);
     if (error != wHalErrorCode::NO_ERROR)
@@ -1124,9 +1126,18 @@ w_hal_i2s_init_peripheral(DeviceConfig::config_page_st &device_config)
     chip_ana_ctrl.dw              = 0;
     chip_ana_ctrl.bits.mute_adc   = 1;
     chip_ana_ctrl.bits.en_zcd_adc = 1;
-    chip_ana_ctrl.bits.select_adc = 1;
-    chip_ana_ctrl.bits.mute_hp    = 1;
-    chip_ana_ctrl.bits.mute_lo    = 1;
+    if (input_source == i2s_peripheral_input_source_t::MIC)
+    {
+        chip_ana_ctrl.bits.select_adc = 0; // Select mic in as input
+    }
+    else
+    {
+        SYSTEM_ASSERT_EQUAL(input_source,
+                            i2s_peripheral_input_source_t::LINE_IN);
+        chip_ana_ctrl.bits.select_adc = 1; // Select line in as input
+    }
+    chip_ana_ctrl.bits.mute_hp = 1;
+    chip_ana_ctrl.bits.mute_lo = 1;
     i2c_write(SGTL5000_CMD::CHIP_ANA_CTRL, chip_ana_ctrl.dw);
 
     // Enable mic bias
@@ -1134,6 +1145,12 @@ w_hal_i2s_init_peripheral(DeviceConfig::config_page_st &device_config)
     chip_mic_ctrl.dw                 = 0;
     chip_mic_ctrl.bits.bias_resistor = 0x02;
     chip_mic_ctrl.bits.bias_volt     = 0x07;
+    if (input_source == i2s_peripheral_input_source_t::MIC)
+    {
+        // Mic preamp gain:
+        // 0x0 = 0 dB, 0x1 = +20 dB, 0x2 = +30 dB, 0x3 = +40 dB
+        chip_mic_ctrl.bits.gain = 0x02; // 30dB
+    }
     i2c_write(SGTL5000_CMD::CHIP_MIC_CTRL, chip_mic_ctrl.dw);
 
     if (I2S_PERIPHERAL_MASTER)

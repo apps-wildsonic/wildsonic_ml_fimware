@@ -743,7 +743,15 @@ wHalErrorCode w_hal_i2s_init(DeviceConfig::config_page_st &device_config)
     dropped_samples_for_print = 0;
     last_dropped_print_time   = 0;
 
-    wHalErrorCode error       = w_hal_i2s_init_peripheral(device_config);
+    i2s_peripheral_input_source_t input_source;
+#if defined(BOARD_WS_Rev1) && (BOARD_REVISION >= 5)
+    input_source = i2s_peripheral_input_source_t::MIC;
+#else
+    input_source          = i2s_peripheral_input_source_t::LINE_IN;
+#endif
+
+    wHalErrorCode error =
+        w_hal_i2s_init_peripheral(device_config, input_source);
 
     if (error != wHalErrorCode::NO_ERROR)
     {
@@ -1480,6 +1488,30 @@ w_hal_i2s_validate_config(DeviceConfig::config_page_st &device_config, bool fix)
             }
         }
     }
+
+#if defined(BOARD_WS_Rev1) && (BOARD_REVISION >= 5)
+    // Only mono audio is supported
+    if (device_config.num_audio_channels != 1)
+    {
+        if (fix)
+        {
+            LOG_MSG_WITH_ARGS(TraceFile::W_HAL_I2S_SGTL_CPP,
+                              "Number of audio channels %d must be 1. "
+                              "Setting to 1\n",
+                              device_config.num_audio_channels);
+
+            device_config.num_audio_channels = 1;
+        }
+        else
+        {
+            LOG_MSG_WITH_ARGS(TraceFile::W_HAL_I2S_SGTL_CPP,
+                              "Number of audio channels %d must be 1\n",
+                              device_config.num_audio_channels);
+
+            return wHalErrorCode::I2S_INVALID_NUM_CHANNELS;
+        }
+    }
+#endif
 
     if (device_config.num_audio_channels == 0)
     {

@@ -175,6 +175,7 @@ pmos
 PN
 por
 pos
+preamp
 ptr
 pwr
 qpi

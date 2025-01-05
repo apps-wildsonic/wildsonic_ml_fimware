@@ -18,11 +18,13 @@
  * @brief Initialization sequence for I2S Peripheral
  *
  * @param device_config [in]: device configuration
+ * @param input_source [in]: input source for I2S peripheral
  *
  * @return wHalErrorCode error code
  */
 wHalErrorCode
-w_hal_i2s_init_peripheral(DeviceConfig::config_page_st &device_config)
+w_hal_i2s_init_peripheral(DeviceConfig::config_page_st &device_config,
+                          i2s_peripheral_input_source_t input_source)
 {
     return w_hal_i2s_power_peripheral(true);
 }

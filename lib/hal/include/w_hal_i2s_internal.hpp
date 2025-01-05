@@ -8,15 +8,24 @@
 constexpr uint32_t CODEC_MCLOCK = 12288000;
 
 /**
+ * @brief I2S peripheral input source
+ */
+enum class i2s_peripheral_input_source_t : uint8_t
+{
+    LINE_IN = 0, // Line-in pins
+    MIC     = 1, // Microphone input pins
+};
+
+/**
  * @brief Correct cutoff frequency to be within the range of sampling rate
  *
  * @param device_config device configuration
  * @param fix : fix the configuration if possible
  * @return wHalErrorCode : return enum type error code value
  */
-wHalErrorCode      w_hal_i2s_validate_cutoff_frequencies(
-         DeviceConfig::config_page_st &device_config,
-         bool                          fix);
+wHalErrorCode w_hal_i2s_validate_cutoff_frequencies(
+    DeviceConfig::config_page_st &device_config,
+    bool                          fix);
 
 /**
  * @brief : Validate the I2S Configuration
@@ -41,11 +50,13 @@ wHalErrorCode w_hal_i2s_power_peripheral(bool on);
  * @brief Initialization sequence for I2S Peripheral
  *
  * @param device_config [in]: device configuration
+ * @param input_source [in]: input source for I2S peripheral
  *
  * @return wHalErrorCode error code
  */
 wHalErrorCode
-     w_hal_i2s_init_peripheral(DeviceConfig::config_page_st &device_config);
+     w_hal_i2s_init_peripheral(DeviceConfig::config_page_st &device_config,
+                               i2s_peripheral_input_source_t input_source);
 
 /**
  * @brief Get I2S Control Bit lengths

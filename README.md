@@ -170,14 +170,23 @@ make clean
 # Build FW for WildSonic Board (default latest revision)
 make -j TARGET=MAX78000 BOARD=WS_Rev1
 
+# Build FW for WildSonic Board (default latest revision) without GSM (Standalone Recorder only)
+make -j TARGET=MAX78000 BOARD=WS_Rev1 COMM_CORE=-1
+
 # Build FW for WildSonic Board older revision (e.g. 1.2)
 make -j TARGET=MAX78000 BOARD=WS_Rev1 BOARD_REVISION=2
 
-# Build FW for WildSonic Board older revision (e.g. 1.2) with Power Card 2.2
-make -j TARGET=MAX78000 BOARD=WS_Rev1 BOARD_REVISION=2 RTC_PERIPHERAL=mcp7940n
+# Build FW for WildSonic Board older revision (e.g. 1.4)
+make -j TARGET=MAX78000 BOARD=WS_Rev1 BOARD_REVISION=4
 
-# Build FW for WildSonic Board 1.4 with Power Card 2.2
-make -j TARGET=MAX78000 BOARD=WS_Rev1 BOARD_REVISION=4 RTC_PERIPHERAL=mcp7940n
+# Build FW for WildSonic Board (default latest revision) with older Power Card (< 2.2)
+make -j TARGET=MAX78000 BOARD=WS_Rev1 RTC_PERIPHERAL=none
+
+# Build FW for WildSonic Board older revision (e.g. 1.2) with older Power Card (< 2.2)
+make -j TARGET=MAX78000 BOARD=WS_Rev1 BOARD_REVISION=2 RTC_PERIPHERAL=none
+
+# Build FW for WildSonic Board older revision (e.g. 1.4) with older Power Card (< 2.2)
+make -j TARGET=MAX78000 BOARD=WS_Rev1 BOARD_REVISION=4 RTC_PERIPHERAL=none
 
 # Build FW for MAX78000 FTHR Board (default uses codec max9867)
 make -j TARGET=MAX78000 BOARD=FTHR_RevA

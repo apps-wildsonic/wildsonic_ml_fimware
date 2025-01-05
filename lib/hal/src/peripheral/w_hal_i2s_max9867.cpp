@@ -238,11 +238,13 @@ static void i2c_write(MAX9867_CMD address, uint8_t word)
  * @brief Initialization sequence for I2S Peripheral
  *
  * @param device_config [in]: device configuration
+ * @param input_source [in]: input source for I2S peripheral
  *
  * @return wHalErrorCode error code
  */
 wHalErrorCode
-w_hal_i2s_init_peripheral(DeviceConfig::config_page_st &device_config)
+w_hal_i2s_init_peripheral(DeviceConfig::config_page_st &device_config,
+                          i2s_peripheral_input_source_t input_source)
 {
     wHalErrorCode error = w_hal_i2c_init(MAX9867_I2C_CHANNEL,
                                          whal_i2c_mode::MASTER,
@@ -303,6 +305,9 @@ w_hal_i2s_init_peripheral(DeviceConfig::config_page_st &device_config)
     interface_mode_low.bits.hizoff = 1;
     interface_mode_low.bits.dly    = 1;
     i2c_write(MAX9867_CMD::INTERFACE_MODE_LOW, interface_mode_low.dw);
+
+    // Analog mic configuration is not implemented
+    SYSTEM_ASSERT_EQUAL(input_source, i2s_peripheral_input_source_t::LINE_IN);
 
     // Enable line-in only to audio input mixer, Disable analog mic
     adc_input_st adc_input;

@@ -18,7 +18,9 @@ CORE=$(CORE_1)
 endif
 
 AUDIO_CORE=$(CORE_0)
+ifeq "$(COMM_CORE)" ""
 COMM_CORE=$(CORE_0)
+endif
 DETECT_CORE=$(INVALID_CORE_NUM)
 OFF_CHIP_MEMORY_CORE=$(CORE_0)
 PM_CORE=$(CORE_0)
@@ -50,7 +52,13 @@ endif
 
 ifeq "$(BOARD)" "WS_Rev1"
 ifeq "$(BOARD_REVISION)" ""
-BOARD_REVISION=4
+BOARD_REVISION=5
+endif
+else
+ifeq "$(BOARD)" "FTHR_RevA"
+ifeq "$(BOARD_REVISION)" ""
+BOARD_REVISION=1
+endif
 endif
 endif
 
@@ -74,6 +82,10 @@ I2S_PERIPHERAL=max9867
 endif
 ifeq "$(OCM_PERIPHERAL)" ""
 OCM_PERIPHERAL=n01s830
+endif
+# No External RTC on FTHR_RevA
+ifeq "$(RTC_PERIPHERAL)" ""
+RTC_PERIPHERAL=none
 endif
 endif
 
