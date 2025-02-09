@@ -27,7 +27,9 @@ wHalErrorCode w_hal_system_init(DeviceConfig::config_page_st &device_config,
                                 w_hal_rtc_time_st *           p_time,
                                 uint32_t *                    p_time_update)
 {
-    return w_hal_rtc_init(p_time, p_time_update);
+    return w_hal_rtc_init(p_time,
+                          p_time_update,
+                          device_config.time_zone_offset);
 }
 
 /**

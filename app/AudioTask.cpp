@@ -86,7 +86,8 @@ void AudioTask::initialize(queues_info_t &queues_info)
         m_comm_hp_request_pool.free(id);
     }
 
-    m_device_params.sample_rate  = DeviceConfig::p_page->sampling_rate;
+    m_device_params.time_zone_offset = DeviceConfig::p_page->time_zone_offset;
+    m_device_params.sample_rate      = DeviceConfig::p_page->sampling_rate;
     m_device_params.sample_width = DeviceConfig::p_page->audio_sampling_width;
     switch (m_device_params.sample_width)
     {
@@ -172,15 +173,16 @@ void AudioTask::initialize(queues_info_t &queues_info)
         tm_struct.tm_mday        = DeviceConfig::p_page->end_date.day;
         m_device_params.end_date = w_hal_rtc_timegm(&tm_struct);
 
-        // End date is inclusive, so add a day
+        // End date is inclusive, so add a day to make it exclusive
         m_device_params.end_date += SECS_PER_DAY;
     }
 
     m_device_params.record_length  = DeviceConfig::p_page->recording_length;
     m_device_params.sleep_interval = DeviceConfig::p_page->sleep_pause_interval;
-    m_device_params.start_time_of_day = DeviceConfig::p_page->start_time_of_day;
-    m_device_params.end_time_of_day   = DeviceConfig::p_page->end_time_of_day;
-    m_device_params.day_of_week_mask  = DeviceConfig::p_page->day_of_week_mask;
+    memcpy(m_device_params.time_of_day_range,
+           DeviceConfig::p_page->time_of_day_range,
+           sizeof(m_device_params.time_of_day_range));
+    m_device_params.day_of_week_mask = DeviceConfig::p_page->day_of_week_mask;
 
     for (uint32_t index = 0; index < MAX_NUM_RECORD_INTERVALS; index++)
     {
@@ -197,7 +199,7 @@ void AudioTask::initialize(queues_info_t &queues_info)
     m_store_record_interval_tracker.record_interval_index  = 0;
 
     m_no_more_record_intervals                             = false;
-    m_first_record_interval_returned                       = false;
+    m_last_calculated_end_time_local.clear();
 
     m_audio_fill_state = audio_fill_state_t::FIRST;
     m_add_buffer_start_time.invalidate();
@@ -244,46 +246,44 @@ void AudioTask::initialize(queues_info_t &queues_info)
 }
 
 /**
- * @brief Calculate the number of samples to record and the number of seconds
- * to sleep before recording.
+ * @brief Find the earliest record interval that is active
+ * and set the active start and end times.
  *
- * @param current_time the reference time for the calculation
- * @param num_samples[out]: number of samples to record
- * @param start_time[out]: start time of the recording
+ * @param start_time_boundary the start time boundary for the search
+ * @param end_time_boundary the end time boundary for the search
+ * @param record_start_time [out] the start time of the earliest active record
+ * interval within the time boundary
+ * @param record_end_time [out] the end time of the earliest active record
+ * interval within the time boundary
+ *
+ * @return true if record start and end times are valid
  */
-void AudioTask::calculate_next_record_length(w_hal_rtc_time_st &current_time,
-                                             uint64_t &         num_samples,
-                                             w_hal_rtc_time_st &start_time)
+bool AudioTask::find_record_interval_from_day_of_week_mask(
+    const w_hal_rtc_time_st &start_time_boundary,
+    const w_hal_rtc_time_st &end_time_boundary,
+    w_hal_rtc_time_st &      record_start_time,
+    w_hal_rtc_time_st &      record_end_time)
 {
-    w_hal_rtc_time_st active_start_time;
-    w_hal_rtc_time_st active_end_time;
-
-    tm                tm_struct;
-
-    active_start_time.clear();
-    active_start_time.time_seconds = m_device_params.start_date;
-
-    active_end_time.clear();
-    active_end_time.time_seconds = m_device_params.end_date;
-
-    if (current_time.time_seconds >= active_start_time.time_seconds)
-    {
-        active_start_time = current_time;
-    }
-
-    if (active_end_time.time_seconds < active_start_time.time_seconds)
-    {
-        active_end_time = active_start_time;
-    }
-
     // See if active range can be shortened due to day of week mask
     if (m_device_params.day_of_week_mask == 0)
     {
-        active_start_time = active_end_time;
+        // Shorten active time to 0
+        record_start_time = end_time_boundary;
+        record_end_time   = end_time_boundary;
+
+        return true;
     }
-    else if (m_device_params.day_of_week_mask != DeviceConfig::FULL_WEEK_MASK)
+    else if (m_device_params.day_of_week_mask == DeviceConfig::FULL_WEEK_MASK)
     {
-        gmtime_r(&active_start_time.time_seconds, &tm_struct);
+        record_start_time = start_time_boundary;
+        record_end_time   = end_time_boundary;
+
+        return true;
+    }
+    else
+    {
+        tm tm_struct;
+        gmtime_r(&start_time_boundary.time_seconds, &tm_struct);
 
         // Lowest bit of mask in device config is Monday
         // Lowest value of weekday in time struct corresponds to
@@ -313,7 +313,7 @@ void AudioTask::calculate_next_record_length(w_hal_rtc_time_st &current_time,
 
         // Based on the first active day in week mask, calculate the
         // start time of the first active day.
-        w_hal_rtc_time_st day_mask_begin_time = active_start_time;
+        w_hal_rtc_time_st day_mask_begin_time = start_time_boundary;
         day_mask_begin_time.time_seconds -= tm_struct.tm_hour * SECS_PER_HR +
                                             tm_struct.tm_min * SECS_PER_MIN +
                                             tm_struct.tm_sec;
@@ -340,100 +340,287 @@ void AudioTask::calculate_next_record_length(w_hal_rtc_time_st &current_time,
         }
 
         // End time is at least the next day
+        SYSTEM_ASSERT_GT(num_consecutive_days, 0);
         w_hal_rtc_time_st day_mask_end_time = day_mask_begin_time;
         day_mask_end_time.time_seconds += num_consecutive_days * SECS_PER_DAY;
 
-        if (day_mask_begin_time > active_start_time)
+        if (day_mask_begin_time > start_time_boundary)
         {
-            active_start_time = day_mask_begin_time;
+            // Shorten active time to the start of the active day
+            record_start_time = day_mask_begin_time;
+        }
+        else
+        {
+            record_start_time = start_time_boundary;
         }
 
-        if (day_mask_end_time < active_end_time)
+        if (day_mask_end_time < end_time_boundary)
         {
-            active_end_time = day_mask_end_time;
+            // Shorten active time to the end of the active day
+            record_end_time = day_mask_end_time;
+        }
+        else
+        {
+            record_end_time = end_time_boundary;
+        }
+
+        return (record_start_time < record_end_time);
+    }
+}
+
+/**
+ * @brief Find the earliest record interval that is active
+ * and set the active start and end times.
+ *
+ * @param start_time_boundary the start time boundary for the search
+ * @param end_time_boundary the end time boundary for the search
+ * @param record_start_time [out] the start time of the earliest active record
+ * interval within the time boundary
+ * @param record_end_time [out] the end time of the earliest active record
+ * interval within the time boundary
+ *
+ * @return true if record start and end times are valid
+ */
+bool AudioTask::find_record_interval_from_time_of_day_ranges(
+    const w_hal_rtc_time_st &start_time_boundary,
+    const w_hal_rtc_time_st &end_time_boundary,
+    w_hal_rtc_time_st &      record_start_time,
+    w_hal_rtc_time_st &      record_end_time)
+{
+    tm tm_struct;
+    gmtime_r(&start_time_boundary.time_seconds, &tm_struct);
+
+    // For the current time interval, calculate what the time would
+    // be if it started at the beginning of the day.
+    w_hal_rtc_time_st active_start_time_day_begin = start_time_boundary;
+
+    active_start_time_day_begin.time_seconds -=
+        tm_struct.tm_hour * SECS_PER_HR + tm_struct.tm_min * SECS_PER_MIN +
+        tm_struct.tm_sec;
+    active_start_time_day_begin.time_nanoseconds = 0;
+
+    uint32_t num_valid_time_of_day_ranges;
+    for (num_valid_time_of_day_ranges = 0;
+         num_valid_time_of_day_ranges < MAX_SCHEDULE_TIME_OF_DAY_RANGES;
+         num_valid_time_of_day_ranges++)
+    {
+        if (!DeviceConfig::is_valid_time_of_day_range(
+                m_device_params
+                    .time_of_day_range[num_valid_time_of_day_ranges]))
+        {
+            break;
         }
     }
 
-    if ((m_device_params.start_time_of_day > 0) ||
-        (m_device_params.end_time_of_day < SECS_PER_DAY))
+    if (num_valid_time_of_day_ranges == 0)
     {
-        gmtime_r(&active_start_time.time_seconds, &tm_struct);
+        // If there were no valid time of day ranges, then
+        // the active time is the entire day.
+        record_start_time = start_time_boundary;
+        record_end_time   = end_time_boundary;
 
-        w_hal_rtc_time_st active_start_time_day_begin = active_start_time;
-        active_start_time_day_begin.time_seconds -=
-            tm_struct.tm_hour * SECS_PER_HR + tm_struct.tm_min * SECS_PER_MIN +
-            tm_struct.tm_sec;
-        active_start_time_day_begin.time_nanoseconds = 0;
-
-        w_hal_rtc_time_st active_time_interval_start =
-            active_start_time_day_begin;
-        active_time_interval_start.time_seconds +=
-            m_device_params.start_time_of_day;
-        if (active_time_interval_start > active_start_time)
-        {
-            active_start_time = active_time_interval_start;
-        }
-
-        w_hal_rtc_time_st active_time_interval_end =
-            active_start_time_day_begin;
-        active_time_interval_end.time_seconds +=
-            m_device_params.end_time_of_day;
-        if (active_time_interval_end < active_end_time)
-        {
-            active_end_time = active_time_interval_end;
-        }
+        return true;
     }
 
-    if (m_device_params.sleep_interval > 0)
+    // Default result is no active time
+    record_start_time = record_end_time = end_time_boundary;
+
+    // It is assumed that the time of day ranges are sorted in ascending
+    // order by start time of day and non-overlapping.
+    // Check overlap over a 2-day period just in case the start time boundary
+    // is past any configured end time of day.
+    for (uint32_t day_index = 0; day_index < 2; day_index++)
     {
-        // If the first record interval has not been returned yet,
-        // then start immediately.
-        if (m_first_record_interval_returned)
+        for (uint32_t index = 0; index < num_valid_time_of_day_ranges; index++)
         {
-            // Delay start time by sleep interval
-            active_start_time.time_seconds += m_device_params.sleep_interval;
-        }
+            // Then add the start time of day to the beginning of the day.
+            w_hal_rtc_time_st active_time_interval_start =
+                active_start_time_day_begin;
+            active_time_interval_start.time_seconds += day_index * SECS_PER_DAY;
+            active_time_interval_start.time_seconds +=
+                m_device_params.time_of_day_range[index].start_second;
 
-        if (active_end_time > active_start_time)
-        {
-            // Shorten active time to record length
-            w_hal_rtc_time_delta_st time_delta;
-            active_end_time.subtract(active_start_time, time_delta);
+            // Then add the end time of day to the beginning of the day.
+            w_hal_rtc_time_st active_time_interval_end =
+                active_start_time_day_begin;
+            active_time_interval_end.time_seconds += day_index * SECS_PER_DAY;
+            active_time_interval_end.time_seconds +=
+                m_device_params.time_of_day_range[index].end_second;
 
-            if (time_delta.seconds >= m_device_params.record_length)
+            // Check for non-zero overlap between active time-of-day interval
+            // and (active start time, active end time).
+            if (active_time_interval_start < end_time_boundary &&
+                active_time_interval_end > start_time_boundary)
             {
-                active_end_time.time_seconds = active_start_time.time_seconds +
-                                               m_device_params.record_length;
-                active_end_time.time_nanoseconds =
-                    active_start_time.time_nanoseconds;
+                // Shorten active time to the overlapping time period
+                if (active_time_interval_start > start_time_boundary)
+                {
+                    // clip to start of active time interval
+                    record_start_time = active_time_interval_start;
+                }
+                else
+                {
+                    record_start_time = start_time_boundary;
+                }
+
+                if (active_time_interval_end < end_time_boundary)
+                {
+                    // clip to end of active time interval
+                    record_end_time = active_time_interval_end;
+                }
+                else
+                {
+                    record_end_time = end_time_boundary;
+                }
+
+                return true;
             }
         }
     }
 
-    SYSTEM_ASSERT_LTEQ(current_time.time_seconds,
-                       active_start_time.time_seconds);
+    return false;
+}
 
-    if (active_end_time <= active_start_time)
+/**
+ * @brief Calculate the number of samples to record and the number of seconds
+ * to sleep before recording.
+ *
+ * @param current_time the reference time for the calculation
+ * @param num_samples[out]: number of samples to record
+ * @param start_time[out]: start time of the recording
+ */
+void AudioTask::calculate_next_record_length(
+    const w_hal_rtc_time_st &current_time,
+    uint64_t &               num_samples,
+    w_hal_rtc_time_st &      start_time)
+{
+    w_hal_rtc_time_st active_start_time_local;
+    w_hal_rtc_time_st active_end_time_local;
+    w_hal_rtc_time_st start_time_local;
+
+    w_hal_rtc_time_st current_time_local = current_time;
+    current_time_local.time_seconds += m_device_params.time_zone_offset;
+
+    active_start_time_local.clear();
+    active_start_time_local.time_seconds = m_device_params.start_date;
+
+    active_end_time_local.clear();
+    active_end_time_local.time_seconds = m_device_params.end_date;
+
+    if (current_time_local > active_start_time_local)
+    {
+        active_start_time_local = current_time_local;
+    }
+
+    if (m_device_params.sleep_interval > 0)
+    {
+        // Make sure recording has slept for the sleep interval
+        // before starting again.
+        w_hal_rtc_time_st last_time_after_sleep =
+            m_last_calculated_end_time_local;
+        last_time_after_sleep.time_seconds += m_device_params.sleep_interval;
+        if (last_time_after_sleep > active_start_time_local)
+        {
+            // Shorten active time to the time after sleep
+            active_start_time_local = last_time_after_sleep;
+        }
+    }
+
+    if (active_end_time_local < active_start_time_local)
+    {
+        active_end_time_local = active_start_time_local;
+    }
+
+    w_hal_rtc_time_st start_time_boundary = active_start_time_local;
+    w_hal_rtc_time_st end_time_boundary   = active_end_time_local;
+    bool              found_time_range    = false;
+    // For each contiguous day range, find out if there is a time range
+    // to record. Should only need to search for max 2 separate day ranges.
+    for (uint32_t day_range_index = 0; day_range_index < 2; day_range_index++)
+    {
+        w_hal_rtc_time_st found_day_range_start, found_day_range_end;
+
+        bool              found_day_range =
+            find_record_interval_from_day_of_week_mask(start_time_boundary,
+                                                       end_time_boundary,
+                                                       found_day_range_start,
+                                                       found_day_range_end);
+
+        if (found_day_range)
+        {
+            w_hal_rtc_time_st found_time_range_start;
+            w_hal_rtc_time_st found_time_range_end;
+
+            found_time_range = find_record_interval_from_time_of_day_ranges(
+                found_day_range_start,
+                found_day_range_end,
+                found_time_range_start,
+                found_time_range_end);
+
+            if (found_time_range)
+            {
+                active_start_time_local = found_time_range_start;
+                active_end_time_local   = found_time_range_end;
+                break;
+            }
+        }
+
+        // Search for next contiguous day range from days of week mask in the
+        // following loop iteration
+        start_time_boundary = found_day_range_end;
+    }
+
+    if (!found_time_range)
+    {
+        active_end_time_local = active_start_time_local;
+    }
+
+    // If there is no sleep interval, then the active time does
+    // not need to be broken up into multiple intervals.
+    if (m_device_params.sleep_interval > 0)
+    {
+        if (active_end_time_local > active_start_time_local)
+        {
+            // Shorten active time to record length
+            w_hal_rtc_time_delta_st time_delta;
+            active_end_time_local.subtract(active_start_time_local, time_delta);
+
+            if (time_delta.seconds >= m_device_params.record_length)
+            {
+                active_end_time_local.time_seconds =
+                    active_start_time_local.time_seconds +
+                    m_device_params.record_length;
+                active_end_time_local.time_nanoseconds =
+                    active_start_time_local.time_nanoseconds;
+            }
+        }
+    }
+
+    SYSTEM_ASSERT_LTEQ(current_time_local.time_seconds,
+                       active_start_time_local.time_seconds);
+
+    if (active_end_time_local <= active_start_time_local)
     {
         // No active time, sleep forever
         num_samples = 0;
-        start_time.invalidate();
+        start_time_local.invalidate();
     }
-    else if ((active_end_time.time_seconds == INT64_MAX) ||
-             (active_end_time.time_seconds ==
+    else if ((active_end_time_local.time_seconds == INT64_MAX) ||
+             (active_end_time_local.time_seconds ==
               w_hal_rtc_time_st::INVALID_SECONDS))
     {
         // Active time is forever
         num_samples                      = UINT64_MAX;
-        start_time                       = active_start_time;
-        m_first_record_interval_returned = true;
+        start_time_local                 = active_start_time_local;
+
+        m_last_calculated_end_time_local = active_end_time_local;
     }
     else
     {
-        start_time = active_start_time;
+        start_time_local = active_start_time_local;
 
         w_hal_rtc_time_delta_st active_delta;
-        active_end_time.subtract(active_start_time, active_delta);
+        active_end_time_local.subtract(active_start_time_local, active_delta);
 
         // Calculate number of samples to sleep before record
         num_samples = static_cast<uint64_t>(active_delta.seconds) *
@@ -441,7 +628,18 @@ void AudioTask::calculate_next_record_length(w_hal_rtc_time_st &current_time,
                       static_cast<uint64_t>(active_delta.nanoseconds) *
                           m_device_params.sample_rate / NSEC_PER_SEC;
 
-        m_first_record_interval_returned = true;
+        m_last_calculated_end_time_local = active_end_time_local;
+    }
+
+    if (start_time_local.is_valid())
+    {
+        start_time.time_seconds = start_time_local.time_seconds;
+        start_time.time_seconds -= m_device_params.time_zone_offset;
+        start_time.time_nanoseconds = start_time_local.time_nanoseconds;
+    }
+    else
+    {
+        start_time.invalidate();
     }
 }
 

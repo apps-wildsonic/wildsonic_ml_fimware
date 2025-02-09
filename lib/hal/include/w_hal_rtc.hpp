@@ -294,12 +294,14 @@ class w_hal_rtc_time_st
  * @brief
  * RTC initialization
  *
- * @param p_time time variable to update
+ * @param p_time time variable to update (always in UTC)
  * @param p_time_update flag to indicate time updated
+ * @param time_zone_offset time zone offset (for translation to local time)
  * @return wHalErrorCode error code if failure, NO_ERROR if successful
  */
 wHalErrorCode w_hal_rtc_init(w_hal_rtc_time_st *p_time,
-                             uint32_t *         p_time_update);
+                             uint32_t *         p_time_update,
+                             int                time_zone_offset);
 
 /**
  * @brief RTC post initialization
@@ -339,6 +341,32 @@ inline time_t w_hal_rtc_timegm(tm *__time_pointer)
     time_t t = mktime(__time_pointer);
     return t + (mktime(localtime_r(&t, &stage_tm)) -
                 mktime(gmtime_r(&t, &stage_tm)));
+}
+
+/**
+ * @brief Deconstruct time zone into components
+ *
+ * @param time_zone_offset time zone offset
+ * @param time_zone_sign[out] sign of the time zone (either '+' or '-')
+ * @param tz_hour[out] hour component of the time zone (always positive)
+ * @param tz_min[out] minute component of the time zone (always positive)
+ */
+inline void w_hal_rtc_get_time_zone_components(int       time_zone_offset,
+                                               char &    time_zone_sign,
+                                               uint16_t &tz_hour,
+                                               uint16_t &tz_min)
+{
+    time_zone_sign = '+';
+
+    if (time_zone_offset < 0)
+    {
+        time_zone_offset = -time_zone_offset;
+        time_zone_sign   = '-';
+    }
+
+    tz_hour = static_cast<uint16_t>(time_zone_offset / SECS_PER_HR);
+    tz_min =
+        static_cast<uint16_t>((time_zone_offset % SECS_PER_HR) / SECS_PER_MIN);
 }
 
 /**

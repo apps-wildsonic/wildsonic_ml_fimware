@@ -151,7 +151,8 @@ wHalErrorCode w_hal_system_init(DeviceConfig::config_page_st &device_config,
     }
 #endif
 
-    wHalErrorCode error = w_hal_rtc_init(p_time, p_time_update);
+    wHalErrorCode error =
+        w_hal_rtc_init(p_time, p_time_update, device_config.time_zone_offset);
     if (error != wHalErrorCode::NO_ERROR)
     {
         return error;

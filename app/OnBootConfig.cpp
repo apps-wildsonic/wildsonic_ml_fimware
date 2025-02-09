@@ -23,23 +23,34 @@
  */
 enum class sd_device_config_cmd_t : uint32_t
 {
-    SYSTEMTIME, // Date and time
-    GSM,        // GSM Transmission mode
-    SAMF,       // Sampling frequency
-    RECT,       // Recording time
-    SLEEP,      // Sleep time
-    DATERANGE,  // Recording date range
-    TIMEOFDAY,  // Recording time of day
-    DAYSOFWEEK, // Recording days of week
-    BTPS,       // Bits per sample
-    NUMCH,      // Number of channels
-    GAIN,       // Audio gain
-    LCUTOFF,    // Lower cutoff frequency
-    UCUTOFF,    // Upper cutoff frequency
-    FLDR,       // folder structure
-    SMSFREQ,    // SMS upload frequency
-    LBAT,       // Low battery_indicating voltage
-    NUM_CMDS    // Number of Commands
+    SYSTEMTIME,   // Date and time
+    TIMEZONE,     // Timezone
+    GSM,          // GSM Transmission mode
+    SAMF,         // Sampling frequency
+    RECT,         // Recording time
+    SLEEP,        // Sleep time
+    DATERANGE,    // Recording date range
+    TIMEOFDAY,    // Recording time of day
+    TIMEOFDAY_1,  // Recording time of day
+    TIMEOFDAY_2,  // Recording time of day
+    TIMEOFDAY_3,  // Recording time of day
+    TIMEOFDAY_4,  // Recording time of day
+    TIMEOFDAY_5,  // Recording time of day
+    TIMEOFDAY_6,  // Recording time of day
+    TIMEOFDAY_7,  // Recording time of day
+    TIMEOFDAY_8,  // Recording time of day
+    TIMEOFDAY_9,  // Recording time of day
+    TIMEOFDAY_10, // Recording time of day
+    DAYSOFWEEK,   // Recording days of week
+    BTPS,         // Bits per sample
+    NUMCH,        // Number of channels
+    GAIN,         // Audio gain
+    LCUTOFF,      // Lower cutoff frequency
+    UCUTOFF,      // Upper cutoff frequency
+    FLDR,         // folder structure
+    SMSFREQ,      // SMS upload frequency
+    LBAT,         // Low battery_indicating voltage
+    NUM_CMDS      // Number of Commands
 };
 
 /**
@@ -47,12 +58,23 @@ enum class sd_device_config_cmd_t : uint32_t
  */
 const char *config_cmd_lookup_table[] = {
     "system_time",            // SYSTEMTIME
+    "time_zone",              // TIMEZONE
     "transmission_mode",      // GSM
     "sampling_frequency",     // SAMF
     "record_length",          // RECT
     "sleep_interval",         // SLEEP
     "date_range",             // DATERANGE
     "time_of_day",            // TIMEOFDAY
+    "time_of_day_1",          // TIMEOFDAY_1
+    "time_of_day_2",          // TIMEOFDAY_2
+    "time_of_day_3",          // TIMEOFDAY_3
+    "time_of_day_4",          // TIMEOFDAY_4
+    "time_of_day_5",          // TIMEOFDAY_5
+    "time_of_day_6",          // TIMEOFDAY_6
+    "time_of_day_7",          // TIMEOFDAY_7
+    "time_of_day_8",          // TIMEOFDAY_8
+    "time_of_day_9",          // TIMEOFDAY_9
+    "time_of_day_10",         // TIMEOFDAY_10
     "days_of_week",           // DAYSOFWEEK
     "bits_per_sample",        // BTPS
     "number_of_channels",     // NUMCH
@@ -63,6 +85,11 @@ const char *config_cmd_lookup_table[] = {
     "sms_frequency",          // SMSFREQ
     "low_battery_threshold",  // LBAT
 };
+
+static_assert((sizeof(config_cmd_lookup_table) /
+               sizeof(config_cmd_lookup_table[0])) ==
+                  static_cast<int>(sd_device_config_cmd_t::NUM_CMDS),
+              "config_cmd_lookup_table size mismatch");
 
 /**
  * @brief Func to lookup console command
@@ -162,23 +189,65 @@ static void create_config_status_file()
             {
                 // Write date and time
                 struct tm tm_struct;
-                time_t    current_time = DeviceConfig::p_page->program_time;
+                int time_zone_offset = DeviceConfig::p_page->time_zone_offset;
+                time_t current_time =
+                    DeviceConfig::p_page->program_time + time_zone_offset;
                 gmtime_r(&current_time, &tm_struct);
+
+                char     time_zone_sign;
+                uint16_t tz_hour;
+                uint16_t tz_min;
+                w_hal_rtc_get_time_zone_components(time_zone_offset,
+                                                   time_zone_sign,
+                                                   tz_hour,
+                                                   tz_min);
+
+                buffer_offset += static_cast<uint32_t>(snprintf(
+                    reinterpret_cast<char *>(p_buffer) + buffer_offset,
+                    buffer_size - buffer_offset,
+                    "%s=%04d-%02d-%02d %02d:%02d:%02d %c%02d:%02d\n",
+
+                    config_cmd_lookup_table[cmd_id],
+                    TIME_BASE_YEAR + static_cast<uint32_t>(tm_struct.tm_year),
+                    TIME_BASE_MONTH + static_cast<uint32_t>(tm_struct.tm_mon),
+                    tm_struct.tm_mday,
+                    tm_struct.tm_hour,
+                    tm_struct.tm_min,
+                    tm_struct.tm_sec,
+                    time_zone_sign,
+                    tz_hour,
+                    tz_min));
+                break;
+            }
+            case sd_device_config_cmd_t::TIMEZONE:
+            {
+                // Write time zone
+                char     time_zone_sign;
+                uint16_t tz_hour, tz_min;
+                w_hal_rtc_get_time_zone_components(
+                    DeviceConfig::p_page->time_zone_offset,
+                    time_zone_sign,
+                    tz_hour,
+                    tz_min);
 
                 buffer_offset += static_cast<uint32_t>(
                     snprintf(reinterpret_cast<char *>(p_buffer) + buffer_offset,
                              buffer_size - buffer_offset,
-                             "%s=%04d-%02d-%02d %02d:%02d:%02d\n",
+                             "%s=%c%02d:%02d\n",
                              config_cmd_lookup_table[cmd_id],
-                             tm_struct.tm_year + 1900,
-                             tm_struct.tm_mon + 1,
-                             tm_struct.tm_mday,
-                             tm_struct.tm_hour,
-                             tm_struct.tm_min,
-                             tm_struct.tm_sec));
+                             time_zone_sign,
+                             tz_hour,
+                             tz_min));
                 break;
             }
-#if COMM_CORE != INVALID_CORE_NUM
+#if COMM_CORE == INVALID_CORE_NUM
+            case sd_device_config_cmd_t::GSM:
+            case sd_device_config_cmd_t::SMSFREQ:
+            {
+                // Do nothing
+                break;
+            }
+#else
             case sd_device_config_cmd_t::GSM:
             {
                 buffer_offset += static_cast<uint32_t>(
@@ -313,12 +382,37 @@ static void create_config_status_file()
                     ", Note: The date range is inclusive of the start and end "
                     "dates. 9999/99/99 means no date is selected.\n"));
 
-                p_buffer[buffer_offset++] = '\n';
-
                 break;
             }
             case sd_device_config_cmd_t::TIMEOFDAY:
             {
+                // TIMEOFDAY and TIMEOFDAY_1 are the same. No need to print
+                // TIMEOFDAY again
+                break;
+            }
+            case sd_device_config_cmd_t::TIMEOFDAY_1:
+            case sd_device_config_cmd_t::TIMEOFDAY_2:
+            case sd_device_config_cmd_t::TIMEOFDAY_3:
+            case sd_device_config_cmd_t::TIMEOFDAY_4:
+            case sd_device_config_cmd_t::TIMEOFDAY_5:
+            case sd_device_config_cmd_t::TIMEOFDAY_6:
+            case sd_device_config_cmd_t::TIMEOFDAY_7:
+            case sd_device_config_cmd_t::TIMEOFDAY_8:
+            case sd_device_config_cmd_t::TIMEOFDAY_9:
+            case sd_device_config_cmd_t::TIMEOFDAY_10:
+            {
+                // TIMEOFDAY and TIMEOFDAY_1 are the same. No need to print
+                // TIMEOFDAY again
+                const int index =
+                    cmd_id -
+                    static_cast<int>(sd_device_config_cmd_t::TIMEOFDAY_1);
+
+                if (!DeviceConfig::is_valid_time_of_day_range(
+                        DeviceConfig::p_page->time_of_day_range[index]))
+                {
+                    continue;
+                }
+
                 buffer_offset += static_cast<uint32_t>(
                     snprintf(reinterpret_cast<char *>(p_buffer) + buffer_offset,
                              buffer_size - buffer_offset,
@@ -326,6 +420,7 @@ static void create_config_status_file()
                              config_cmd_lookup_table[cmd_id]));
 
                 DeviceConfig::get_start_end_time_of_day(
+                    index,
                     reinterpret_cast<char *>(p_buffer) + buffer_offset,
                     buffer_size - buffer_offset);
                 buffer_offset +=
@@ -385,7 +480,8 @@ static void create_config_status_file()
             }
             default:
             {
-                printf("Invalid command entered\n");
+                printf("Invalid command entered %d in config status file\n",
+                       static_cast<int>(cmd_id));
                 break;
             }
         }
@@ -461,15 +557,21 @@ static uint32_t extract_command(const char *p_command,
             match_length--;
         }
 
-        sd_device_config_cmd_t cmd =
+        sd_device_config_cmd_t cmd_id =
             cmd_lookup_func(p_command, static_cast<uint32_t>(match_length));
 
-        switch (cmd)
+        switch (cmd_id)
         {
             // Command to set date and time
             case sd_device_config_cmd_t::SYSTEMTIME:
             {
                 snprintf(p_out_buffer, buffer_length, "DATETIME ");
+                break;
+            }
+
+            case sd_device_config_cmd_t::TIMEZONE:
+            {
+                snprintf(p_out_buffer, buffer_length, "TIMEZONE ");
                 break;
             }
 
@@ -562,6 +664,26 @@ static uint32_t extract_command(const char *p_command,
                 break;
             }
 
+            case sd_device_config_cmd_t::TIMEOFDAY_1:
+            case sd_device_config_cmd_t::TIMEOFDAY_2:
+            case sd_device_config_cmd_t::TIMEOFDAY_3:
+            case sd_device_config_cmd_t::TIMEOFDAY_4:
+            case sd_device_config_cmd_t::TIMEOFDAY_5:
+            case sd_device_config_cmd_t::TIMEOFDAY_6:
+            case sd_device_config_cmd_t::TIMEOFDAY_7:
+            case sd_device_config_cmd_t::TIMEOFDAY_8:
+            case sd_device_config_cmd_t::TIMEOFDAY_9:
+            case sd_device_config_cmd_t::TIMEOFDAY_10:
+            {
+                snprintf(
+                    p_out_buffer,
+                    buffer_length,
+                    "TIMEOFDAY %d ",
+                    static_cast<int>(cmd_id) -
+                        static_cast<int>(sd_device_config_cmd_t::TIMEOFDAY_1));
+                break;
+            }
+
             // Command to set operating days of the week
             case sd_device_config_cmd_t::DAYSOFWEEK:
             {
@@ -586,7 +708,8 @@ static uint32_t extract_command(const char *p_command,
 
             default:
             {
-                printf("Invalid command entered\n");
+                printf("Invalid command entered %d\n",
+                       static_cast<int>(cmd_id));
                 return 0;
             }
         }
@@ -700,6 +823,9 @@ bool read_config_from_sd_card()
     {
         printf("Configuration file is missing. Using earlier programmed "
                "configuration.\n");
+
+        // Create the configuration status file with the current settings
+        create_config_status_file();
 
         return false;
     }

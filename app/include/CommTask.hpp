@@ -12,18 +12,6 @@ class CommTask :
     public Task
 {
   public:
-    // Default constructor
-    CommTask() = default;
-
-    // Set up and initialization for Comm Task
-    void          initialize(queues_info_t &queues_info);
-
-    // Main routine for Comm Task
-    TaskErrorCode run() override;
-
-  private:
-    static const uint32_t FILE_NAME_MAX_LENGTH = 40;
-
     /**
      * @brief Data sections that will be part of binary to send
      */
@@ -46,7 +34,16 @@ class CommTask :
         RECORDING_LENGTH,
         SLEEP_PAUSE_INTERVAL,
         START_END_DATE,
-        START_END_TIME_OF_DAY,
+        START_END_TIME_OF_DAY_0,
+        START_END_TIME_OF_DAY_1,
+        START_END_TIME_OF_DAY_2,
+        START_END_TIME_OF_DAY_3,
+        START_END_TIME_OF_DAY_4,
+        START_END_TIME_OF_DAY_5,
+        START_END_TIME_OF_DAY_6,
+        START_END_TIME_OF_DAY_7,
+        START_END_TIME_OF_DAY_8,
+        START_END_TIME_OF_DAY_9,
         DAYS_OF_WEEK,
         DETECTOR_SELECT,
         AI_SENSITIVITY,
@@ -124,33 +121,49 @@ class CommTask :
     static const uint32_t NUM_DATA_SECTIONS =
         static_cast<uint32_t>(data_section_t::NUM_DATA_SECTIONS);
 
-    static const uint32_t SECTION_NAMES_SIZE = 64; // Size of all
-                                                   // section name strings
-
-    static const uint32_t BSON_BUFFER_SIZE   = 1536;
-    static const uint32_t SMS_BUFFER_SIZE    = BSON_BUFFER_SIZE; // Using same
-                                                                 // buffer
-                                                                 // for SMS
-                                                                 // and BSON
-
-    static const uint32_t DUMMY_ALIGN_SIZE   = 4; // Size of dummy alignment
-    static const uint32_t DUMMY_ALIGN_MASK   = DUMMY_ALIGN_SIZE - 1; // Mask to
-                                                                     // align to
-                                                                     // 4-byte
-                                                                     // boundary
-
-    static const char     FILE_FORMAT_STRING[]; // File name format string
-
     static const char *SECTION_NAMES[NUM_DATA_SECTIONS]; // Name of each section
     static const section_flags_st SECTION_FLAGS[NUM_DATA_SECTIONS]; // Flag to
                                                                     // include
                                                                     // section
                                                                     // in SMS
 
-    static const uint8_t          DEVICE_ID_SIZE           = 16; // Size of
+    // Default constructor
+    CommTask() = default;
+
+    // Set up and initialization for Comm Task
+    void          initialize(queues_info_t &queues_info);
+
+    // Main routine for Comm Task
+    TaskErrorCode run() override;
+
+  private:
+    static const uint32_t FILE_NAME_MAX_LENGTH = 40;
+
+    static const uint32_t SECTION_NAMES_SIZE   = 64; // Size of all
+                                                     // section name
+                                                     // strings
+
+    static const uint32_t BSON_BUFFER_SIZE     = 1536;
+    static const uint32_t SMS_BUFFER_SIZE      = BSON_BUFFER_SIZE; // Using same
+                                                                   // buffer
+                                                                   // for SMS
+                                                                   // and BSON
+
+    static const uint32_t DUMMY_ALIGN_SIZE     = 4;                // Size of
+                                                                   // dummy
+                                                                   // alignment
+    static const uint32_t DUMMY_ALIGN_MASK = DUMMY_ALIGN_SIZE - 1; // Mask to
+                                                                   // align to
+                                                                   // 4-byte
+                                                                   // boundary
+
+    static const char     FILE_FORMAT_STRING[]; // File name
+                                                // format string
+
+    static const uint8_t  DEVICE_ID_SIZE                   = 16; // Size of
                                                                  // the device
                                                                  // id
-    static const uint8_t          DEVICE_UNIQUE_ID_SIZE    = 30; // Size of the
+    static const uint8_t  DEVICE_UNIQUE_ID_SIZE            = 30; // Size of the
                                                                  // device
                                                                  // unique id
 
@@ -308,7 +321,8 @@ class CommTask :
         char
             start_end_date_string[START_END_DATE_STRING_SIZE]; // Start/end date
         char
-            start_end_time_string[START_END_TIME_STRING_SIZE]; // Start/end time
+            start_end_time_string[MAX_SCHEDULE_TIME_OF_DAY_RANGES]
+                                 [START_END_TIME_STRING_SIZE]; // Start/end time
         char day_of_week_string[DAY_OF_WEEK_STRING_SIZE];      // Day of week
                                                                // mask
         char detector_select_string[DETECTOR_SELECT_STRING_SIZE];   // Detector

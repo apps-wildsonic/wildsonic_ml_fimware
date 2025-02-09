@@ -119,7 +119,8 @@ wHalErrorCode w_hal_sd_card_init(DeviceConfig::config_page_st &device_config,
     disk_set_min_spi_frequency(data_bit_rate * 2);
     if (p_time != nullptr)
     {
-        disk_set_time_pointer(&p_time->time_seconds);
+        int time_zone_offset = device_config.time_zone_offset;
+        disk_set_time_pointer(&p_time->time_seconds, time_zone_offset);
     }
 
     // If mounting failed mount to default or unmount

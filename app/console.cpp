@@ -51,6 +51,7 @@ enum class console_config_cmd_t : uint32_t
     TIME_OF_DAY,      // Recording time of day
     DAYS_OF_WEEK,     // Recording days of week
     DATETIME,         // System Time
+    TIMEZONE,         // Timezone
     BTPS,             // Bits per sample
     NUMCH,            // Number of channels
     GAIN,             // Audio gain
@@ -102,6 +103,7 @@ const char *console_cmd_lookup_table[] = {
     "TIMEOFDAY",  // TIME_OF_DAY
     "DAYSOFWEEK", // DAYS_OF_WEEK
     "DATETIME",   // DATETIME
+    "TIMEZONE",   // TIMEZONE
     "BTPS",       // BTPS
     "NUMCH",      // NUMCH
     "GAIN",       // GAIN
@@ -149,32 +151,33 @@ const char *console_cmd_description_table[] = {
     "Set recording time in seconds",               // RECT
     "Set sleep time in seconds",                   // SLEEP
     "Set recording date range (format YYYY/MM/DD-YYYY/MM/DD)", // DATE_RANGE
-    "Set recording time of day (format HH:MM:SS-HH:MM:SS)",    // TIME_OF_DAY
+    "Set recording time of day (format [index] HH:MM:SS-HH:MM:SS)", // TIME_OF_DAY
     "Set recording days of the week (\"MTWRFSU\") within quotation "
-    "mark",                                            // DAYS_OF_WEEK
-    "Set system time in format YYYY-MM-DD HH:MM:SS",   // DATETIME
-    "Set sample bit width",                            // BTPS
-    "Set number of channels",                          // NUMCH
-    "Set audio gain in dB",                            // GAIN
-    "Set lower cutoff frequency in Hz",                // LOWER_CUTOFF
-    "Set upper cutoff frequency in Hz",                // UPPER_CUTOFF
-    "Enable folder structure: hourly, daily, or flat", // FOLDER_STRUCTURE
-    "Apply settings to flash",                         // APPLY
-    "Reboot the device",                               // REBOOT
-    "Apply settings to flash and reboot",              // APPLY_REBOOT
-    "SD card format and reboot",                       // SD_FORMAT
-    "SMS upload frequency in seconds",                 // SMS_FREQ
-    "Provides the information of assert",              // ASSERT
-    "Provides battery status",                         // BATTERY_STATUS
-    "Provides signal quality",                         // SIGNAL_QUALITY
-    "Provides number of bytes filled in SD card",      // STORAGE_FILLED
-    "Low battery indicating voltage (in mV)",          // LOW_BAT
-    "Setting number of battery cells used",            // NUM_BAT
-    "Sends Status to the server now",                  // SEND_STATUS
-    "Audio recording parameters",                      // AUDIO
-    "Ignore this command",                             // WILDLY
-    "Provides the version information",                // VERSION
-    "Sets Default configurations",                     // DEFAULT
+    "mark",                                               // DAYS_OF_WEEK
+    "Set sys time in fmt YYYY-MM-DD HH:MM:SS [[+-]ZZZZ]", // DATETIME
+    "Set the time zone in format [[+-]ZZZZ]",             // TIMEZONE
+    "Set sample bit width",                               // BTPS
+    "Set number of channels",                             // NUMCH
+    "Set audio gain in dB",                               // GAIN
+    "Set lower cutoff frequency in Hz",                   // LOWER_CUTOFF
+    "Set upper cutoff frequency in Hz",                   // UPPER_CUTOFF
+    "Enable folder structure: hourly, daily, or flat",    // FOLDER_STRUCTURE
+    "Apply settings to flash",                            // APPLY
+    "Reboot the device",                                  // REBOOT
+    "Apply settings to flash and reboot",                 // APPLY_REBOOT
+    "SD card format and reboot",                          // SD_FORMAT
+    "SMS upload frequency in seconds",                    // SMS_FREQ
+    "Provides the information of assert",                 // ASSERT
+    "Provides battery status",                            // BATTERY_STATUS
+    "Provides signal quality",                            // SIGNAL_QUALITY
+    "Provides number of bytes filled in SD card",         // STORAGE_FILLED
+    "Low battery indicating voltage (in mV)",             // LOW_BAT
+    "Setting number of battery cells used",               // NUM_BAT
+    "Sends Status to the server now",                     // SEND_STATUS
+    "Audio recording parameters",                         // AUDIO
+    "Ignore this command",                                // WILDLY
+    "Provides the version information",                   // VERSION
+    "Sets Default configurations",                        // DEFAULT
 };
 
 // Ensure the length of the string table matches the enum
@@ -1147,6 +1150,265 @@ static void set_number_of_cells_used(const char * p_args,
 }
 
 /**
+ * @brief Convert a string of length n to an integer
+ *
+ * @param p_number string buffer containing the number
+ * @param n length of the number
+ * @return int the number
+ */
+static int natoi(const char *p_number, const size_t n)
+{
+    char digit_buffer[5];
+
+    if (n > 4)
+    {
+        return 0;
+    }
+
+    strncpy(digit_buffer, p_number, n);
+    digit_buffer[n] = '\0';
+
+    return atoi(digit_buffer);
+}
+
+/**
+ * @brief Find the index of the next digit in the string
+ *
+ * @param p_string the string buffer
+ * @param n length of the string
+ * @return int the index of the next available digit, otherwise n
+ */
+static uint32_t find_index_of_next_digit(const char *p_string, size_t n)
+{
+    uint32_t index = 0;
+
+    while ((p_string[index] < '0' || p_string[index] > '9') && index < n)
+    {
+        index++;
+    }
+
+    return index;
+}
+
+/**
+ * @brief Find the number of string characters in the number
+ *
+ * @param p_string the string buffer
+ * @param n length of the string
+ * @return uint32_t the number of string characters in the number
+ */
+static uint32_t find_length_of_number(const char *p_string, size_t n)
+{
+    uint32_t index = 0;
+
+    while ((index < n) && (p_string[index] >= '0') && (p_string[index] <= '9'))
+    {
+        index++;
+    }
+
+    return index;
+}
+
+/**
+ * @brief Extract time from datetime string
+ *
+ * @param p_datetime_string string buffer containing the datetime string
+ * @param datetime_string_length length of the datetime string
+ * @param time[out] time extracted from the datetime string
+ * @param time_zone_offset[out] time zone offset extracted from the datetime
+ * @return true if the time was extracted successfully
+ * @return false if the time was not extracted successfully
+ */
+static bool extract_time_from_datetime_string(const char *p_datetime_string,
+                                              uint32_t datetime_string_length,
+                                              time_t & utc_time,
+                                              int &    time_zone_offset)
+{
+    const int year_length     = 4;
+    const int month_length    = 2;
+    const int day_length      = 2;
+    const int hour_length     = 2;
+    const int minute_length   = 2;
+    const int second_length   = 2;
+
+    bool      valid_time_zone = false;
+
+    // Handle the case where the time is one the formats:
+    // YYYY-MM-DD HH:MM:SS [[+-]ZZZZ]
+    // YYYY/MM/DD HH:MM:SS [[+-]ZZZZ]
+    // YYYYMMDD HH:MM:SS [[+-]ZZZZ]
+    // YYYYMMDD HHMMSS [[+-]ZZZZ]
+    int       match_length    = 0;
+    int       match_index = re_match("\\d\\d\\d\\d[\\-/]?\\d\\d[\\-/]?\\d\\d "
+                               "\\d\\d:?\\d\\d:?\\d\\d",
+                               p_datetime_string,
+                               static_cast<int>(datetime_string_length),
+                               &match_length);
+
+    if (match_index == 0)
+    {
+        // Parse the value from the string
+        uint32_t args_buffer_index = 0;
+
+        tm       tm_struct;
+        memset(&tm_struct, 0, sizeof(tm_struct));
+
+        tm_struct.tm_year =
+            natoi(&p_datetime_string[args_buffer_index], year_length) -
+            static_cast<int>(TIME_BASE_YEAR);
+        args_buffer_index += year_length;
+        args_buffer_index += find_index_of_next_digit(
+            &p_datetime_string[args_buffer_index],
+            datetime_string_length - args_buffer_index);
+
+        tm_struct.tm_mon =
+            natoi(&p_datetime_string[args_buffer_index], month_length) -
+            static_cast<int>(TIME_BASE_MONTH);
+        args_buffer_index += month_length;
+        args_buffer_index += find_index_of_next_digit(
+            &p_datetime_string[args_buffer_index],
+            datetime_string_length - args_buffer_index);
+
+        tm_struct.tm_mday =
+            natoi(&p_datetime_string[args_buffer_index], day_length);
+        args_buffer_index += day_length;
+        args_buffer_index += find_index_of_next_digit(
+            &p_datetime_string[args_buffer_index],
+            datetime_string_length - args_buffer_index);
+
+        tm_struct.tm_hour =
+            natoi(&p_datetime_string[args_buffer_index], hour_length);
+        args_buffer_index += hour_length;
+        args_buffer_index += find_index_of_next_digit(
+            &p_datetime_string[args_buffer_index],
+            datetime_string_length - args_buffer_index);
+
+        tm_struct.tm_min =
+            natoi(&p_datetime_string[args_buffer_index], minute_length);
+        args_buffer_index += minute_length;
+        args_buffer_index += find_index_of_next_digit(
+            &p_datetime_string[args_buffer_index],
+            datetime_string_length - args_buffer_index);
+
+        tm_struct.tm_sec =
+            natoi(&p_datetime_string[args_buffer_index], second_length);
+        args_buffer_index += second_length;
+
+        if (static_cast<size_t>(match_index + match_length) ==
+            datetime_string_length)
+        {
+            // No timezone, assume UTC only datetime string
+            valid_time_zone  = true;
+            time_zone_offset = 0;
+        }
+        else
+        {
+            int tz_match_length = 0;
+
+            // See if timezone is present. If not, then do not update the time
+            // Parse for valid timezone in remaining string
+            int tz_match_index  = re_match(
+                " [\\+-]\\d\\d:?\\d\\d",
+                &p_datetime_string[match_index + match_length],
+                static_cast<int>(datetime_string_length) - match_length,
+                &tz_match_length);
+
+            if ((tz_match_index == 0) &&
+                (static_cast<size_t>(match_index + match_length +
+                                     tz_match_index + tz_match_length) ==
+                 datetime_string_length))
+            {
+                // String is a valid datetime string with timezone
+                valid_time_zone = true;
+
+                // Skip 2 characters (space and sign) to get the hour
+                uint32_t tz_hour_offset =
+                    match_index + match_length + tz_match_index + 2;
+                int tz_hour =
+                    natoi(&p_datetime_string[tz_hour_offset], hour_length);
+
+                uint32_t tz_min_offset = tz_hour_offset + hour_length;
+                // Check if the timezone has a colon
+                if (p_datetime_string[tz_min_offset] == ':')
+                {
+                    tz_min_offset++;
+                }
+                int tz_min =
+                    natoi(&p_datetime_string[tz_min_offset], minute_length);
+
+                // Check the sign of the timezone
+                uint32_t tz_sign_offset =
+                    match_index + match_length + tz_match_index + 1;
+                if (p_datetime_string[tz_sign_offset] == '-')
+                {
+                    tz_hour = -tz_hour;
+                    tz_min  = -tz_min;
+                }
+
+                time_zone_offset =
+                    (tz_hour * SECS_PER_HR) + (tz_min * SECS_PER_MIN);
+            }
+        }
+
+        if (valid_time_zone)
+        {
+            utc_time = w_hal_rtc_timegm(&tm_struct);
+            if (utc_time < time_zone_offset)
+            {
+                // Time is before the epoch, so add the offset
+                utc_time = 0;
+            }
+            else
+            {
+                // Convert to UTC
+                utc_time -= time_zone_offset;
+            }
+        }
+    }
+
+    return valid_time_zone;
+}
+
+/**
+ * @brief Print time in human readable format to console
+ *
+ * @param p_prefix string to print before printable time
+ * @param time time to print
+ * @param time_zone_offset time zone offset
+ * @param p_suffix string to print after printable time
+ */
+inline void console_printf_time(const char *             p_prefix,
+                                const w_hal_rtc_time_st &time,
+                                int                      time_zone_offset,
+                                const char *             p_suffix)
+{
+    struct tm tm_struct;
+    time_t    current_time = time.time_seconds + time_zone_offset;
+    gmtime_r(&current_time, &tm_struct);
+
+    char     time_zone_sign;
+    uint16_t tz_hour;
+    uint16_t tz_min;
+    w_hal_rtc_get_time_zone_components(time_zone_offset,
+                                       time_zone_sign,
+                                       tz_hour,
+                                       tz_min);
+
+    printf("%s%04d-%02d-%02d %02d:%02d:%02d %c%02d:%02d%s",
+           p_prefix,
+           TIME_BASE_YEAR + static_cast<uint32_t>(tm_struct.tm_year),
+           TIME_BASE_MONTH + static_cast<uint32_t>(tm_struct.tm_mon),
+           tm_struct.tm_mday,
+           tm_struct.tm_hour,
+           tm_struct.tm_min,
+           tm_struct.tm_sec,
+           time_zone_sign,
+           tz_hour,
+           tz_min,
+           p_suffix);
+}
+
+/**
  * @brief Set the system time command
  *
  * @param p_args arguments to the command
@@ -1155,52 +1417,30 @@ static void set_number_of_cells_used(const char * p_args,
 static void set_start_datetime(const char *p_args, const size_t args_length)
 {
 
-    // Parse input time of format YYYY-MM-DD HH:MM:SS
-    int  match_length = 0;
-    int  match_index;
-    bool updated = false;
-    tm   tm_struct;
+    bool   updated = false;
+    time_t new_time_utc;
+    int    new_time_zone_offset;
 
-    match_index = re_match("\\d\\d\\d\\d-\\d\\d-\\d\\d \\d\\d:\\d\\d:\\d\\d",
-                           p_args,
-                           args_length,
-                           &match_length);
+    bool   success = extract_time_from_datetime_string(p_args,
+                                                     args_length,
+                                                     new_time_utc,
+                                                     new_time_zone_offset);
 
-    if (match_index == RE_NO_MATCH_INDEX)
+    if (success)
     {
-        // Try the format YYYY/MM/DD HH:MM:SS
-        match_index =
-            re_match("\\d\\d\\d\\d/\\d\\d/\\d\\d \\d\\d:\\d\\d:\\d\\d",
-                     p_args,
-                     args_length,
-                     &match_length);
-    }
-
-    if ((match_index == 0) &&
-        (static_cast<size_t>(match_length) == args_length))
-    {
-        // Parse the value from the string
-        memset(&tm_struct, 0, sizeof(tm_struct));
-        tm_struct.tm_year = atoi(&p_args[0]) - static_cast<int>(TIME_BASE_YEAR);
-        tm_struct.tm_mon = atoi(&p_args[5]) - static_cast<int>(TIME_BASE_MONTH);
-        tm_struct.tm_mday                  = atoi(&p_args[8]);
-        tm_struct.tm_hour                  = atoi(&p_args[11]);
-        tm_struct.tm_min                   = atoi(&p_args[14]);
-        tm_struct.tm_sec                   = atoi(&p_args[17]);
-
-        // Convert to time_t
-        time_t new_time                    = w_hal_rtc_timegm(&tm_struct);
-
         // Keep the old value in case the new value is invalid
-        time_t old_time                    = DeviceConfig::p_page->program_time;
+        time_t old_time_utc         = DeviceConfig::p_page->program_time;
+        int    old_time_zone_offset = DeviceConfig::p_page->time_zone_offset;
 
         // Set the new time
-        DeviceConfig::p_page->program_time = new_time;
+        DeviceConfig::p_page->program_time     = new_time_utc;
+        DeviceConfig::p_page->time_zone_offset = new_time_zone_offset;
 
         if (!DeviceConfig::param_validate(true))
         {
             printf("\nInvalid date time %s\n", p_args);
-            DeviceConfig::p_page->program_time = old_time;
+            DeviceConfig::p_page->program_time     = old_time_utc;
+            DeviceConfig::p_page->time_zone_offset = old_time_zone_offset;
         }
         else
         {
@@ -1214,29 +1454,106 @@ static void set_start_datetime(const char *p_args, const size_t args_length)
                p_args);
     }
 
-    time_t current_time = DeviceConfig::p_page->program_time;
-    gmtime_r(&current_time, &tm_struct);
-    printf("\nBoot time UTC set to %04d-%02d-%02d %02d:%02d:%02d\n",
-           TIME_BASE_YEAR + static_cast<uint32_t>(tm_struct.tm_year),
-           TIME_BASE_MONTH + static_cast<uint32_t>(tm_struct.tm_mon),
-           tm_struct.tm_mday,
-           tm_struct.tm_hour,
-           tm_struct.tm_min,
-           tm_struct.tm_sec);
+    w_hal_rtc_time_st current_time;
+    current_time.time_seconds     = DeviceConfig::p_page->program_time;
+    current_time.time_nanoseconds = 0;
+    int time_zone_offset          = DeviceConfig::p_page->time_zone_offset;
+    console_printf_time("\nBoot time UTC set to ", current_time, 0, "\n");
+    console_printf_time("\nBoot time Local set to ",
+                        current_time,
+                        time_zone_offset,
+                        "\n");
 
-    current_time = w_hal_rtc_get_time();
-    gmtime_r(&current_time, &tm_struct);
-    printf("\nCurrent time UTC is %04d-%02d-%02d %02d:%02d:%02d\n",
-           TIME_BASE_YEAR + static_cast<uint32_t>(tm_struct.tm_year),
-           TIME_BASE_MONTH + static_cast<uint32_t>(tm_struct.tm_mon),
-           tm_struct.tm_mday,
-           tm_struct.tm_hour,
-           tm_struct.tm_min,
-           tm_struct.tm_sec);
+    w_hal_rtc_get_time(current_time);
+    console_printf_time("\nCurrent time UTC time is ", current_time, 0, "\n");
+    console_printf_time("\nCurrent time Local is ",
+                        current_time,
+                        time_zone_offset,
+                        "\n");
 
     if (updated)
     {
         printf("\nSend APPLY command and reboot for changes to take effect\n");
+    }
+}
+
+/**
+ * @brief Set the time zone
+ *
+ * @param p_args arguments to the command
+ * @param args_length  number of characters in the arguments
+ */
+static void set_time_zone(const char *p_args, const size_t args_length)
+{
+    int  match_length = 0;
+    int  match_index;
+    bool updated = false;
+
+    match_index =
+        re_match("[\\+-]\\d\\d:?\\d\\d", p_args, args_length, &match_length);
+
+    if ((match_index == 0) &&
+        (static_cast<size_t>(match_length) == args_length))
+    {
+        // Parse the value from the string
+        int new_time_zone_offset = natoi(&p_args[1], 2) * SECS_PER_HR;
+
+        int minute_pos           = 3;
+        if (p_args[3] == ':')
+        {
+            minute_pos++;
+        }
+        new_time_zone_offset += natoi(&p_args[minute_pos], 2) * SECS_PER_MIN;
+
+        if (p_args[0] == '-')
+        {
+            new_time_zone_offset = -new_time_zone_offset;
+        }
+
+        // Keep the old value in case the new value is invalid
+        int old_time_zone_offset = DeviceConfig::p_page->time_zone_offset;
+
+        // Set the new time zone
+        DeviceConfig::p_page->time_zone_offset = new_time_zone_offset;
+
+        if (!DeviceConfig::param_validate(true))
+        {
+            printf("\nInvalid time zone %s\n", p_args);
+            DeviceConfig::p_page->time_zone_offset = old_time_zone_offset;
+        }
+        else
+        {
+            updated = true;
+        }
+    }
+
+    if (updated)
+    {
+        printf("\nTime zone set to %s\n", p_args);
+        printf("\nSend APPLY command and reboot for changes to take effect\n");
+    }
+    else
+    {
+        if (args_length > 0)
+        {
+            printf("\nInvalid time zone argument %s\n", p_args);
+        }
+        else
+        {
+            char     time_zone_sign;
+            uint16_t tz_hour;
+            uint16_t tz_min;
+            w_hal_rtc_get_time_zone_components(
+                DeviceConfig::p_page->time_zone_offset,
+                time_zone_sign,
+                tz_hour,
+                tz_min);
+
+            printf("\nTime zone is set to %c%02d:%02d\n",
+                   time_zone_sign,
+                   tz_hour,
+                   tz_min);
+        }
     }
 }
 
@@ -1431,6 +1748,68 @@ static void set_begin_end_date(const char *p_args, const size_t args_length)
 }
 
 /**
+ * @brief Sort and consolidate time of day ranges
+ *
+ * @param p_ranges the time of day ranges
+ * @param num_ranges the number of ranges
+ */
+static void
+sort_time_of_day_ranges(DeviceConfig::time_of_day_range_st *p_ranges,
+                        uint32_t                            num_ranges)
+{
+    for (uint32_t i = 0; i < num_ranges; i++)
+    {
+        for (uint32_t j = i + 1; j < num_ranges; j++)
+        {
+            bool valid_i =
+                DeviceConfig::is_valid_time_of_day_range(p_ranges[i]);
+            bool valid_j =
+                DeviceConfig::is_valid_time_of_day_range(p_ranges[j]);
+            bool swap = false;
+
+            if (valid_i && valid_j)
+            {
+                // If the ranges overlap, then merge them.
+                // Otherwise, sort them.
+
+                if ((p_ranges[i].start_second <= p_ranges[j].end_second) &&
+                    (p_ranges[i].end_second >= p_ranges[j].start_second))
+                {
+                    // Merge the ranges
+                    p_ranges[i].start_second =
+                        std::min(p_ranges[i].start_second,
+                                 p_ranges[j].start_second);
+                    p_ranges[i].end_second   = std::max(p_ranges[i].end_second,
+                                                      p_ranges[j].end_second);
+
+                    // Invalidate the second range
+                    p_ranges[j].start_second = 0;
+                    p_ranges[j].end_second   = SECS_PER_DAY;
+                }
+                else if (p_ranges[i].start_second > p_ranges[j].start_second)
+                {
+                    swap = true;
+                }
+            }
+            else if (valid_j)
+            {
+                // Push invalid ranges to the end and bring valid ranges to
+                // the front.
+                swap = true;
+            }
+
+            if (swap)
+            {
+                // Swap the ranges
+                DeviceConfig::time_of_day_range_st temp = p_ranges[i];
+                p_ranges[i]                             = p_ranges[j];
+                p_ranges[j]                             = temp;
+            }
+        }
+    }
+}
+
+/**
  * @brief Set the recording time of day
  *
  * @param p_args arguments to the command
@@ -1439,122 +1818,149 @@ static void set_begin_end_date(const char *p_args, const size_t args_length)
 static void set_begin_end_time(const char *p_args, const size_t args_length)
 {
     // Format is HH:MM:SS-HH:MM:SS or HHMMSS-HHMMSS
-    int       match_length1 = 0, match_length2 = 0;
-    int       match_index1, match_index2;
-    bool      matched;
+    int       match_length_1a = 0, match_length_1b = 0;
+    int       match_length_2a = 0, match_length_2b = 0;
+    int       match_index_1a, match_index_1b, match_index_2a, match_index_2b;
+    bool      exact_match_1a, exact_match_1b, exact_match_2a, exact_match_2b;
+    bool      matched       = false;
     bool      updated       = false;
 
     const int hour_length   = 2;
     const int minute_length = 2;
     const int second_length = 2;
 
-    char      start_hour[hour_length + 1];
-    char      start_minute[minute_length + 1];
-    char      start_seconds[second_length + 1];
+    int       start_hour;
+    int       start_minute;
+    int       start_seconds;
 
-    char      end_hour[hour_length + 1];
-    char      end_minute[minute_length + 1];
-    char      end_seconds[second_length + 1];
+    int       end_hour;
+    int       end_minute;
+    int       end_seconds;
 
-    match_index1 = re_match("\\d\\d:\\d\\d:\\d\\d-\\d\\d:\\d\\d:\\d\\d",
-                            p_args,
-                            args_length,
-                            &match_length1);
+    match_index_1a = re_match("\\d\\d:\\d\\d:\\d\\d-\\d\\d:\\d\\d:\\d\\d",
+                              p_args,
+                              args_length,
+                              &match_length_1a);
+    exact_match_1a = (match_index_1a == 0) &&
+                     (static_cast<size_t>(match_length_1a) == args_length);
 
-    match_index2 = re_match("\\d\\d\\d\\d\\d\\d-\\d\\d\\d\\d\\d\\d",
-                            p_args,
-                            args_length,
-                            &match_length2);
+    match_index_1b = re_match("\\d+ \\d\\d:\\d\\d:\\d\\d-\\d\\d:\\d\\d:\\d\\d",
+                              p_args,
+                              args_length,
+                              &match_length_1b);
+    exact_match_1b = (match_index_1b == 0) &&
+                     (static_cast<size_t>(match_length_1b) == args_length);
 
-    if ((match_index1 == 0) &&
-        (static_cast<size_t>(match_length1) == args_length))
+    match_index_2a = re_match("\\d\\d\\d\\d\\d\\d-\\d\\d\\d\\d\\d\\d",
+                              p_args,
+                              args_length,
+                              &match_length_2a);
+    exact_match_2a = (match_index_2a == 0) &&
+                     (static_cast<size_t>(match_length_2a) == args_length);
+
+    match_index_2b = re_match("\\d+ \\d\\d\\d\\d\\d\\d-\\d\\d\\d\\d\\d\\d",
+                              p_args,
+                              args_length,
+                              &match_length_2b);
+    exact_match_2b = (match_index_2b == 0) &&
+                     (static_cast<size_t>(match_length_2b) == args_length);
+
+    int time_of_day_index = 0;
+
+    if (exact_match_1a || exact_match_1b || exact_match_2a || exact_match_2b)
     {
-        const int time_length = hour_length + minute_length + second_length + 2;
+        uint32_t parse_index = 0;
 
-        strncpy(start_hour, &p_args[0], hour_length);
-        strncpy(start_minute, &p_args[hour_length + 1], minute_length);
-        strncpy(start_seconds,
-                &p_args[hour_length + minute_length + 2],
-                second_length);
+        if (exact_match_1b || exact_match_2b)
+        {
+            uint32_t number_length =
+                find_length_of_number(&p_args[parse_index],
+                                      args_length - parse_index);
 
-        strncpy(end_hour, &p_args[time_length + 1], hour_length);
-        strncpy(end_minute,
-                &p_args[time_length + hour_length + 2],
-                minute_length);
-        strncpy(end_seconds,
-                &p_args[time_length + hour_length + minute_length + 3],
-                second_length);
+            time_of_day_index = atoi(&p_args[parse_index]);
+
+            // Skip the number and the space
+            parse_index += number_length + 1;
+        }
+
+        start_hour = natoi(&p_args[parse_index], hour_length);
+        parse_index += hour_length;
+        parse_index += find_index_of_next_digit(&p_args[parse_index],
+                                                args_length - parse_index);
+
+        start_minute = natoi(&p_args[parse_index], minute_length);
+        parse_index += minute_length;
+        parse_index += find_index_of_next_digit(&p_args[parse_index],
+                                                args_length - parse_index);
+
+        start_seconds = natoi(&p_args[parse_index], second_length);
+        parse_index += second_length;
+        parse_index += find_index_of_next_digit(&p_args[parse_index],
+                                                args_length - parse_index);
+
+        end_hour = natoi(&p_args[parse_index], hour_length);
+        parse_index += hour_length;
+        parse_index += find_index_of_next_digit(&p_args[parse_index],
+                                                args_length - parse_index);
+
+        end_minute = natoi(&p_args[parse_index], minute_length);
+        parse_index += minute_length;
+        parse_index += find_index_of_next_digit(&p_args[parse_index],
+                                                args_length - parse_index);
+
+        end_seconds = natoi(&p_args[parse_index], second_length);
+        parse_index += second_length;
+        parse_index += find_index_of_next_digit(&p_args[parse_index],
+                                                args_length - parse_index);
 
         matched = true;
     }
-    else if ((match_index2 == 0) &&
-             (static_cast<size_t>(match_length2) == args_length))
-    {
-        const int time_length = hour_length + minute_length + second_length;
-
-        strncpy(start_hour, &p_args[0], hour_length);
-        strncpy(start_minute, &p_args[hour_length], minute_length);
-        strncpy(start_seconds,
-                &p_args[hour_length + minute_length],
-                second_length);
-
-        strncpy(end_hour, &p_args[time_length + 1], hour_length);
-        strncpy(end_minute,
-                &p_args[time_length + hour_length + 1],
-                minute_length);
-        strncpy(end_seconds,
-                &p_args[time_length + hour_length + minute_length + 1],
-                second_length);
-
-        matched = true;
-    }
-    else
-    {
-        matched = false;
-    }
-
-    // null terminating
-    start_hour[2]    = '\0';
-    start_minute[2]  = '\0';
-    start_seconds[2] = '\0';
-    end_hour[2]      = '\0';
-    end_minute[2]    = '\0';
-    end_seconds[2]   = '\0';
 
     if (matched)
     {
+        DeviceConfig::time_of_day_range_st
+            old_time_of_day_range[MAX_SCHEDULE_TIME_OF_DAY_RANGES];
+        DeviceConfig::time_of_day_range_st new_time_of_day_range;
+
         // Hold the old value in case the new value is invalid
-        uint32_t old_start_value = DeviceConfig::p_page->start_time_of_day;
-        uint32_t old_end_value   = DeviceConfig::p_page->end_time_of_day;
+        memcpy(old_time_of_day_range,
+               DeviceConfig::p_page->time_of_day_range,
+               sizeof(old_time_of_day_range));
 
         // Parse the value from the string
-        uint32_t new_start_value = static_cast<uint32_t>(
-            atoi(start_hour) * SECS_PER_HR + atoi(start_minute) * SECS_PER_MIN +
-            atoi(start_seconds));
-        uint32_t new_end_value = static_cast<uint32_t>(
-            atoi(end_hour) * SECS_PER_HR + atoi(end_minute) * SECS_PER_MIN +
-            atoi(end_seconds));
+        new_time_of_day_range.start_second =
+            static_cast<uint32_t>(start_hour * SECS_PER_HR +
+                                  start_minute * SECS_PER_MIN + start_seconds);
+        new_time_of_day_range.end_second = static_cast<uint32_t>(
+            end_hour * SECS_PER_HR + end_minute * SECS_PER_MIN + end_seconds);
 
-        if (new_start_value > new_end_value)
+        if (new_time_of_day_range.start_second >
+            new_time_of_day_range.end_second)
         {
             printf("Start time is %d greater than or "
                    "equal to end time %d. "
                    "Setting end time to start time.\n",
-                   new_start_value,
-                   new_end_value,
-                   old_start_value,
-                   old_end_value);
-            new_end_value = new_start_value;
+                   new_time_of_day_range.start_second,
+                   new_time_of_day_range.end_second);
+            new_time_of_day_range.end_second =
+                new_time_of_day_range.start_second;
         }
 
-        DeviceConfig::p_page->start_time_of_day = new_start_value;
-        DeviceConfig::p_page->end_time_of_day   = new_end_value;
+        if (time_of_day_index == 0)
+        {
+            DeviceConfig::reset_time_of_day_ranges();
+        }
+        DeviceConfig::p_page->time_of_day_range[time_of_day_index] =
+            new_time_of_day_range;
+        sort_time_of_day_ranges(DeviceConfig::p_page->time_of_day_range,
+                                MAX_SCHEDULE_TIME_OF_DAY_RANGES);
 
         if (!DeviceConfig::param_validate(true))
         {
             printf("\nInvalid begin end time %s\n", p_args);
-            DeviceConfig::p_page->start_time_of_day = old_start_value;
-            DeviceConfig::p_page->end_time_of_day   = old_end_value;
+            memcpy(DeviceConfig::p_page->time_of_day_range,
+                   old_time_of_day_range,
+                   sizeof(old_time_of_day_range));
         }
         else
         {
@@ -1566,16 +1972,32 @@ static void set_begin_end_time(const char *p_args, const size_t args_length)
         printf("\nInvalid begin end time %s\n", p_args);
     }
 
-    uint32_t start_minutes =
-        DeviceConfig::p_page->start_time_of_day / SECS_PER_MIN;
-    uint32_t end_minutes = DeviceConfig::p_page->end_time_of_day / SECS_PER_MIN;
-    printf("\nBegin end time set to %02d:%02d:%02d-%02d:%02d:%02d\n",
-           start_minutes / MINS_PER_HR,
-           start_minutes % MINS_PER_HR,
-           DeviceConfig::p_page->start_time_of_day % SECS_PER_MIN,
-           end_minutes / MINS_PER_HR,
-           end_minutes % MINS_PER_HR,
-           DeviceConfig::p_page->end_time_of_day % SECS_PER_MIN);
+    uint32_t num_valid_time_of_day_ranges = 0;
+    for (uint32_t index = 0; index < MAX_SCHEDULE_TIME_OF_DAY_RANGES; index++)
+    {
+        const DeviceConfig::time_of_day_range_st &time_of_day_range =
+            DeviceConfig::p_page->time_of_day_range[index];
+
+        if (DeviceConfig::is_valid_time_of_day_range(time_of_day_range))
+        {
+            printf("\nBegin end time (Index %d) set to "
+                   "%02d:%02d:%02d-%02d:%02d:%02d\n",
+                   index,
+                   time_of_day_range.start_second / SECS_PER_HR,
+                   (time_of_day_range.start_second / SECS_PER_MIN) %
+                       MINS_PER_HR,
+                   time_of_day_range.start_second % SECS_PER_MIN,
+                   time_of_day_range.end_second / SECS_PER_HR,
+                   (time_of_day_range.end_second / SECS_PER_MIN) % MINS_PER_HR,
+                   time_of_day_range.end_second % SECS_PER_MIN);
+            num_valid_time_of_day_ranges++;
+        }
+    }
+
+    if (num_valid_time_of_day_ranges == 0)
+    {
+        printf("\nNo valid time of day ranges set\n");
+    }
 
     if (updated)
     {
@@ -1932,8 +2354,8 @@ static void set_default_config()
     DeviceConfig::p_page->end_date.month   = DeviceConfig::INVALID_MONTH;
     DeviceConfig::p_page->end_date.day     = DeviceConfig::INVALID_DAY_IN_MONTH;
 
-    DeviceConfig::p_page->start_time_of_day = 0;
-    DeviceConfig::p_page->end_time_of_day   = DeviceConfig::NUM_SECONDS_IN_DAY;
+    DeviceConfig::reset_time_of_day_ranges();
+
     DeviceConfig::p_page->day_of_week_mask =
         DeviceConfig::FULL_WEEK_MASK; // All days of the week
 
@@ -2140,6 +2562,11 @@ void new_console_command_handler(const char *p_cmd, uint32_t length)
         // Command to read or set system time
         case console_config_cmd_t::DATETIME:
             set_start_datetime(p_args, args_length);
+            break;
+
+        // Commands to read or set the time zone
+        case console_config_cmd_t::TIMEZONE:
+            set_time_zone(p_args, args_length);
             break;
 
         // Unknown command sequence

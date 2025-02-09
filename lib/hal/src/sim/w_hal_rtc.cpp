@@ -8,11 +8,14 @@ static uint32_t *         p_current_time_update = nullptr;
  * @brief
  * RTC initialization
  *
- * @param p_time time variable to update
+ * @param p_time time variable to update (always in UTC)
  * @param p_time_update flag to indicate time updated
+ * @param time_zone_offset time zone offset (for translation to local time)
  * @return wHalErrorCode error code if failure, NO_ERROR if successful
  */
-wHalErrorCode w_hal_rtc_init(w_hal_rtc_time_st *p_time, uint32_t *p_time_update)
+wHalErrorCode             w_hal_rtc_init(w_hal_rtc_time_st *p_time,
+                                         uint32_t *         p_time_update,
+                                         int                time_zone_offset)
 {
     // Save pointer
     p_current_time        = p_time;

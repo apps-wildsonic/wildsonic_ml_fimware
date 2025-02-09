@@ -105,6 +105,7 @@ gsm
 gsmmode
 hal
 hh
+hhmm
 HHMMSS
 hpf
 hpp
@@ -148,6 +149,7 @@ mhz
 mikroe
 miso
 mm
+mmm
 mnc
 mon
 mosi
@@ -232,6 +234,7 @@ tmobile
 todo
 tparam
 typename
+tz
 uart
 ucutoff
 ubandmask
@@ -276,9 +279,11 @@ wavfile
 wday
 WF
 whal
+whitespace
 wkday
 wildsonic
 writeable
 ws
 yyyy
 yyyymmdd
+zzzz

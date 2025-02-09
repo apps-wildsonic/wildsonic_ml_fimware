@@ -5,6 +5,7 @@
 #include "Messages.hpp"
 #include "Task.hpp"
 #include "constants.hpp"
+#include "device_config.hpp"
 
 /**
  * @brief
@@ -79,27 +80,28 @@ class AudioTask :
      */
     struct device_params_st
     {
-        uint32_t sample_rate;       // Sample rate of
-                                    // audio samples
-        uint8_t  num_channels;      // Number of audio
-                                    // channels
-        uint8_t  sample_width;      // Number of bits per
-                                    // audio sample
-        uint32_t record_length;     // Length of time to
-                                    // record in seconds
-        uint32_t sleep_interval;    // Length of time to
-                                    // sleep in seconds
-        time_t   start_date;        // Start date for
-                                    // recording
-        time_t   end_date;          // End date for
-                                    // recording (not inclusive)
-        uint32_t start_time_of_day; // Start time of
-                                    // day for
-                                    // recording
-        uint32_t end_time_of_day;   // End time of day
-                                    // for recording
-        uint8_t  day_of_week_mask;  // Day of week mask
-                                    // for recording
+        int      time_zone_offset; // Time zone offset
+        uint32_t sample_rate;      // Sample rate of
+                                   // audio samples
+        uint8_t  num_channels;     // Number of audio
+                                   // channels
+        uint8_t  sample_width;     // Number of bits per
+                                   // audio sample
+        uint32_t record_length;    // Length of time to
+                                   // record in seconds
+        uint32_t sleep_interval;   // Length of time to
+                                   // sleep in seconds
+        time_t   start_date;       // Start date for
+                                   // recording
+        time_t   end_date;         // End date for
+                                   // recording (not inclusive)
+        // Time of day ranges for recording
+        DeviceConfig::time_of_day_range_st
+                time_of_day_range[MAX_SCHEDULE_TIME_OF_DAY_RANGES];
+
+        // for recording
+        uint8_t day_of_week_mask; // Day of week mask
+                                  // for recording
     };
 
     /**
@@ -160,70 +162,86 @@ class AudioTask :
     // Convert number of samples to number of bytes
     uint32_t samples_to_bytes(uint64_t num_samples);
 
+    // Find the earliest record interval that is active
+    // and set the active start and end times.
+    bool     find_record_interval_from_day_of_week_mask(
+            const w_hal_rtc_time_st &start_time_boundary,
+            const w_hal_rtc_time_st &end_time_boundary,
+            w_hal_rtc_time_st &      record_start_time,
+            w_hal_rtc_time_st &      record_end_time);
+
+    // Find the earliest record interval that is active
+    // and set the active start and end times.
+    bool find_record_interval_from_time_of_day_ranges(
+        const w_hal_rtc_time_st &start_time_boundary,
+        const w_hal_rtc_time_st &end_time_boundary,
+        w_hal_rtc_time_st &      record_start_time,
+        w_hal_rtc_time_st &      record_end_time);
+
     // Calculate the number of samples to record and the number of seconds to
     // sleep before recording.
-    void     calculate_next_record_length(w_hal_rtc_time_st &current_time,
-                                          uint64_t &         num_samples,
-                                          w_hal_rtc_time_st &start_time);
+    void calculate_next_record_length(const w_hal_rtc_time_st &current_time,
+                                      uint64_t &               num_samples,
+                                      w_hal_rtc_time_st &      start_time);
 
     // Decrement active count for buffer
-    void     decrement_active_count(buffer_id_t buffer_id);
+    void decrement_active_count(buffer_id_t buffer_id);
 
     // Send storage request to Storage Task
-    void     send_storage_request(const w_hal_rtc_time_st &time,
-                                  buffer_id_t              buffer_id,
-                                  uint32_t                 size,
-                                  bool                     flush);
+    void send_storage_request(const w_hal_rtc_time_st &time,
+                              buffer_id_t              buffer_id,
+                              uint32_t                 size,
+                              bool                     flush);
 
     // Send comm request to Comm Task
-    void     send_comm_request(const w_hal_rtc_time_st &time,
-                               buffer_id_t              buffer_id,
-                               uint32_t                 size,
-                               uint32_t                 remaining_buffers);
+    void send_comm_request(const w_hal_rtc_time_st &time,
+                           buffer_id_t              buffer_id,
+                           uint32_t                 size,
+                           uint32_t                 remaining_buffers);
 
-    void     check_buffer_slowdown();
+    void check_buffer_slowdown();
 
     // Send high priority comm request to Comm Task
-    void     send_hp_comm_request(MsgStatus error);
+    void send_hp_comm_request(MsgStatus error);
 
     // Handle response from Comm Task
-    bool     handle_comm_hp_response();
+    bool handle_comm_hp_response();
 
     // Handle response from Detect Task
-    bool     handle_detect_response();
+    bool handle_detect_response();
 
     // Handle response from Storage Task
-    bool     handle_storage_response();
+    bool handle_storage_response();
 
     // Handle response from Comm Task
-    bool     handle_comm_response();
+    bool handle_comm_response();
 
     // Handle response from OCM Task
-    bool     handle_ocm_response();
+    bool handle_ocm_response();
 
     // Handle all incoming responses from other tasks
-    void     handle_responses(bool &hadResponse, bool &waitingForResponse);
+    void handle_responses(bool &hadResponse, bool &waitingForResponse);
 
     // Allocate buffers for HAL
-    void     allocate_buffers_to_hal();
+    void allocate_buffers_to_hal();
 
     // Receive filled buffers from HAL
-    void     receive_filled_buffers_from_hal();
+    void receive_filled_buffers_from_hal();
 
     // Process write requests to OCM
-    void     process_ocm_write_requests();
+    void process_ocm_write_requests();
 
     // Process write requests to OCM
-    void     process_detect_requests();
+    void process_detect_requests();
 
     // Acquire audio samples from I2S
-    bool     process_audio_samples();
+    bool process_audio_samples();
 
     // Send reads to OCM task for buffers that triggered positive detect result
-    bool     process_ocm_reads();
+    bool process_ocm_reads();
 
     // Process buffers that need to be sent to storage and comm tasks
-    bool     process_store_buffers();
+    bool process_store_buffers();
 
     using BufferPool = BitwisePool<buffer_id_t, NUM_BUFFERS>;
     using DetectRequestPool =
@@ -245,6 +263,13 @@ class AudioTask :
                                                // request id's
 
     audio_fill_state_t m_audio_fill_state; // Audio fill routine state
+
+    w_hal_rtc_time_st  m_last_calculated_end_time_local; // The last end
+                                                         // time in
+                                                         // local timezone
+                                                         // that was
+                                                         // computed
+                                                         // for recording
 
     w_hal_rtc_time_st  m_add_buffer_start_time;  // Time when buffer was added
     w_hal_rtc_time_st  m_fill_start_time;        // Buffer fill start time
@@ -278,11 +303,6 @@ class AudioTask :
     bool                       m_no_more_record_intervals; // Flag to indicate
                                                            // no more record
                                                            // intervals
-    bool                       m_first_record_interval_returned; // Flag to
-                                                                 // indicate
-                                                                 // first
-                                                                 // record
-                                                                 // interval
 
     FifoQueue<buffer_tracker_st, NUM_BUFFERS> m_ocm_buffers_queue;    // Send to
                                                                       // OCM

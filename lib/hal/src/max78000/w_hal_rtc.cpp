@@ -17,9 +17,18 @@ static_assert(
     (SSEC_ALARM_TICKS_PER_SEC % ALARMS_PER_SECOND) == 0,
     "SSEC_ALARM_TICKS_PER_SEC must be divisible by ALARMS_PER_SECOND");
 
-static const uint32_t MILLISECONDS_PER_SECOND = 1000;
-static const uint32_t MICROSECONDS_PER_SECOND = 1000 * MILLISECONDS_PER_SECOND;
-static const uint32_t NANOSECONDS_PER_SECOND  = 1000 * MICROSECONDS_PER_SECOND;
+static const uint32_t MILLISECONDS_PER_SECOND      = 1000;
+
+static const uint32_t MICROSECONDS_PER_MILLISECOND = 1000;
+static const uint32_t MICROSECONDS_PER_SECOND =
+    MICROSECONDS_PER_MILLISECOND * MILLISECONDS_PER_SECOND;
+
+static const uint32_t NANOSECONDS_PER_MICROSECOND = 1000;
+static const uint32_t NANOSECONDS_PER_MILLISECOND =
+    NANOSECONDS_PER_MICROSECOND * MICROSECONDS_PER_MILLISECOND;
+static const uint32_t NANOSECONDS_PER_SECOND =
+    NANOSECONDS_PER_MICROSECOND * MICROSECONDS_PER_SECOND;
+
 static const uint32_t SUBSECOND_NSEC_0 =
     NANOSECONDS_PER_SECOND / ALARMS_PER_SECOND;
 
@@ -62,79 +71,151 @@ extern "C" void __attribute__((interrupt("machine"))) RTC_IRQHandler(void)
  * @brief
  * RTC initialization
  *
- * @param p_time time variable to update
+ * @param p_time time variable to update (always in UTC)
  * @param p_time_update flag to indicate time updated
+ * @param time_zone_offset time zone offset (for translation to local time)
  * @return wHalErrorCode error code if failure, NO_ERROR if successful
  */
-wHalErrorCode w_hal_rtc_init(w_hal_rtc_time_st *p_time, uint32_t *p_time_update)
+wHalErrorCode w_hal_rtc_init(w_hal_rtc_time_st *p_time,
+                             uint32_t *         p_time_update,
+                             int                time_zone_offset)
 {
     // Save pointer
     p_current_time        = p_time;
     p_current_time_update = p_time_update;
 
 #if __CORE__ == RTC_CORE
-
     // stop all interrupts while setting up RTC
     __disable_irq();
 
-    wHalErrorCode peripheral_init_error =
+    wHalErrorCode ext_rtc_error_code =
         w_hal_rtc_init_peripheral(*p_current_time);
-    if (peripheral_init_error != wHalErrorCode::NO_ERROR &&
-        peripheral_init_error != wHalErrorCode::RTC_TIME_UPDATED)
+    if (ext_rtc_error_code != wHalErrorCode::NO_ERROR &&
+        ext_rtc_error_code != wHalErrorCode::RTC_TIME_UPDATED)
     {
         LOG_MSG_WITH_ARGS(
             TraceFile::W_HAL_RTC_CPP,
             "Failed RTC peripheral initialization with errorcode: %d\n",
-            static_cast<int>(peripheral_init_error));
-        return peripheral_init_error;
+            static_cast<int>(ext_rtc_error_code));
+        return ext_rtc_error_code;
     }
 
-    *p_current_time_update = 0;
+    *p_current_time_update           = 0;
 
-    if (MXC_RTC_Init(0, 0) != E_NO_ERROR)
+    wHalErrorCode int_rtc_error_code = wHalErrorCode::RTC_INITIALISATION_FAILED;
+    uint32_t      retry;
+    for (retry = 0; retry < 3; retry++)
     {
-        LOG_MSG(TraceFile::W_HAL_RTC_CPP, "Failed RTC Initialization\n");
+        if (MXC_RTC_Init(0, 0) != E_NO_ERROR)
+        {
+            LOG_MSG(TraceFile::W_HAL_RTC_CPP, "Failed RTC Initialization\n");
 
-        return wHalErrorCode::RTC_INITIALISATION_FAILED;
-    }
+            int_rtc_error_code = wHalErrorCode::RTC_INITIALISATION_FAILED;
+            continue;
+        }
 
-    // Disable alarm before setting it up
-    if (MXC_RTC_DisableInt(MXC_F_RTC_CTRL_SSEC_ALARM_IE) == E_BUSY)
-    {
-        return wHalErrorCode::BUSY;
-    }
+        // Disable alarm before setting it up
+        if (MXC_RTC_DisableInt(MXC_F_RTC_CTRL_SSEC_ALARM_IE) == E_BUSY)
+        {
+            int_rtc_error_code = wHalErrorCode::BUSY;
+            continue;
+        }
 
-    // Converts a time to the equivalent register value.
-    const uint32_t start_value = static_cast<uint32_t>(
-        0x100000000ULL - (SSEC_ALARM_TICKS_PER_SEC / ALARMS_PER_SECOND));
-    if (MXC_RTC_SetSubsecondAlarm(start_value) != E_NO_ERROR)
-    {
-        LOG_MSG(TraceFile::W_HAL_RTC_CPP, "Failed RTC_SetSubsecondAlarm\n");
+        // Converts a time to the equivalent register value.
+        const uint32_t start_value = static_cast<uint32_t>(
+            0x100000000ULL - (SSEC_ALARM_TICKS_PER_SEC / ALARMS_PER_SECOND));
+        if (MXC_RTC_SetSubsecondAlarm(start_value) != E_NO_ERROR)
+        {
+            LOG_MSG(TraceFile::W_HAL_RTC_CPP, "Failed RTC_SetSubsecondAlarm\n");
 
-        return wHalErrorCode::RTC_INITIALISATION_FAILED;
-    }
+            int_rtc_error_code = wHalErrorCode::RTC_INITIALISATION_FAILED;
+            continue;
+        }
 
-    // Re-enable the alarm
-    if (MXC_RTC_EnableInt(MXC_F_RTC_CTRL_SSEC_ALARM_IE) == E_BUSY)
-    {
-        return wHalErrorCode::BUSY;
-    }
+        // Re-enable the alarm
+        if (MXC_RTC_EnableInt(MXC_F_RTC_CTRL_SSEC_ALARM_IE) == E_BUSY)
+        {
+            int_rtc_error_code = wHalErrorCode::BUSY;
+            continue;
+        }
 
-    // Enable RTC interrupt and resume all interrupts
-    NVIC_EnableIRQ(RTC_IRQn);
+        // Enable RTC interrupt and resume all interrupts
+        NVIC_EnableIRQ(RTC_IRQn);
 #ifdef __riscv
-    NVIC_EnableEVENT(RTC_IRQn);
+        NVIC_EnableEVENT(RTC_IRQn);
 #endif
-    __enable_irq();
+        __enable_irq();
 
-    if (MXC_RTC_Start() != E_NO_ERROR)
-    {
-        LOG_MSG(TraceFile::W_HAL_RTC_CPP, "Failed RTC_Start\n");
+        if (MXC_RTC_Start() != E_NO_ERROR)
+        {
+            LOG_MSG(TraceFile::W_HAL_RTC_CPP, "Failed RTC_Start\n");
 
-        return wHalErrorCode::RTC_INITIALISATION_FAILED;
+            int_rtc_error_code = wHalErrorCode::RTC_INITIALISATION_FAILED;
+            continue;
+        }
+
+        // Wait to ensure that the internal RTC is running
+        w_hal_rtc_time_st last_time       = *p_current_time;
+
+        bool              found_interrupt = false;
+        const uint32_t    num_loops       = 100;
+        const uint32_t    delay_ms        = 2;
+        const uint32_t    total_delay_ms  = num_loops * delay_ms;
+        for (uint32_t i = 0; i < num_loops; i++)
+        {
+            w_hal_system_delay_ms(delay_ms);
+
+            // Get the time from the RTC
+            if (last_time != *p_current_time)
+            {
+                found_interrupt = true;
+                break;
+            }
+        }
+
+        if (found_interrupt)
+        {
+            int_rtc_error_code = wHalErrorCode::NO_ERROR;
+            break;
+        }
+
+        // No interrupt occurred in the last waiting period,
+        // which means RTC is not running
+        LOG_MSG(TraceFile::W_HAL_RTC_CPP,
+                "RTC is not running after initialisation. Repeating "
+                "initialisation...\n");
+
+        // Since the RTC is not running, update the time to reflect the delay
+        // in waiting for the RTC to spawn an interrupt.
+        w_hal_rtc_time_delta_st time_delta;
+        time_delta.seconds     = total_delay_ms / MILLISECONDS_PER_SECOND;
+        time_delta.nanoseconds = (total_delay_ms % MILLISECONDS_PER_SECOND) *
+                                 NANOSECONDS_PER_MILLISECOND;
+        *p_current_time += time_delta;
+
+        // Retry RTC initialization
+        __disable_irq();
+        while (w_hal_rtc_teardown() != wHalErrorCode::NO_ERROR)
+        {
+            // Wait for the RTC to be torn down
+        }
+
+        int_rtc_error_code = wHalErrorCode::RTC_INITIALISATION_FAILED;
     }
 
-    if (peripheral_init_error == wHalErrorCode::RTC_TIME_UPDATED)
+    if (int_rtc_error_code != wHalErrorCode::NO_ERROR)
+    {
+        return int_rtc_error_code;
+    }
+
+    if (retry > 0)
+    {
+        LOG_MSG_WITH_ARGS(TraceFile::W_HAL_RTC_CPP,
+                          "RTC initialization successful after %d retries\n",
+                          retry);
+    }
+
+    if (ext_rtc_error_code == wHalErrorCode::RTC_TIME_UPDATED)
     {
         LOG_MSG(TraceFile::W_HAL_RTC_CPP, "Using time from External RTC\n");
     }
@@ -142,13 +223,38 @@ wHalErrorCode w_hal_rtc_init(w_hal_rtc_time_st *p_time, uint32_t *p_time_update)
     tm time_struct = {0};
     gmtime_r(&p_current_time->time_seconds, &time_struct);
     LOG_MSG_WITH_ARGS(TraceFile::W_HAL_RTC_CPP,
-                      "RTC Time: %04d-%02d-%02d %02d:%02d:%02d\n",
+                      "RTC Time UTC: %04d-%02d-%02d %02d:%02d:%02d\n",
                       time_struct.tm_year + TIME_BASE_YEAR,
                       time_struct.tm_mon + TIME_BASE_MONTH,
                       time_struct.tm_mday,
                       time_struct.tm_hour,
                       time_struct.tm_min,
                       time_struct.tm_sec);
+
+    w_hal_rtc_time_st local_time = *p_current_time;
+    local_time.time_seconds += time_zone_offset;
+
+    char     time_zone_sign;
+    uint16_t tz_hour;
+    uint16_t tz_min;
+    w_hal_rtc_get_time_zone_components(time_zone_offset,
+                                       time_zone_sign,
+                                       tz_hour,
+                                       tz_min);
+
+    gmtime_r(&local_time.time_seconds, &time_struct);
+    LOG_MSG_WITH_ARGS(
+        TraceFile::W_HAL_RTC_CPP,
+        "RTC Time Local: %04d-%02d-%02d %02d:%02d:%02d %c%02d:%02d\n",
+        time_struct.tm_year + TIME_BASE_YEAR,
+        time_struct.tm_mon + TIME_BASE_MONTH,
+        time_struct.tm_mday,
+        time_struct.tm_hour,
+        time_struct.tm_min,
+        time_struct.tm_sec,
+        time_zone_sign,
+        tz_hour,
+        tz_min);
 #endif // __CORE__ == RTC_CORE
 
     return wHalErrorCode::NO_ERROR;

@@ -27,6 +27,28 @@ class StorageTask :
     TaskErrorCode run() override;
 
   private:
+    static const uint32_t YEAR_STRING_LENGTH   = 4; // Length of year string
+    static const uint32_t MONTH_STRING_LENGTH  = 2; // Length of month string
+    static const uint32_t DAY_STRING_LENGTH    = 2; // Length of day string
+    static const uint32_t HOUR_STRING_LENGTH   = 2; // Length of hour string
+    static const uint32_t MINUTE_STRING_LENGTH = 2; // Length of minute string
+    static const uint32_t SECOND_STRING_LENGTH = 2; // Length of second string
+    static const uint32_t MILLISECOND_STRING_LENGTH      = 3; // Length of
+                                                              // millisecond
+                                                              // string
+    static const uint32_t TIME_ZONE_DIGITS_STRING_LENGTH = 4; // Length of
+                                                              // time zone
+                                                              // digits
+                                                              // string
+                                                              // (does not
+                                                              // include sign)
+    static const uint32_t TIME_ZONE_STRING_LENGTH =
+        TIME_ZONE_DIGITS_STRING_LENGTH + 1; // Length of
+                                            // time zone
+                                            // string
+                                            // (includes
+                                            // sign)
+
     static const uint8_t  FILE_FLUSH_WAIT_PERIOD = 1;    // Periodic time for
                                                          // flushing a WAV file
                                                          // to file system
@@ -46,41 +68,68 @@ class StorageTask :
 
     static const uint32_t FOLDER_NAME_MAX_LENGTH              = 40;
     static const uint32_t FILE_NAME_MAX_LENGTH                = 40;
-    static const uint32_t AUDIO_FILE_NAME_LENGTH              = 23;
-    static const uint32_t YEARMONTHDAY_FOLDER_NAME_LENGTH     = 8;
-    static const uint32_t YEARMONTHDAYHOUR_FOLDER_NAME_LENGTH = 11;
+    static const uint32_t MIN_YEARMONTHDAY_FOLDER_NAME_LENGTH = 8;
+    static const uint32_t MAX_YEARMONTHDAY_FOLDER_NAME_LENGTH =
+        MIN_YEARMONTHDAY_FOLDER_NAME_LENGTH + 1 +
+        TIME_ZONE_STRING_LENGTH; // 1 for whitespace
+    static const uint32_t MIN_YEARMONTHDAYHOUR_FOLDER_NAME_LENGTH = 11;
+    static const uint32_t MAX_YEARMONTHDAYHOUR_FOLDER_NAME_LENGTH =
+        MIN_YEARMONTHDAYHOUR_FOLDER_NAME_LENGTH + 1 +
+        TIME_ZONE_STRING_LENGTH; // 1 for whitespace
 
-    static const uint32_t MAX_DEQUEUED_REQUESTS               = 4;
+    static const uint32_t MAX_DEQUEUED_REQUESTS = 4;
 
-    static const uint32_t NS_PRECISION_BITS = 20; // Number of bits of
-                                                  // precision for
-                                                  // nanoseconds
+    static const uint32_t NS_PRECISION_BITS     = 20; // Number of bits of
+                                                      // precision for
+                                                      // nanoseconds
 
     static const char     ROOT_DIR[];           // Path to root
                                                 // directory of sd card
     static const char     TRACE_FILE_STRING[];  // Trace file format string
     static const char     FILE_FORMAT_STRING[]; // File name format string
-
-    static const char     WAV_FILE_SEARCH_SUFFIX[]; // File search suffix
-
-    static const char     YEARMONTHDAY_FOLDER_FORMAT_STRING[];   // Year folder
-                                                                 // name format
-                                                                 // string.
-    static const char YEARMONTHDAY_FOLDER_REGEX_FORMAT_STRING[]; // Year folder
-                                                                 // name regex
-                                                                 // format
+    static const char     FILE_NAME_REGEX_FORMAT_STRING[]; // File name regex
+                                                           // format string
+    static const char     FILE_NAME_NO_TZ_REGEX_FORMAT_STRING[]; // File name
+                                                                 // regex format
                                                                  // string
-    static const char YEARMONTHDAYHOUR_FOLDER_FORMAT_STRING[];   // Hourly
-                                                                 // folder
-                                                                 // name
-                                                                 // format
-                                                                 // string
+
+    static const char     YEARMONTHDAY_FOLDER_FORMAT_STRING[]; // Year-month-day
+                                                               // folder
+                                                               // name format
+                                                               // string.
+    static const char
+        YEARMONTHDAY_FOLDER_REGEX_FORMAT_STRING[]; // Year-month-day
+                                                   // folder
+                                                   // name regex
+                                                   // format
+                                                   // string
+
+    static const char
+        YEARMONTHDAY_FOLDER_NO_TZ_REGEX_FORMAT_STRING[]; // Year-month-day
+                                                         // folder
+                                                         // name
+                                                         // regex
+                                                         // format
+                                                         // string
+
+    static const char YEARMONTHDAYHOUR_FOLDER_FORMAT_STRING[];       // Hourly
+                                                                     // folder
+                                                                     // name
+                                                                     // format
+                                                                     // string
     static const char YEARMONTHDAYHOUR_FOLDER_REGEX_FORMAT_STRING[]; // Hourly
                                                                      // folder
                                                                      // name
                                                                      // regex
                                                                      // format
                                                                      // string
+    static const char
+        YEARMONTHDAYHOUR_FOLDER_NO_TZ_REGEX_FORMAT_STRING[]; // Hourly
+                                                             // folder
+                                                             // name
+                                                             // regex
+                                                             // format
+                                                             // string
 
     /**
      * @brief State of execution in Storage Task
@@ -184,17 +233,32 @@ class StorageTask :
                                                                 // request
     };
 
-    // Check if year-month-day folder on file system a valid wav file written by
-    // device
+    // Check if year-month-day folder on file system a
+    // valid folder created by device.
+    static bool is_year_month_day_folder_valid(const char *p_folder_name,
+                                               uint32_t    folder_name_length);
+
+    // Check if year-month-day folder on file system a
+    // valid folder created by device.
     static bool
     is_year_month_day_folder_valid(w_hal_file_info_t *p_folder_info);
 
     // Check if year-month-day-hour folder on file system a
     // valid folder created by device.
     static bool
+    is_year_month_day_hour_folder_valid(const char *p_folder_name,
+                                        uint32_t    folder_name_length);
+
+    // Check if year-month-day-hour folder on file system a
+    // valid folder created by device.
+    static bool
     is_year_month_day_hour_folder_valid(w_hal_file_info_t *p_folder_info);
 
-    // Check if folder on file system a valid wav file written by device
+    // Check if file on file system a valid wav file written by device
+    static bool    is_wav_file_valid(const char *p_file_name,
+                                     uint32_t    file_name_length);
+
+    // Check if file on file system a valid wav file written by device
     static bool    is_wav_file_valid(w_hal_file_info_t *p_file_info);
 
     // Compare wav files to see which one is newer
@@ -208,8 +272,21 @@ class StorageTask :
     // Setup current trace log file
     void           setup_trace_log_file();
 
+    // Parse time zone from string
+    bool           parse_time_zone(char *   p_string,
+                                   uint32_t length,
+                                   int &    time_zone_hour,
+                                   int &    time_zone_minute);
+
+    // Parse folder name
+    bool           parse_folder_name(char *   p_folder_name,
+                                     uint32_t folder_name_length,
+                                     bool     hourly_or_daily,
+                                     tm &     tm_struct);
+
     // Parse time from filename
-    void           parse_time_from_filename(char *    p_filename,
+    bool           parse_time_from_filename(char *    p_filename,
+                                            uint32_t  filename_length,
                                             tm &      time_struct,
                                             uint32_t &nanoseconds);
 
@@ -252,6 +329,15 @@ class StorageTask :
     folder_level_t get_deepest_folder_level();
 
     bool           m_abort_requests; // Flag to abort requests
+
+    int            m_time_zone_offset; // Time zone offset
+    char           m_time_zone_sign;   // Time zone sign
+    uint16_t       m_time_zone_hour;   // Time zone hour
+                                       // (equivalent to
+                                       // offset / 3600)
+    uint16_t       m_time_zone_minute; // Time zone minute
+                                       // (equivalent to
+                                       // (offset % 3600) / 60)
 
     DeviceConfig::folder_structure_t m_folder_structure;    // Folder structure
     uint32_t                         m_recording_length;    // Recording length

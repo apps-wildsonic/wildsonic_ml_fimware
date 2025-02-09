@@ -19,7 +19,7 @@ DeviceConfig::transmission_mode_t
 
 static const uint32_t NUM_CONFIG_PAGES = 2;
 static const uint32_t MAGIC_NUMBER     = 0x13245768;
-static const uint32_t VERSION_NUMBER   = 1;
+static const uint32_t VERSION_NUMBER   = 3;
 
 /**
  * @brief Generate checksum for config page.
@@ -139,28 +139,63 @@ void DeviceConfig::get_start_end_date(char *p_string, uint32_t size)
 }
 
 /**
+ * @brief Clear all start and end time of day ranges
+ */
+void DeviceConfig::reset_time_of_day_ranges()
+{
+    for (uint32_t index = 0; index < MAX_SCHEDULE_TIME_OF_DAY_RANGES; index++)
+    {
+        p_page->time_of_day_range[index].start_second = 0;
+        p_page->time_of_day_range[index].end_second   = NUM_SECONDS_IN_DAY;
+    }
+}
+
+/**
+ * @brief Check if time of day range is valid
+ *
+ * @param time_of_day_range time of day range
+ */
+bool DeviceConfig::is_valid_time_of_day_range(
+    const DeviceConfig::time_of_day_range_st &time_of_day_range)
+{
+    return ((time_of_day_range.start_second > 0) ||
+            (time_of_day_range.end_second < NUM_SECONDS_IN_DAY)) &&
+           (time_of_day_range.start_second < time_of_day_range.end_second);
+}
+
+/**
  * @brief Get start and end time of day in string format
  *
+ * @param index index of the time of day range
  * @param p_string string buffer
  * @param size size of the string buffer
  */
-void DeviceConfig::get_start_end_time_of_day(char *p_string, uint32_t size)
+void DeviceConfig::get_start_end_time_of_day(uint32_t index,
+                                             char *   p_string,
+                                             uint32_t size)
 {
     // Format of the string is "HH:MM:SS-HH:MM:SS"
     // Example: "00:00:00-23:59:59"
 
-    uint32_t start_minute = p_page->start_time_of_day / SECS_PER_MIN;
-    uint32_t end_minute   = p_page->end_time_of_day / SECS_PER_MIN;
+    if (index >= MAX_SCHEDULE_TIME_OF_DAY_RANGES)
+    {
+        index = 0;
+    }
+
+    time_of_day_range_st *p_time_of_day = &p_page->time_of_day_range[index];
+
+    uint32_t start_minute = p_time_of_day->start_second / SECS_PER_MIN;
+    uint32_t end_minute   = p_time_of_day->end_second / SECS_PER_MIN;
 
     int      ret_val      = snprintf(p_string,
                            size,
                            "%02d:%02d:%02d-%02d:%02d:%02d",
                            start_minute / MINS_PER_HR,
                            start_minute % MINS_PER_HR,
-                           p_page->start_time_of_day % SECS_PER_MIN,
+                           p_time_of_day->start_second % SECS_PER_MIN,
                            end_minute / MINS_PER_HR,
                            end_minute % MINS_PER_HR,
-                           p_page->end_time_of_day % SECS_PER_MIN);
+                           p_time_of_day->end_second % SECS_PER_MIN);
 
     SYSTEM_ASSERT_GT(ret_val, 0);
 }
@@ -348,6 +383,7 @@ void DeviceConfig::initialize_config_defaults()
     p_page->folder_structure                  = folder_structure_t::HOUR;
 
     p_page->program_time                      = get_minimum_start_time();
+    p_page->time_zone_offset                  = 0;
 
     p_page->start_date.year                   = INVALID_YEAR;
     p_page->start_date.month                  = INVALID_MONTH;
@@ -357,8 +393,7 @@ void DeviceConfig::initialize_config_defaults()
     p_page->end_date.month                    = INVALID_MONTH;
     p_page->end_date.day                      = INVALID_DAY_IN_MONTH;
 
-    p_page->start_time_of_day                 = 0;
-    p_page->end_time_of_day                   = NUM_SECONDS_IN_DAY;
+    reset_time_of_day_ranges();
     p_page->day_of_week_mask           = FULL_WEEK_MASK; // All days of the week
 
     p_page->detector                   = detector_select_t::NONE;

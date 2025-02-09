@@ -78,66 +78,73 @@ class DeviceConfig
     };
 
     /**
+     * @brief Time of day range structure
+     */
+    struct time_of_day_range_st
+    {
+        uint32_t start_second; // Any time from 00:00 to 23:59 (in seconds)
+        uint32_t end_second;   // Any time from 00:00 to 23:59 (in seconds)
+    };
+
+    /**
      * @brief Config page structure
      */
     struct config_page_st
     {
-        uint32_t            magic_number;
-        uint32_t            version;         // Incremented on
-                                             // every config
-                                             // layout format
-                                             // change
-        uint32_t            sequence_number; // Incremented on
-                                             // every config
-                                             // change
+        uint32_t             magic_number;
+        uint32_t             version;         // Incremented on
+                                              // every config
+                                              // layout format
+                                              // change
+        uint32_t             sequence_number; // Incremented on
+                                              // every config
+                                              // change
 
-        char                sms_keyword[MAX_SMS_KEYWORD_LENGTH];
-        char                serial_number[MAX_SERIAL_NUMBER_LENGTH];
-        char                device_password[MAX_PASSWORD_LENGTH];
-        char                sms_key[MAX_SMS_KEY_LENGTH];
-        char                server_post_route[MAX_SERVER_POST_ROUTE_LENGTH];
-        char                a2p_phone_number[MAX_PHONE_NUMBER_LENGTH];
-        char                p2a_phone_number[MAX_PHONE_NUMBER_LENGTH];
-        char                server_url[MAX_SERVER_URL_LENGTH];
-        uint16_t            server_port;
-        http_content_type_t http_content_type;
-        folder_structure_t  folder_structure;
+        char                 sms_keyword[MAX_SMS_KEYWORD_LENGTH];
+        char                 serial_number[MAX_SERIAL_NUMBER_LENGTH];
+        char                 device_password[MAX_PASSWORD_LENGTH];
+        char                 sms_key[MAX_SMS_KEY_LENGTH];
+        char                 server_post_route[MAX_SERVER_POST_ROUTE_LENGTH];
+        char                 a2p_phone_number[MAX_PHONE_NUMBER_LENGTH];
+        char                 p2a_phone_number[MAX_PHONE_NUMBER_LENGTH];
+        char                 server_url[MAX_SERVER_URL_LENGTH];
+        uint16_t             server_port;
+        http_content_type_t  http_content_type;
+        folder_structure_t   folder_structure;
 
-        int16_t             mic_gain_times_ten;
-        uint8_t             audio_sampling_width; // 8, 16, 24, 32
-        uint8_t             num_audio_channels;   // 1, 2
-        uint32_t            sampling_rate;
-        uint32_t            recording_length;
-        uint32_t            sleep_pause_interval;
+        int16_t              mic_gain_times_ten;
+        uint8_t              audio_sampling_width; // 8, 16, 24, 32
+        uint8_t              num_audio_channels;   // 1, 2
+        uint32_t             sampling_rate;
+        uint32_t             recording_length;
+        uint32_t             sleep_pause_interval;
 
-        time_t              program_time; // Time in seconds since
-                                          // 00:00:00 UTC, January
-                                          // 1, 1970
+        time_t               program_time;     // Time in seconds since
+                                               // 00:00:00 UTC, January
+                                               // 1, 1970
+        int                  time_zone_offset; // Time zone offset in seconds
 
-        date_st             start_date;
-        date_st             end_date;
-        uint32_t            start_time_of_day; // Any time from 00:00
-                                               // to 23:59 (in seconds)
-        uint32_t            end_time_of_day;   // Any time from 00:00
-                                               // to 23:59 (in seconds)
-        uint8_t             day_of_week_mask;  // 0x7F for all days
+        date_st              start_date;
+        date_st              end_date;
+        time_of_day_range_st time_of_day_range[MAX_SCHEDULE_TIME_OF_DAY_RANGES];
+        uint8_t              day_of_week_mask; // 0x7F for all days
                                                // of the week
 
-        detector_select_t   detector;
-        uint8_t             ai_sensitivity;    // From 0 to 100
-        transmission_mode_t transmission_mode; // 2G, 3G, 4G
+        detector_select_t    detector;
+        uint8_t              ai_sensitivity;    // From 0 to 100
+        transmission_mode_t  transmission_mode; // 2G, 3G, 4G
 
-        uint32_t            lower_cutoff_frequency;
-        uint32_t            upper_cutoff_frequency;
+        uint32_t             lower_cutoff_frequency;
+        uint32_t             upper_cutoff_frequency;
 
-        config_flags_t      flags;
+        config_flags_t       flags;
 
-        uint32_t            sms_send_upload_frequency_seconds;
-        uint16_t            low_battery_voltage_cutoff;
-        uint16_t            num_battery_cells_used;
+        uint32_t             sms_send_upload_frequency_seconds;
+        uint16_t             low_battery_voltage_cutoff;
+        uint16_t             num_battery_cells_used;
 
-        uint32_t            reserved1[27];
-        uint32_t            checksum;
+        uint32_t             reserved1[8];
+        uint32_t             checksum;
     };
 
     static constexpr uint8_t   INVALID_YEAR         = 0xFF;
@@ -193,26 +200,34 @@ class DeviceConfig
     // Get start and end date in string format
     static void     get_start_end_date(char *p_string, uint32_t size);
 
+    // Clear start and end time of day ranges
+    static void     reset_time_of_day_ranges();
+
+    // Check if time of day range is valid
+    static bool
+    is_valid_time_of_day_range(const time_of_day_range_st &time_of_day_range);
+
     // Get start and end time of day in string format
-    static void     get_start_end_time_of_day(char *p_string, uint32_t size);
+    static void
+    get_start_end_time_of_day(uint32_t index, char *p_string, uint32_t size);
 
     // Get days of week in string format
-    static void     get_days_of_week(char *p_string, uint32_t size);
+    static void            get_days_of_week(char *p_string, uint32_t size);
 
     // Get detector in string format
-    static void     get_detector(char *p_string, uint32_t size);
+    static void            get_detector(char *p_string, uint32_t size);
 
     // Get folder structure configuration in string format
-    static void     get_folder_structure(char *p_string, uint32_t size);
+    static void            get_folder_structure(char *p_string, uint32_t size);
 
     // Get transmission mode configuration in string format
-    static void     get_transmission_mode(char *p_string, uint32_t size);
+    static void            get_transmission_mode(char *p_string, uint32_t size);
 
     // Initialize test server setting as device configuration.
-    static void     initialize_test_server_setting();
+    static void            initialize_test_server_setting();
 
     // Initialize wildsonic server setting as device configuration.
-    static void     initialize_wildsonic_server_setting();
+    static void            initialize_wildsonic_server_setting();
 
     static config_page_st *p_page; // Global device config info
 

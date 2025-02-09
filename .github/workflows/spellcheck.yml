@@ -8,7 +8,8 @@ jobs:
     - uses: actions/checkout@v3
     - name: pyspelling
       run: |
-        sudo apt-get install aspell=0.60.8-4build1
+        sudo apt-get update
+        sudo apt-get install aspell
         pip3 install pyspelling==2.7.2
         pyspelling -v
 

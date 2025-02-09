@@ -37,7 +37,16 @@ const char *CommTask::SECTION_NAMES[CommTask::NUM_DATA_SECTIONS] = {
     "rect",  // RECORDING_LENGTH
     "slpi",  // SLEEP_PAUSE_INTERVAL
     "rdt",   // START_END_DATE
-    "rtm",   // START_END_TIME_OF_DAY
+    "rtm0",  // START_END_TIME_OF_DAY_0
+    "rtm1",  // START_END_TIME_OF_DAY_1
+    "rtm2",  // START_END_TIME_OF_DAY_2
+    "rtm3",  // START_END_TIME_OF_DAY_3
+    "rtm4",  // START_END_TIME_OF_DAY_4
+    "rtm5",  // START_END_TIME_OF_DAY_5
+    "rtm6",  // START_END_TIME_OF_DAY_6
+    "rtm7",  // START_END_TIME_OF_DAY_7
+    "rtm8",  // START_END_TIME_OF_DAY_8
+    "rtm9",  // START_END_TIME_OF_DAY_9
     "day",   // DAYS_OF_WEEK
     "dsel",  // DETECTOR_SELECT
     "sen",   // AI_SENSITIVITY
@@ -82,6 +91,11 @@ const char *CommTask::SECTION_NAMES[CommTask::NUM_DATA_SECTIONS] = {
     "dummy", // DUMMY_ALIGN
     "audio", // WAV
 };
+
+static_assert(sizeof(CommTask::SECTION_NAMES) /
+                      sizeof(CommTask::SECTION_NAMES[0]) ==
+                  CommTask::NUM_DATA_SECTIONS,
+              "SECTION_NAMES size mismatch");
 
 #pragma GCC diagnostic push
 #pragma GCC diagnostic ignored "-Wpedantic"
@@ -179,7 +193,52 @@ const CommTask::section_flags_st
                   .every_sms_status  = 0,
                   .every_sms_message = 0,
                   .first_sms_status  = 1,
-                  .reserved          = 0}}, // START_END_TIME_OF_DAY
+                  .reserved          = 0}}, // START_END_TIME_OF_DAY_0
+        {.bits = {.data_status       = 1,
+                  .every_sms_status  = 0,
+                  .every_sms_message = 0,
+                  .first_sms_status  = 1,
+                  .reserved          = 0}}, // START_END_TIME_OF_DAY_1
+        {.bits = {.data_status       = 1,
+                  .every_sms_status  = 0,
+                  .every_sms_message = 0,
+                  .first_sms_status  = 1,
+                  .reserved          = 0}}, // START_END_TIME_OF_DAY_2
+        {.bits = {.data_status       = 1,
+                  .every_sms_status  = 0,
+                  .every_sms_message = 0,
+                  .first_sms_status  = 1,
+                  .reserved          = 0}}, // START_END_TIME_OF_DAY_3
+        {.bits = {.data_status       = 1,
+                  .every_sms_status  = 0,
+                  .every_sms_message = 0,
+                  .first_sms_status  = 1,
+                  .reserved          = 0}}, // START_END_TIME_OF_DAY_4
+        {.bits = {.data_status       = 1,
+                  .every_sms_status  = 0,
+                  .every_sms_message = 0,
+                  .first_sms_status  = 1,
+                  .reserved          = 0}}, // START_END_TIME_OF_DAY_5
+        {.bits = {.data_status       = 1,
+                  .every_sms_status  = 0,
+                  .every_sms_message = 0,
+                  .first_sms_status  = 1,
+                  .reserved          = 0}}, // START_END_TIME_OF_DAY_6
+        {.bits = {.data_status       = 1,
+                  .every_sms_status  = 0,
+                  .every_sms_message = 0,
+                  .first_sms_status  = 1,
+                  .reserved          = 0}}, // START_END_TIME_OF_DAY_7
+        {.bits = {.data_status       = 1,
+                  .every_sms_status  = 0,
+                  .every_sms_message = 0,
+                  .first_sms_status  = 1,
+                  .reserved          = 0}}, // START_END_TIME_OF_DAY_8
+        {.bits = {.data_status       = 1,
+                  .every_sms_status  = 0,
+                  .every_sms_message = 0,
+                  .first_sms_status  = 1,
+                  .reserved          = 0}}, // START_END_TIME_OF_DAY_9
         {.bits = {.data_status       = 1,
                   .every_sms_status  = 0,
                   .every_sms_message = 0,
@@ -398,13 +457,18 @@ const CommTask::section_flags_st
 };
 #pragma GCC diagnostic pop
 
+static_assert(sizeof(CommTask::SECTION_FLAGS) /
+                      sizeof(CommTask::SECTION_FLAGS[0]) ==
+                  CommTask::NUM_DATA_SECTIONS,
+              "SECTION_FLAGS size mismatch");
+
 /**
  * @brief
  * Set up and initialization for Comm Task
  *
  * @param queues_info queue information
  */
-void                   CommTask::initialize(queues_info_t &queues_info)
+void CommTask::initialize(queues_info_t &queues_info)
 {
     Task::initialize();
 
@@ -665,17 +729,22 @@ void                   CommTask::initialize(queues_info_t &queues_info)
         bson_encode::type_t::STRING;
 
     // Section pointers for start and end time of day
-    DeviceConfig::get_start_end_time_of_day(
-        m_device_config.start_end_time_string,
-        sizeof(m_device_config.start_end_time_string));
-    m_section_pointers[static_cast<uint32_t>(
-        data_section_t::START_END_TIME_OF_DAY)] =
-        reinterpret_cast<uint8_t *>(m_device_config.start_end_time_string);
-    m_section_sizes[static_cast<uint32_t>(
-        data_section_t::START_END_TIME_OF_DAY)] =
-        strlen(m_device_config.start_end_time_string) + 1;
-    m_section_types[static_cast<uint32_t>(
-        data_section_t::START_END_TIME_OF_DAY)] = bson_encode::type_t::STRING;
+    for (uint32_t index = 0; index < MAX_SCHEDULE_TIME_OF_DAY_RANGES; index++)
+    {
+        uint32_t section_index =
+            static_cast<uint32_t>(data_section_t::START_END_TIME_OF_DAY_0) +
+            index;
+
+        DeviceConfig::get_start_end_time_of_day(
+            index,
+            m_device_config.start_end_time_string[index],
+            sizeof(m_device_config.start_end_time_string[index]));
+        m_section_pointers[section_index] = reinterpret_cast<uint8_t *>(
+            m_device_config.start_end_time_string[index]);
+        m_section_sizes[section_index] =
+            strlen(m_device_config.start_end_time_string[index]) + 1;
+        m_section_types[section_index] = bson_encode::type_t::STRING;
+    }
 
     // Section pointers for day of week selection
     DeviceConfig::get_days_of_week(m_device_config.day_of_week_string,

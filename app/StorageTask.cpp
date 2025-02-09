@@ -15,6 +15,7 @@
 
 #include <algorithm>
 #include <chrono>
+#include <ctype.h>
 #include <stdint.h>
 #include <string.h>
 #include <time.h>
@@ -23,16 +24,59 @@ const char StorageTask::ROOT_DIR[]          = "/";
 
 const char StorageTask::TRACE_FILE_STRING[] = "trace_log.bin";
 const char StorageTask::FILE_FORMAT_STRING[] =
-    "%04d%02d%02d_%02d%02d%02d_%03d.wav";
-const char StorageTask::WAV_FILE_SEARCH_SUFFIX[]            = ".wav";
+    "%04d%02d%02d_%02d%02d%02d_%03d %c%02d%02d.wav";
+const char StorageTask::FILE_NAME_REGEX_FORMAT_STRING[] =
+    "\\d\\d\\d\\d\\d\\d\\d\\d_\\d\\d\\d\\d\\d\\d_\\d\\d\\d [\\+\\-]"
+    "\\d\\d\\d\\d\\.wav";
+const char StorageTask::FILE_NAME_NO_TZ_REGEX_FORMAT_STRING[] =
+    "\\d\\d\\d\\d\\d\\d\\d\\d_\\d\\d\\d\\d\\d\\d_\\d\\d\\d\\.wav";
 
-const char StorageTask::YEARMONTHDAY_FOLDER_FORMAT_STRING[] = "%04d%02d%02d";
-const char StorageTask::YEARMONTHDAY_FOLDER_REGEX_FORMAT_STRING[] = "\\d+";
+const char StorageTask::YEARMONTHDAY_FOLDER_FORMAT_STRING[] =
+    "%04d%02d%02d %c%02d%02d";
+const char StorageTask::YEARMONTHDAY_FOLDER_REGEX_FORMAT_STRING[] =
+    "\\d\\d\\d\\d\\d\\d\\d\\d [\\+\\-]\\d\\d\\d\\d";
+const char StorageTask::YEARMONTHDAY_FOLDER_NO_TZ_REGEX_FORMAT_STRING[] =
+    "\\d\\d\\d\\d\\d\\d\\d\\d";
 
 const char StorageTask::YEARMONTHDAYHOUR_FOLDER_FORMAT_STRING[] =
-    "%04d%02d%02d_%02d";
+    "%04d%02d%02d_%02d %c%02d%02d";
 const char StorageTask::YEARMONTHDAYHOUR_FOLDER_REGEX_FORMAT_STRING[] =
-    "\\d+_\\d+";
+    "\\d\\d\\d\\d\\d\\d\\d\\d_\\d\\d [\\+\\-]\\d\\d\\d\\d";
+const char StorageTask::YEARMONTHDAYHOUR_FOLDER_NO_TZ_REGEX_FORMAT_STRING[] =
+    "\\d\\d\\d\\d\\d\\d\\d\\d_\\d\\d";
+
+/**
+ * @brief
+ * Check if file on file system a valid wav file written by device
+ *
+ * @param p_file_name file name
+ * @param file_name_length length of file name
+ *
+ * @return true if file is an expected wav file
+ * @return false otherwise
+ */
+bool StorageTask::is_wav_file_valid(const char *p_file_name,
+                                    uint32_t    file_name_length)
+{
+    // Filename should contain file name format and file extension
+    int match_length = 0;
+    int match_index  = re_match(FILE_NAME_REGEX_FORMAT_STRING,
+                               p_file_name,
+                               static_cast<int>(file_name_length),
+                               &match_length);
+
+    if ((match_index != 0) ||
+        (static_cast<uint32_t>(match_length) != file_name_length))
+    {
+        match_index = re_match(FILE_NAME_NO_TZ_REGEX_FORMAT_STRING,
+                               p_file_name,
+                               static_cast<int>(file_name_length),
+                               &match_length);
+    }
+
+    return ((match_index == 0) &&
+            (static_cast<uint32_t>(match_length) == file_name_length));
+}
 
 /**
  * @brief
@@ -44,24 +88,47 @@ const char StorageTask::YEARMONTHDAYHOUR_FOLDER_REGEX_FORMAT_STRING[] =
  */
 bool StorageTask::is_wav_file_valid(w_hal_file_info_t *p_file_info)
 {
-    const uint32_t suffix_length = sizeof(WAV_FILE_SEARCH_SUFFIX) - 1;
+    return is_wav_file_valid(p_file_info->p_file_name,
+                             p_file_info->file_name_length);
+}
 
-    // Filename should contain both prefix and file extension
-    if (suffix_length >= p_file_info->file_name_length)
+/**
+ * @brief
+ * Check if year-month-day folder on file system a
+ * valid folder created by device.
+ *
+ * @param p_folder_name folder name
+ * @param folder_name_length length of folder name
+ * @return true if folder is a valid folder created by device
+ * @return false otherwise
+ */
+bool StorageTask::is_year_month_day_folder_valid(const char *p_folder_name,
+                                                 uint32_t    folder_name_length)
+{
+    int match_length = 0;
+
+    if ((folder_name_length < MIN_YEARMONTHDAY_FOLDER_NAME_LENGTH) ||
+        (folder_name_length > MAX_YEARMONTHDAY_FOLDER_NAME_LENGTH))
     {
         return false;
     }
 
-    // Check if filename extension is wav file
-    if (strncmp(&p_file_info->p_file_name[p_file_info->file_name_length -
-                                          suffix_length],
-                WAV_FILE_SEARCH_SUFFIX,
-                suffix_length))
+    int match_index = re_match(YEARMONTHDAY_FOLDER_REGEX_FORMAT_STRING,
+                               p_folder_name,
+                               static_cast<int>(folder_name_length),
+                               &match_length);
+
+    if ((match_index != 0) ||
+        (static_cast<uint32_t>(match_length) != folder_name_length))
     {
-        return false;
+        match_index = re_match(YEARMONTHDAY_FOLDER_NO_TZ_REGEX_FORMAT_STRING,
+                               p_folder_name,
+                               static_cast<int>(folder_name_length),
+                               &match_length);
     }
 
-    return true;
+    return ((match_index == 0) &&
+            (static_cast<uint32_t>(match_length) == folder_name_length));
 }
 
 /**
@@ -76,21 +143,49 @@ bool StorageTask::is_wav_file_valid(w_hal_file_info_t *p_file_info)
 bool StorageTask::is_year_month_day_folder_valid(
     w_hal_file_info_t *p_folder_info)
 {
+    return is_year_month_day_folder_valid(p_folder_info->p_file_name,
+                                          p_folder_info->file_name_length);
+}
+
+/**
+ * @brief
+ * Check if year-month-day-hour folder on file system a
+ * valid folder created by device.
+ *
+ * @param p_folder_name folder name
+ * @param folder_name_length length of folder name
+ * @return true if folder is a valid folder created by device
+ * @return false otherwise
+ */
+bool StorageTask::is_year_month_day_hour_folder_valid(
+    const char *p_folder_name,
+    uint32_t    folder_name_length)
+{
     int match_length = 0;
 
-    if (p_folder_info->file_name_length != YEARMONTHDAY_FOLDER_NAME_LENGTH)
+    if ((folder_name_length < MIN_YEARMONTHDAYHOUR_FOLDER_NAME_LENGTH) ||
+        (folder_name_length > MAX_YEARMONTHDAYHOUR_FOLDER_NAME_LENGTH))
     {
         return false;
     }
 
-    int match_index =
-        re_match(YEARMONTHDAY_FOLDER_REGEX_FORMAT_STRING,
-                 p_folder_info->p_file_name,
-                 static_cast<int>(p_folder_info->file_name_length),
-                 &match_length);
+    int match_index = re_match(YEARMONTHDAYHOUR_FOLDER_REGEX_FORMAT_STRING,
+                               p_folder_name,
+                               static_cast<int>(folder_name_length),
+                               &match_length);
 
-    return (match_index == 0) &&
-           (match_length == YEARMONTHDAY_FOLDER_NAME_LENGTH);
+    if ((match_index != 0) ||
+        (static_cast<uint32_t>(match_length) != folder_name_length))
+    {
+        match_index =
+            re_match(YEARMONTHDAYHOUR_FOLDER_NO_TZ_REGEX_FORMAT_STRING,
+                     p_folder_name,
+                     static_cast<int>(folder_name_length),
+                     &match_length);
+    }
+
+    return ((match_index == 0) &&
+            (static_cast<uint32_t>(match_length) == folder_name_length));
 }
 
 /**
@@ -105,21 +200,8 @@ bool StorageTask::is_year_month_day_folder_valid(
 bool StorageTask::is_year_month_day_hour_folder_valid(
     w_hal_file_info_t *p_folder_info)
 {
-    int match_length = 0;
-
-    if (p_folder_info->file_name_length != YEARMONTHDAYHOUR_FOLDER_NAME_LENGTH)
-    {
-        return false;
-    }
-
-    int match_index =
-        re_match(YEARMONTHDAYHOUR_FOLDER_REGEX_FORMAT_STRING,
-                 p_folder_info->p_file_name,
-                 static_cast<int>(p_folder_info->file_name_length),
-                 &match_length);
-
-    return (match_index == 0) &&
-           (match_length == YEARMONTHDAYHOUR_FOLDER_NAME_LENGTH);
+    return is_year_month_day_hour_folder_valid(p_folder_info->p_file_name,
+                                               p_folder_info->file_name_length);
 }
 
 /**
@@ -230,50 +312,94 @@ void StorageTask::setup_trace_log_file()
 /**
  * @brief Parse time from filename
  *
- * @param p_filename file name to parse
+ * @param p_filename file name to parse. Assumption is that the file name is in
+ * the format of "YYYYMMDD_HHMMSS_mmm" or "YYYYMMDD_HHMMSS_mmm_[+-]ZZZZ".
+ * @param file_name_length length of the file name
  * @param time_struct[out] time structure to store parsed time
  * @param nanoseconds[out] nanoseconds to store parsed time
+ *
+ * @return true if time is parsed successfully, false otherwise
  */
-void StorageTask::parse_time_from_filename(char *    p_filename,
+bool StorageTask::parse_time_from_filename(char *    p_filename,
+                                           uint32_t  file_name_length,
                                            tm &      time_struct,
                                            uint32_t &nanoseconds)
 {
+
+    if (!is_wav_file_valid(p_filename, file_name_length))
+    {
+        return false;
+    }
+
     memset(&time_struct, 0, sizeof(tm));
 
-    int match_index     = 0;
+    int match_index = 0;
 
-    time_struct.tm_year = extract_first_digits(&p_filename[match_index], 4);
+    time_struct.tm_year =
+        extract_first_digits(&p_filename[match_index], YEAR_STRING_LENGTH);
     // Skip over year
-    match_index += 4;
+    match_index += YEAR_STRING_LENGTH;
 
-    time_struct.tm_mon = extract_first_digits(&p_filename[match_index], 2);
+    time_struct.tm_mon =
+        extract_first_digits(&p_filename[match_index], MONTH_STRING_LENGTH);
     // Skip over month
-    match_index += 2;
+    match_index += MONTH_STRING_LENGTH;
 
-    time_struct.tm_mday = extract_first_digits(&p_filename[match_index], 2);
+    time_struct.tm_mday =
+        extract_first_digits(&p_filename[match_index], DAY_STRING_LENGTH);
     // Skip over day in month and underscore
-    match_index += 3;
+    match_index += DAY_STRING_LENGTH + 1;
 
-    time_struct.tm_hour = extract_first_digits(&p_filename[match_index], 2);
+    time_struct.tm_hour =
+        extract_first_digits(&p_filename[match_index], HOUR_STRING_LENGTH);
     // Skip over hour
-    match_index += 2;
+    match_index += HOUR_STRING_LENGTH;
 
-    time_struct.tm_min = extract_first_digits(&p_filename[match_index], 2);
+    time_struct.tm_min =
+        extract_first_digits(&p_filename[match_index], MINUTE_STRING_LENGTH);
     // Skip over minute
-    match_index += 2;
+    match_index += MINUTE_STRING_LENGTH;
 
-    time_struct.tm_sec = extract_first_digits(&p_filename[match_index], 2);
+    time_struct.tm_sec =
+        extract_first_digits(&p_filename[match_index], SECOND_STRING_LENGTH);
     // Skip over second and underscore
-    match_index += 3;
+    match_index += SECOND_STRING_LENGTH + 1;
 
-    nanoseconds = extract_first_digits(&p_filename[match_index], 3) *
-                  (NSEC_PER_SEC / 1000);
+    nanoseconds =
+        static_cast<uint32_t>(extract_first_digits(&p_filename[match_index],
+                                                   MILLISECOND_STRING_LENGTH)) *
+        (NSEC_PER_SEC / 1000);
     // Skip over millisecond
-    match_index += 3;
+    match_index += MILLISECOND_STRING_LENGTH;
+
+    // If there is a space after the millisecond, then there is a time
+    // zone offset
+    if ((static_cast<uint32_t>(match_index) < file_name_length) &&
+        isspace(p_filename[match_index]))
+    {
+        // This function always returns the UTC time. If the timezone is present
+        // in the filename, then the time is in the local timezone. Adjust the
+        // time to UTC.
+        match_index++;
+        int  time_zone_hour;
+        int  time_zone_minute;
+        bool success = parse_time_zone(
+            &p_filename[match_index],
+            static_cast<uint32_t>(file_name_length - match_index),
+            time_zone_hour,
+            time_zone_minute);
+        SYSTEM_ASSERT_TRUE(success);
+
+        // Adjust the time to UTC
+        time_struct.tm_hour -= time_zone_hour;
+        time_struct.tm_min -= time_zone_minute;
+    }
 
     // Subtract base year and month
     time_struct.tm_year -= static_cast<int>(TIME_BASE_YEAR);
     time_struct.tm_mon -= static_cast<int>(TIME_BASE_MONTH);
+
+    return true;
 }
 
 /**
@@ -343,6 +469,139 @@ void StorageTask::get_file_duration(const char *             p_file_name,
 }
 
 /**
+ * @brief Parse time zone from string
+ *
+ * @param p_string the string with time zone to parse (format: [+-]HHMM)
+ * @param length length of the string
+ * @param time_zone_hour [out] time zone hour
+ * @param time_zone_minute [out] time zone minute
+ * @return true if time zone is parsed successfully
+ * @return false otherwise
+ */
+bool StorageTask::parse_time_zone(char *   p_string,
+                                  uint32_t length,
+                                  int &    time_zone_hour,
+                                  int &    time_zone_minute)
+{
+    bool is_negative = false;
+
+    switch (*p_string)
+    {
+        case '-':
+        {
+            is_negative = true;
+        }
+        // FALL-THROUGH
+        case '+':
+        {
+            if (length < HOUR_STRING_LENGTH + MINUTE_STRING_LENGTH + 1)
+            {
+                return false;
+            }
+
+            p_string++;
+            length--;
+        }
+        default:
+        {
+            break;
+        }
+    }
+
+    if (length < HOUR_STRING_LENGTH + MINUTE_STRING_LENGTH)
+    {
+        return false;
+    }
+
+    time_zone_hour = extract_first_digits(p_string, HOUR_STRING_LENGTH);
+    p_string += HOUR_STRING_LENGTH;
+    time_zone_minute = extract_first_digits(p_string, MINUTE_STRING_LENGTH);
+
+    if (is_negative)
+    {
+        time_zone_hour   = -time_zone_hour;
+        time_zone_minute = -time_zone_minute;
+    }
+
+    return true;
+}
+
+/**
+ * @brief Parse folder name and extract time from it
+ *
+ * @param p_folder_name folder name
+ * @param folder_name_length length of folder name
+ * @param hourly_or_daily hourly or daily folder
+ * @param tm_struct time structure to store parsed time
+ * @return true if folder name is parsed successfully
+ * @return false otherwise
+ */
+bool StorageTask::parse_folder_name(char *   p_folder_name,
+                                    uint32_t folder_name_length,
+                                    bool     hourly_or_daily,
+                                    tm &     tm_struct)
+{
+    bool is_valid =
+        hourly_or_daily ?
+            is_year_month_day_hour_folder_valid(p_folder_name,
+                                                folder_name_length) :
+            is_year_month_day_folder_valid(p_folder_name, folder_name_length);
+
+    SYSTEM_ASSERT_TRUE(is_valid);
+
+    // Capture the time from the folder name
+    memset(&tm_struct, 0, sizeof(tm_struct));
+    tm_struct.tm_year =
+        extract_first_digits(p_folder_name, YEAR_STRING_LENGTH) -
+        static_cast<int>(TIME_BASE_YEAR);
+    p_folder_name += YEAR_STRING_LENGTH;
+    tm_struct.tm_mon =
+        extract_first_digits(p_folder_name, MONTH_STRING_LENGTH) -
+        static_cast<int>(TIME_BASE_MONTH);
+    p_folder_name += MONTH_STRING_LENGTH;
+    tm_struct.tm_mday = extract_first_digits(p_folder_name, DAY_STRING_LENGTH);
+    // Skip over day in month
+    p_folder_name += DAY_STRING_LENGTH;
+    if (hourly_or_daily)
+    {
+        // Skip over underscore
+        p_folder_name++;
+
+        tm_struct.tm_hour =
+            extract_first_digits(p_folder_name, HOUR_STRING_LENGTH);
+        // Skip over hour
+        p_folder_name += HOUR_STRING_LENGTH;
+    }
+
+    if (p_folder_name < &p_folder_name[folder_name_length] &&
+        isspace(*p_folder_name))
+    {
+        // Increment pointer to skip over space
+        p_folder_name++;
+
+        int  time_zone_hour;
+        int  time_zone_minute;
+        bool success = parse_time_zone(
+            p_folder_name,
+            static_cast<uint32_t>(&p_folder_name[folder_name_length] -
+                                  p_folder_name),
+            time_zone_hour,
+            time_zone_minute);
+
+        if (!success)
+        {
+            return false;
+        }
+
+        // Adjust the time to UTC
+        tm_struct.tm_hour -= time_zone_hour;
+        tm_struct.tm_min -= time_zone_minute;
+    }
+
+    return true;
+}
+
+/**
  * @brief
  * Setup current timestamp
  */
@@ -385,16 +644,31 @@ void StorageTask::setup_current_time()
                           "Last file detected in root folder: %s\n",
                           m_file_name);
 
-        uint32_t nanoseconds = 0;
-        parse_time_from_filename(m_file_name, last_tm, nanoseconds);
-        latest_file_time_in_root.time_seconds     = w_hal_rtc_timegm(&last_tm);
-        latest_file_time_in_root.time_nanoseconds = nanoseconds;
+        const uint32_t file_name_length =
+            std::min(strlen(m_file_name),
+                     static_cast<size_t>(FILE_NAME_MAX_LENGTH));
 
-        get_file_duration(m_file_name,
-                          std::min(strlen(m_file_name),
-                                   static_cast<size_t>(FILE_NAME_MAX_LENGTH)),
-                          file_size,
-                          latest_file_duration_in_root);
+        uint32_t nanoseconds = 0;
+        bool     success     = parse_time_from_filename(m_file_name,
+                                                file_name_length,
+                                                last_tm,
+                                                nanoseconds);
+        if (success)
+        {
+            latest_file_time_in_root.time_seconds = w_hal_rtc_timegm(&last_tm);
+            latest_file_time_in_root.time_nanoseconds = nanoseconds;
+
+            get_file_duration(m_file_name,
+                              file_name_length,
+                              file_size,
+                              latest_file_duration_in_root);
+        }
+        else
+        {
+            LOG_MSG_WITH_ARGS(TraceFile::STORAGE_TASK_CPP,
+                              "Failed to parse time from file name: %s\n",
+                              m_file_name);
+        }
     }
 
     // Navigate to latest folder
@@ -442,55 +716,23 @@ void StorageTask::setup_current_time()
 
         switch (folder_level)
         {
-            int match_length;
-            int match_index;
             case folder_level_t::YEAR_MONTH_DAY:
             {
-                match_index = re_match(YEARMONTHDAY_FOLDER_REGEX_FORMAT_STRING,
-                                       m_folder_name,
-                                       sizeof(m_folder_name),
-                                       &match_length);
-                SYSTEM_ASSERT_EQUAL(match_index, 0);
-                SYSTEM_ASSERT_EQUAL(static_cast<uint32_t>(match_length),
-                                    YEARMONTHDAY_FOLDER_NAME_LENGTH);
-
-                // Capture the time from the folder name
-                memset(&last_tm, 0, sizeof(last_tm));
-                char *p_folder_name = &m_folder_name[match_index];
-                last_tm.tm_year     = extract_first_digits(p_folder_name, 4) -
-                                  static_cast<int>(TIME_BASE_YEAR);
-                p_folder_name += 4;
-                last_tm.tm_mon = extract_first_digits(p_folder_name, 2) -
-                                 static_cast<int>(TIME_BASE_MONTH);
-                p_folder_name += 2;
-                last_tm.tm_mday = extract_first_digits(p_folder_name, 2);
+                bool success = parse_folder_name(m_folder_name,
+                                                 strlen(m_folder_name),
+                                                 false,
+                                                 last_tm);
+                SYSTEM_ASSERT_TRUE(success);
 
                 break;
             }
             case folder_level_t::YEAR_MONTH_DAY_HOUR:
             {
-                match_index =
-                    re_match(YEARMONTHDAYHOUR_FOLDER_REGEX_FORMAT_STRING,
-                             m_folder_name,
-                             sizeof(m_folder_name),
-                             &match_length);
-                SYSTEM_ASSERT_EQUAL(match_index, 0);
-                SYSTEM_ASSERT_EQUAL(static_cast<uint32_t>(match_length),
-                                    YEARMONTHDAYHOUR_FOLDER_NAME_LENGTH);
-
-                // Capture the time from the folder name
-                memset(&last_tm, 0, sizeof(last_tm));
-                char *p_folder_name = &m_folder_name[match_index];
-                last_tm.tm_year     = extract_first_digits(p_folder_name, 4) -
-                                  static_cast<int>(TIME_BASE_YEAR);
-                p_folder_name += 4;
-                last_tm.tm_mon = extract_first_digits(p_folder_name, 2) -
-                                 static_cast<int>(TIME_BASE_MONTH);
-                p_folder_name += 2;
-                last_tm.tm_mday = extract_first_digits(p_folder_name, 2);
-                // Skip over day in month and underscore
-                p_folder_name += 3;
-                last_tm.tm_hour = extract_first_digits(p_folder_name, 2);
+                bool success = parse_folder_name(m_folder_name,
+                                                 strlen(m_folder_name),
+                                                 true,
+                                                 last_tm);
+                SYSTEM_ASSERT_TRUE(success);
 
                 break;
             }
@@ -531,25 +773,36 @@ void StorageTask::setup_current_time()
                               m_folder_name,
                               m_file_name);
 
-            SYSTEM_ASSERT_EQUAL(strlen(m_file_name), AUDIO_FILE_NAME_LENGTH);
+            const uint32_t file_name_length =
+                std::min(strlen(m_file_name),
+                         static_cast<size_t>(FILE_NAME_MAX_LENGTH));
 
             uint32_t nanoseconds = 0;
-            parse_time_from_filename(m_file_name, last_tm, nanoseconds);
+            bool     success     = parse_time_from_filename(m_file_name,
+                                                    file_name_length,
+                                                    last_tm,
+                                                    nanoseconds);
 
-            w_hal_rtc_time_st time;
-            time.time_seconds     = w_hal_rtc_timegm(&last_tm);
-            time.time_nanoseconds = nanoseconds;
-            if (time > latest_file_time_in_folder)
+            if (success)
             {
-                latest_file_time_in_folder = time;
-            }
+                time.time_seconds     = w_hal_rtc_timegm(&last_tm);
+                time.time_nanoseconds = nanoseconds;
+                if (time > latest_file_time_in_folder)
+                {
+                    latest_file_time_in_folder = time;
+                }
 
-            get_file_duration(
-                m_file_name,
-                std::min(strlen(m_file_name),
-                         static_cast<size_t>(FILE_NAME_MAX_LENGTH)),
-                file_size,
-                latest_file_duration_in_folder);
+                get_file_duration(m_file_name,
+                                  file_name_length,
+                                  file_size,
+                                  latest_file_duration_in_folder);
+            }
+            else
+            {
+                LOG_MSG_WITH_ARGS(TraceFile::STORAGE_TASK_CPP,
+                                  "Failed to parse time from file name: %s\n",
+                                  m_file_name);
+            }
         }
 
         folder_level =
@@ -604,8 +857,13 @@ void StorageTask::setup_current_time()
     error_code = w_hal_sd_card_goto_folder(ROOT_DIR, FOLDER_NAME_MAX_LENGTH);
     SYSTEM_ASSERT_EQUAL(error_code, wHalErrorCode::NO_ERROR);
 
-    // Create new folder and switch to that
-    gmtime_r(&m_current_time.time_seconds, &last_tm);
+    // Create new folder and switch to that. Before creating new folder, convert
+    // the time to local time zone.
+    w_hal_rtc_time_st local_time;
+    local_time.time_seconds     = m_current_time.time_seconds;
+    local_time.time_nanoseconds = m_current_time.time_nanoseconds;
+    local_time.time_seconds += m_time_zone_offset;
+    gmtime_r(&local_time.time_seconds, &last_tm);
 
     if ((m_folder_structure == DeviceConfig::folder_structure_t::DAY) ||
         (m_folder_structure == DeviceConfig::folder_structure_t::HOUR))
@@ -618,7 +876,10 @@ void StorageTask::setup_current_time()
                      YEARMONTHDAY_FOLDER_FORMAT_STRING,
                      last_tm.tm_year + static_cast<int>(TIME_BASE_YEAR),
                      last_tm.tm_mon + static_cast<int>(TIME_BASE_MONTH),
-                     last_tm.tm_mday);
+                     last_tm.tm_mday,
+                     m_time_zone_sign,
+                     m_time_zone_hour,
+                     m_time_zone_minute);
 #pragma GCC diagnostic pop
         SYSTEM_ASSERT_GT(retval, 0);
         SYSTEM_ASSERT_LT(static_cast<uint32_t>(retval), FOLDER_NAME_MAX_LENGTH);
@@ -658,7 +919,10 @@ void StorageTask::setup_current_time()
                      last_tm.tm_year + static_cast<int>(TIME_BASE_YEAR),
                      last_tm.tm_mon + static_cast<int>(TIME_BASE_MONTH),
                      last_tm.tm_mday,
-                     last_tm.tm_hour);
+                     last_tm.tm_hour,
+                     m_time_zone_sign,
+                     m_time_zone_hour,
+                     m_time_zone_minute);
 #pragma GCC diagnostic pop
         SYSTEM_ASSERT_GT(retval, 0);
         SYSTEM_ASSERT_LT(static_cast<uint32_t>(retval), FOLDER_NAME_MAX_LENGTH);
@@ -788,6 +1052,13 @@ void StorageTask::initialize(queues_info_t &queues_info)
 
     // setup trace file first since current working directory is root now
     setup_trace_log_file();
+
+    m_time_zone_offset = DeviceConfig::p_page->time_zone_offset;
+
+    w_hal_rtc_get_time_zone_components(m_time_zone_offset,
+                                       m_time_zone_sign,
+                                       m_time_zone_hour,
+                                       m_time_zone_minute);
 
     setup_current_time();
 
@@ -944,7 +1215,10 @@ bool StorageTask::check_new_folder()
                     YEARMONTHDAY_FOLDER_FORMAT_STRING,
                     m_time_struct.tm_year + static_cast<int>(TIME_BASE_YEAR),
                     m_time_struct.tm_mon + static_cast<int>(TIME_BASE_MONTH),
-                    m_time_struct.tm_mday);
+                    m_time_struct.tm_mday,
+                    m_time_zone_sign,
+                    m_time_zone_hour,
+                    m_time_zone_minute);
             }
             else
             {
@@ -958,7 +1232,10 @@ bool StorageTask::check_new_folder()
                     m_time_struct.tm_year + static_cast<int>(TIME_BASE_YEAR),
                     m_time_struct.tm_mon + static_cast<int>(TIME_BASE_MONTH),
                     m_time_struct.tm_mday,
-                    m_time_struct.tm_hour);
+                    m_time_struct.tm_hour,
+                    m_time_zone_sign,
+                    m_time_zone_hour,
+                    m_time_zone_minute);
             }
 #pragma GCC diagnostic pop
             SYSTEM_ASSERT_GT(retval, 0);
@@ -1458,7 +1735,12 @@ TaskErrorCode StorageTask::run()
                 m_current_time.time_nanoseconds -= NSEC_PER_SEC;
             }
 
-            gmtime_r(&m_current_time.time_seconds, &m_time_struct);
+            // Convert using the timezone offset included
+            w_hal_rtc_time_st local_time;
+            local_time.time_seconds     = m_current_time.time_seconds;
+            local_time.time_nanoseconds = m_current_time.time_nanoseconds;
+            local_time.time_seconds += m_time_zone_offset;
+            gmtime_r(&local_time.time_seconds, &m_time_struct);
 
             // Set up file name and create file
             int retval = snprintf(
@@ -1472,7 +1754,10 @@ TaskErrorCode StorageTask::run()
                 m_time_struct.tm_min,
                 m_time_struct.tm_sec,
                 static_cast<uint32_t>(m_current_time.time_nanoseconds /
-                                      NSEC_PER_MSEC));
+                                      NSEC_PER_MSEC),
+                m_time_zone_sign,
+                m_time_zone_hour,
+                m_time_zone_minute);
 
             SYSTEM_ASSERT_GT(retval, 0);
             SYSTEM_ASSERT_LT(static_cast<uint32_t>(retval),

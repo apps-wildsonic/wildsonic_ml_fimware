@@ -27,7 +27,7 @@ static constexpr uint32_t TIME_BASE_YEAR         = 1900; // The base offset year
 static constexpr uint32_t TIME_BASE_MONTH        = 1; // The base offset month
                                                       // to be used with
                                                       // time.h api
-static constexpr uint32_t MIN_CONFIGURATION_YEAR = 2023; // Minimum year
+static constexpr uint32_t MIN_CONFIGURATION_YEAR = 2025; // Minimum year
                                                          // allowed for
                                                          // configuration
                                                          // time
@@ -104,7 +104,11 @@ static constexpr uint32_t MAX_FILE_SYSTEM_FORMAT_LENGTH = 10; // MAX sd card
                                                               // file format
                                                               // length
 
-static constexpr uint32_t DEFAULT_LOW_BATTERY_VOLTAGE   = 3000; // Voltage in mV
+static constexpr uint32_t MAX_SCHEDULE_TIME_OF_DAY_RANGES = 10; // Max number
+                                                                // of time of
+                                                                // day ranges
+
+static constexpr uint32_t DEFAULT_LOW_BATTERY_VOLTAGE = 3000; // Voltage in mV
 
 static constexpr uint32_t DEFAULT_NUMBER_OF_BATTERY_CELLS = 2; // number of
                                                                // battery cells
