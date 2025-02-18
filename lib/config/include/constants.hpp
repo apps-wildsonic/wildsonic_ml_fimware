@@ -108,11 +108,10 @@ static constexpr uint32_t MAX_SCHEDULE_TIME_OF_DAY_RANGES = 10; // Max number
                                                                 // of time of
                                                                 // day ranges
 
-static constexpr uint32_t DEFAULT_LOW_BATTERY_VOLTAGE = 3000; // Voltage in mV
+static constexpr uint32_t DEFAULT_LOW_BATTERY_VOLTAGE = 2600; // Voltage in mV
+static constexpr uint32_t LOW_BATTERY_RESTORE_VOLTAGE = 2800; // Voltage in mV
 
 static constexpr uint32_t DEFAULT_NUMBER_OF_BATTERY_CELLS = 2; // number of
                                                                // battery cells
-
-static constexpr int32_t  BATTERY_THRESHOLD = 3300; // Voltage in mV
 
 #endif // LIB_CONFIG_CONSTANTS_HPP

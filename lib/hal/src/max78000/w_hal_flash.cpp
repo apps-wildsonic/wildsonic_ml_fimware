@@ -41,13 +41,24 @@ wHalErrorCode w_hal_flash_teardown(void)
 }
 
 /**
+ * @brief Get cpu address of flash base
+ *
+ * @return uint32_t cpu address of flash base
+ */
+uint32_t w_hal_flash_get_cpu_base_address()
+{
+    return MXC_FLASH_MEM_BASE;
+}
+
+/**
  * @brief Get flash size
  *
  * @param page_size page size
  * @param memory_size memory size
  * @return wHalErrorCode NO_ERROR
  */
-wHalErrorCode w_hal_flash_get_size(uint32_t &page_size, uint32_t &memory_size)
+wHalErrorCode w_hal_flash_get_parameters(uint32_t &page_size,
+                                         uint32_t &memory_size)
 {
     page_size   = MXC_FLASH_PAGE_SIZE;
     memory_size = MXC_FLASH_MEM_SIZE;

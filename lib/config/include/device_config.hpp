@@ -161,22 +161,22 @@ class DeviceConfig
     static bool                param_validate(bool fix);
 
     // Read and initialize device config.
-    static void                initialize(config_page_st &config_page);
+    static void     initialize(config_page_st &device_config, bool read_only);
 
     // Set config page
-    static void                set_config_page(config_page_st &config_page);
+    static void     set_config_page(config_page_st &config_page);
 
     // Write config page to flash.
-    static void                write_config_page_to_flash();
+    static void     write_config_page_to_flash();
 
     // Get minimum start time for RTC
-    static time_t              get_minimum_start_time();
+    static time_t   get_minimum_start_time();
 
     // Get the data bit rate
-    static uint32_t            get_data_bit_rate(config_page_st &config_page);
+    static uint32_t get_data_bit_rate(config_page_st &config_page);
 
     // Get the data bit rate
-    static uint32_t            get_data_bit_rate();
+    static uint32_t get_data_bit_rate();
 
     // Get wav file sample data size.
     static uint64_t get_wav_file_sample_data_size(config_page_st &config_page);

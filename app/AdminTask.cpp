@@ -14,7 +14,9 @@ void AdminTask::initialize()
 {
     Task::initialize();
 #if __CORE__ == PM_CORE
-    m_first_run = true;
+    m_first_run                            = true;
+    m_last_power_info_logged_time          = static_cast<time_t>(0);
+    m_num_consecutive_low_battery_readings = 0;
 #endif
 }
 
@@ -42,27 +44,44 @@ TaskErrorCode AdminTask::run()
             shared_glbl.power_mgmt_info.average_power,
             shared_glbl.power_mgmt_info.temperature);
 
-        // Checking whether the power is sufficient to run properly
-        if (!m_first_run && !shared_glbl.power_mgmt_info.low_battery_flag &&
-            (shared_glbl.power_mgmt_info.voltage <
-             shared_glbl.device_config.low_battery_voltage_cutoff) &&
-            (error == wHalErrorCode::NO_ERROR))
+        // Checking whether the power is sufficient to run properly.
+        // Check if the voltage value is valid before comparing it with the
+        // threshold.
+        if (shared_glbl.power_mgmt_info.voltage > 0)
         {
-            LOG_MSG_WITH_ARGS(
-                TraceFile::W_HAL_PM_CPP,
-                "Battery too low to run.  Halted writing to SD card.\n");
-            shared_glbl.power_mgmt_info.low_battery_flag = true;
-        }
+            if (!m_first_run && !shared_glbl.power_mgmt_info.low_battery_flag &&
+                (shared_glbl.power_mgmt_info.voltage <
+                 shared_glbl.device_config.low_battery_voltage_cutoff) &&
+                (error == wHalErrorCode::NO_ERROR))
+            {
+                // Make sure the reading is consistent for a number of
+                // consecutive readings before setting the flag.
+                if (++m_num_consecutive_low_battery_readings >=
+                    LOW_BATT_NUM_SEQ_READINGS)
+                {
+                    LOG_MSG_WITH_ARGS(TraceFile::W_HAL_PM_CPP,
+                                      "Battery too low to run.  Halted writing "
+                                      "to SD card.\n");
+                    shared_glbl.power_mgmt_info.low_battery_flag = true;
+                    m_num_consecutive_low_battery_readings       = 0;
+                }
+            }
+            else
+            {
+                m_num_consecutive_low_battery_readings = 0;
+            }
 
-        // If the power is greater than threshold the system will again start
-        // recording
-        if (shared_glbl.power_mgmt_info.low_battery_flag &&
-            (shared_glbl.power_mgmt_info.voltage >= BATTERY_THRESHOLD))
-        {
-            LOG_MSG_WITH_ARGS(
-                TraceFile::W_HAL_PM_CPP,
-                "The battery power is restored. Resumed writing to SD Card\n");
-            shared_glbl.power_mgmt_info.low_battery_flag = false;
+            // If the power is greater than threshold the system will again
+            // start recording
+            if (shared_glbl.power_mgmt_info.low_battery_flag &&
+                (shared_glbl.power_mgmt_info.voltage >=
+                 static_cast<int>(LOW_BATTERY_RESTORE_VOLTAGE)))
+            {
+                LOG_MSG_WITH_ARGS(TraceFile::W_HAL_PM_CPP,
+                                  "The battery power is restored. Resumed "
+                                  "writing to SD Card\n");
+                shared_glbl.power_mgmt_info.low_battery_flag = false;
+            }
         }
 
         // To log the power management info for every 10 seconds

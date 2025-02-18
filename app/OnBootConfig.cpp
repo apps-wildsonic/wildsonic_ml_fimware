@@ -6,6 +6,7 @@
 #include "console.hpp"
 #include "device_config.hpp"
 #include "shared.hpp"
+#include "version.hpp"
 
 #include "w_hal_sd_card.hpp"
 
@@ -23,34 +24,36 @@
  */
 enum class sd_device_config_cmd_t : uint32_t
 {
-    SYSTEMTIME,   // Date and time
-    TIMEZONE,     // Timezone
-    GSM,          // GSM Transmission mode
-    SAMF,         // Sampling frequency
-    RECT,         // Recording time
-    SLEEP,        // Sleep time
-    DATERANGE,    // Recording date range
-    TIMEOFDAY,    // Recording time of day
-    TIMEOFDAY_1,  // Recording time of day
-    TIMEOFDAY_2,  // Recording time of day
-    TIMEOFDAY_3,  // Recording time of day
-    TIMEOFDAY_4,  // Recording time of day
-    TIMEOFDAY_5,  // Recording time of day
-    TIMEOFDAY_6,  // Recording time of day
-    TIMEOFDAY_7,  // Recording time of day
-    TIMEOFDAY_8,  // Recording time of day
-    TIMEOFDAY_9,  // Recording time of day
-    TIMEOFDAY_10, // Recording time of day
-    DAYSOFWEEK,   // Recording days of week
-    BTPS,         // Bits per sample
-    NUMCH,        // Number of channels
-    GAIN,         // Audio gain
-    LCUTOFF,      // Lower cutoff frequency
-    UCUTOFF,      // Upper cutoff frequency
-    FLDR,         // folder structure
-    SMSFREQ,      // SMS upload frequency
-    LBAT,         // Low battery_indicating voltage
-    NUM_CMDS      // Number of Commands
+    SYSTEMTIME,     // Date and time
+    TIMEZONE,       // Timezone
+    GSM,            // GSM Transmission mode
+    SAMF,           // Sampling frequency
+    RECT,           // Recording time
+    SLEEP,          // Sleep time
+    DATERANGE,      // Recording date range
+    TIMEOFDAY,      // Recording time of day
+    TIMEOFDAY_1,    // Recording time of day
+    TIMEOFDAY_2,    // Recording time of day
+    TIMEOFDAY_3,    // Recording time of day
+    TIMEOFDAY_4,    // Recording time of day
+    TIMEOFDAY_5,    // Recording time of day
+    TIMEOFDAY_6,    // Recording time of day
+    TIMEOFDAY_7,    // Recording time of day
+    TIMEOFDAY_8,    // Recording time of day
+    TIMEOFDAY_9,    // Recording time of day
+    TIMEOFDAY_10,   // Recording time of day
+    DAYSOFWEEK,     // Recording days of week
+    BTPS,           // Bits per sample
+    NUMCH,          // Number of channels
+    GAIN,           // Audio gain
+    LCUTOFF,        // Lower cutoff frequency
+    UCUTOFF,        // Upper cutoff frequency
+    FLDR,           // folder structure
+    SMSFREQ,        // SMS upload frequency
+    LBAT,           // Low battery_indicating voltage
+    BUILD_VERSION,  // FW Build version
+    BUILD_DATETIME, // FW Build date and time
+    NUM_CMDS        // Number of Commands
 };
 
 /**
@@ -84,6 +87,8 @@ const char *config_cmd_lookup_table[] = {
     "folder_structure",       // FLDR
     "sms_frequency",          // SMSFREQ
     "low_battery_threshold",  // LBAT
+    "build_version",          // BUILD_VERSION
+    "build_datetime"          // BUILD_DATETIME
 };
 
 static_assert((sizeof(config_cmd_lookup_table) /
@@ -478,6 +483,28 @@ static void create_config_status_file()
                              DeviceConfig::p_page->low_battery_voltage_cutoff));
                 break;
             }
+
+            case sd_device_config_cmd_t::BUILD_VERSION:
+            {
+                buffer_offset += static_cast<uint32_t>(
+                    snprintf(reinterpret_cast<char *>(p_buffer) + buffer_offset,
+                             buffer_size - buffer_offset,
+                             "%s=%s\n",
+                             config_cmd_lookup_table[cmd_id],
+                             fw_version));
+                break;
+            }
+            case sd_device_config_cmd_t::BUILD_DATETIME:
+            {
+                buffer_offset += static_cast<uint32_t>(
+                    snprintf(reinterpret_cast<char *>(p_buffer) + buffer_offset,
+                             buffer_size - buffer_offset,
+                             "%s=%s\n",
+                             config_cmd_lookup_table[cmd_id],
+                             build_datetime));
+                break;
+            }
+
             default:
             {
                 printf("Invalid command entered %d in config status file\n",
@@ -506,7 +533,7 @@ static void create_config_status_file()
     error_code = w_hal_sd_card_close_file(config_status_handle);
     SYSTEM_ASSERT_EQUAL(error_code, wHalErrorCode::NO_ERROR);
 
-    printf("Configuration status file is created\n");
+    printf("Configuration status file has been created\n");
 }
 
 /**

@@ -921,6 +921,7 @@ wHalErrorCode w_hal_sd_card_read_from_file(void *      p_buffer,
     wHalErrorCode error        = w_hal_spi_shared_request_baton_for_sd_card();
     if (error == wHalErrorCode::BUSY)
     {
+        bytes_read   = 0;
         return_error = wHalErrorCode::BUSY;
     }
     else
@@ -946,10 +947,51 @@ wHalErrorCode w_hal_sd_card_read_from_file(void *      p_buffer,
 
             return_error = wHalErrorCode::SD_CARD_FILE_READ_FAILED;
         }
+        else
+        {
+            bytes_read = br;
+        }
 
-        bytes_read = br;
+        error = w_hal_spi_shared_release_baton_for_sd_card();
+        SYSTEM_ASSERT_EQUAL(error, wHalErrorCode::NO_ERROR);
+    }
 
-        error      = w_hal_spi_shared_release_baton_for_sd_card();
+    return return_error;
+}
+
+/**
+ * @brief : Function to move the file pointer to the given position in the file
+ *
+ * @param file_handle : Pointer to file object
+ * @param offset : Offset from beginning of file to move the file pointer
+ * @return wHalErrorCode : return enum type error code value
+ */
+wHalErrorCode w_hal_sd_card_seek(wFileHandle file_handle, uint32_t offset)
+{
+    wHalErrorCode return_error = wHalErrorCode::NO_ERROR;
+
+    wHalErrorCode error        = w_hal_spi_shared_request_baton_for_sd_card();
+
+    if (error == wHalErrorCode::BUSY)
+    {
+        return_error = wHalErrorCode::BUSY;
+    }
+    else
+    {
+        SYSTEM_ASSERT_EQUAL(error, wHalErrorCode::NO_ERROR);
+
+        FRESULT err; // FFat Result (enum)
+        // Move the file pointer to the given offset
+        if ((err = f_lseek(static_cast<FIL *>(file_handle), offset)) != FR_OK)
+        {
+            LOG_MSG_WITH_ARGS(TraceFile::W_HAL_SD_CARD_CPP,
+                              "Failed to seek file with FRESULT %d\n",
+                              err);
+
+            return_error = wHalErrorCode::SD_CARD_FILE_SEEK_FAILED;
+        }
+
+        error = w_hal_spi_shared_release_baton_for_sd_card();
         SYSTEM_ASSERT_EQUAL(error, wHalErrorCode::NO_ERROR);
     }
 

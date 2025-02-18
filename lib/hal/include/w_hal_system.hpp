@@ -12,6 +12,15 @@
 #define DEVICE_CFG    __attribute__((section(".device_cfg")))
 
 /**
+ * @brief Jump to new entry point
+ *
+ * @param entry_point address of new entry point
+ * @return wHalErrorCode error code if failure, NO_ERROR if
+ * successful
+ */
+wHalErrorCode w_hal_system_jump_to_new_entry_point(uint32_t entry_point);
+
+/**
  * @brief Reset the system
  *
  * @return wHalErrorCode wHalErrorCode error code if failure, NO_ERROR if

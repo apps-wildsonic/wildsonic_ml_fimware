@@ -8,7 +8,7 @@
             "name": "GDB (SIM)",
             "type": "cppdbg",
             "request": "launch",
-            "program": "${workspaceFolder}/build/out/SIM/SIM.out",
+            "program": "${workspaceFolder}/${config:sim_program_file}",
             "args": [],
             "stopAtEntry": false,
             "cwd": "${workspaceFolder}",
@@ -24,10 +24,158 @@
             ]
         },
         {
+            "name": "GDB Boot (Arm M4)",
+            "type": "cppdbg",
+            "request": "launch",
+            "program": "${workspaceFolder}/${config:boot_program_file}",
+            "args": [],
+            "stopAtEntry": true,
+            "cwd": "${workspaceFolder}",
+            "environment": [],
+            "externalConsole": false,
+            "MIMode": "gdb",
+            "linux": {
+                "miDebuggerPath": "${config:ARM_GCC_path}/bin/arm-none-eabi-gdb",
+                "debugServerPath": "${config:OCD_path}/openocd",
+            },
+            "windows": {
+                "miDebuggerPath": "${config:ARM_GCC_path}/bin/arm-none-eabi-gdb.exe",
+                "debugServerPath": "${config:OCD_path}/openocd.exe",
+                "sourceFileMap": {
+                    "/mnt/c": "c:\\"
+                },
+            },
+            "osx": {
+                "miDebuggerPath": "${config:ARM_GCC_path}/bin/arm-none-eabi-gdb",
+                "debugServerPath": "${config:OCD_path}/bin/openocd",
+            },
+            "logging": {
+                "exceptions": true,
+                "trace": false,
+                "traceResponse": false,
+                "engineLogging": false
+            },
+            "miDebuggerServerAddress": "localhost:3333",
+            "debugServerArgs": "-s ${config:OCD_path}/scripts -f interface/${config:M4_OCD_interface_file} -f target/${config:M4_OCD_target_file} -c \"init; reset halt\"",
+            "serverStarted": "Info : Listening on port 3333 for gdb connections",
+            "filterStderr": true,
+            "runToEntryPoint": "main",
+            "targetArchitecture": "arm",
+            "customLaunchSetupCommands": [
+                {
+                    "text": "-list-features"
+                }
+            ],
+            "setupCommands": [
+                {
+                    "text": "set logging overwrite on"
+                },
+                {
+                    "text": "set logging file debug-arm.log"
+                },
+                {
+                    "text": "set logging on"
+                },
+                {
+                    "text": "cd ${workspaceFolder}"
+                },
+                {
+                    "text": "exec-file ${config:boot_program_file}"
+                },
+                {
+                    "text": "symbol-file ${config:boot_symbol_file}"
+                },
+                {
+                    "text": "directory ${workspaceFolder}/build"
+                },
+                {
+                    "text": "target remote localhost:3333"
+                },
+                {
+                    "text": "monitor reset halt"
+                },
+                {
+                    "text": "set $pc=Reset_Handler"
+                },
+                {
+                    "text": "b main"
+                }
+            ]
+        },
+        {
+            "name": "GDB_NO_RESET Boot (Arm M4)",
+            "type": "cppdbg",
+            "request": "launch",
+            "program": "${workspaceFolder}/${config:boot_program_file}",
+            "args": [],
+            "stopAtEntry": false,
+            "cwd": "${workspaceFolder}",
+            "environment": [],
+            "externalConsole": false,
+            "MIMode": "gdb",
+            "linux": {
+                "miDebuggerPath": "${config:ARM_GCC_path}/bin/arm-none-eabi-gdb",
+                "debugServerPath": "${config:OCD_path}/openocd",
+            },
+            "windows": {
+                "miDebuggerPath": "${config:ARM_GCC_path}/bin/arm-none-eabi-gdb.exe",
+                "debugServerPath": "${config:OCD_path}/openocd.exe",
+                "sourceFileMap": {
+                    "/mnt/c": "c:\\"
+                },
+            },
+            "osx": {
+                "miDebuggerPath": "${config:ARM_GCC_path}/bin/arm-none-eabi-gdb",
+                "debugServerPath": "${config:OCD_path}/bin/openocd",
+            },
+            "logging": {
+                "exceptions": true,
+                "trace": false,
+                "traceResponse": false,
+                "engineLogging": false
+            },
+            "miDebuggerServerAddress": "localhost:3333",
+            "debugServerArgs": "-s ${config:OCD_path}/scripts -f interface/${config:M4_OCD_interface_file} -f target/${config:M4_OCD_target_file}",
+            "serverStarted": "Info : Listening on port 3333 for gdb connections",
+            "filterStderr": true,
+            "targetArchitecture": "arm",
+            "customLaunchSetupCommands": [
+                {
+                    "text": "-list-features"
+                }
+            ],
+            "setupCommands": [
+                {
+                    "text": "set logging overwrite on"
+                },
+                {
+                    "text": "set logging file debug-arm.log"
+                },
+                {
+                    "text": "set logging on"
+                },
+                {
+                    "text": "cd ${workspaceFolder}"
+                },
+                {
+                    "text": "exec-file ${config:boot_program_file}"
+                },
+                {
+                    "text": "symbol-file ${config:boot_symbol_file}"
+                },
+                {
+                    "text": "directory ${workspaceFolder}/build"
+                },
+                {
+                    "text": "target remote localhost:3333"
+                }
+            ]
+        },
+        {
             "name": "GDB (Arm M4)",
             "type": "cppdbg",
             "request": "launch",
-            "program": "${workspaceFolder} ${config:program_file}",
+            "program": "${workspaceFolder}/${config:program_file}",
             "args": [],
             "stopAtEntry": true,
             "cwd": "${workspaceFolder}",
@@ -106,7 +254,7 @@
             "name": "GDB_NO_RESET (Arm M4)",
             "type": "cppdbg",
             "request": "launch",
-            "program": "${workspaceFolder} ${config:program_file}",
+            "program": "${workspaceFolder}/${config:program_file}",
             "args": [],
             "stopAtEntry": false,
             "cwd": "${workspaceFolder}",
@@ -175,7 +323,7 @@
             "name": "GDB (RISC-V)",
             "type": "cppdbg",
             "request": "launch",
-            "program": "${workspaceFolder} ${config:program_file_riscv}",
+            "program": "${workspaceFolder}/${config:program_file_riscv}",
             "args": [],
             "stopAtEntry": false,
             "cwd": "${workspaceFolder}",

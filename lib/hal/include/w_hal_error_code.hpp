@@ -63,6 +63,7 @@ enum class wHalErrorCode : uint32_t
     SD_CARD_FOLDER_EMPTY,
     SD_CARD_FILE_SIZE_EXCEEDS_4GB,
     SD_CARD_POWER_OFF_FAILED,
+    SD_CARD_FILE_SEEK_FAILED,
 
     GSM_REGISTRATION_FAILED,   // If registration to the network fail
     GSM_WRITE_FAIL,            // If write to EFS fail

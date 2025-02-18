@@ -1,6 +1,7 @@
 #include "device_config.hpp"
 #include "assert.hpp"
 #include "constants.hpp"
+#include "device_config_version.hpp"
 
 #include "w_hal_error_code.hpp"
 #include "w_hal_flash.hpp"
@@ -19,7 +20,6 @@ DeviceConfig::transmission_mode_t
 
 static const uint32_t NUM_CONFIG_PAGES = 2;
 static const uint32_t MAGIC_NUMBER     = 0x13245768;
-static const uint32_t VERSION_NUMBER   = 3;
 
 /**
  * @brief Generate checksum for config page.
@@ -350,7 +350,7 @@ void DeviceConfig::initialize_config_defaults()
 {
     memset(p_page, 0, sizeof(config_page_st));
     p_page->magic_number    = MAGIC_NUMBER;
-    p_page->version         = VERSION_NUMBER;
+    p_page->version         = DEVICE_CONFIG_VERSION_NUMBER;
     p_page->sequence_number = 1;
 
     // No serial number, password, or device key until it is assigned during
@@ -514,8 +514,10 @@ bool DeviceConfig::param_validate(bool fix)
  * @brief Read and initialize device config.
  *
  * @param device_config device config
+ * @param read_only read only from flash, do not write or modify
  */
-void DeviceConfig::initialize(DeviceConfig::config_page_st &device_config)
+void DeviceConfig::initialize(DeviceConfig::config_page_st &device_config,
+                              bool                          read_only)
 {
     p_page                = &device_config;
     max_transmission_mode = DeviceConfig::transmission_mode_t::MODE_4G;
@@ -529,7 +531,7 @@ void DeviceConfig::initialize(DeviceConfig::config_page_st &device_config)
     uint32_t sequence_number[NUM_CONFIG_PAGES] = {0, 0};
     uint32_t best_page                         = NUM_CONFIG_PAGES;
 
-    error = w_hal_flash_get_size(page_size, memory_size);
+    error = w_hal_flash_get_parameters(page_size, memory_size);
     SYSTEM_ASSERT_EQUAL(error, wHalErrorCode::NO_ERROR);
 
     if ((memory_size == 0) || (page_size == 0) || (page_size > memory_size))
@@ -606,20 +608,23 @@ void DeviceConfig::initialize(DeviceConfig::config_page_st &device_config)
                              sizeof(config_page_st));
     SYSTEM_ASSERT_EQUAL(error, wHalErrorCode::NO_ERROR);
 
-    // Write the best config page to the other config page region in flash
-    if (sequence_number[0] != sequence_number[1])
+    if (!read_only)
     {
-        // Erase config page.
-        error = w_hal_flash_page_erase(config_page_address +
-                                       (1 - best_page) * page_size);
-        SYSTEM_ASSERT_EQUAL(error, wHalErrorCode::NO_ERROR);
+        // Write the best config page to the other config page region in flash
+        if (sequence_number[0] != sequence_number[1])
+        {
+            // Erase config page.
+            error = w_hal_flash_page_erase(config_page_address +
+                                           (1 - best_page) * page_size);
+            SYSTEM_ASSERT_EQUAL(error, wHalErrorCode::NO_ERROR);
 
-        // Write config page.
-        error = w_hal_flash_program(config_page_address +
-                                        (1 - best_page) * page_size,
-                                    reinterpret_cast<uint8_t *>(p_page),
-                                    sizeof(config_page_st));
-        SYSTEM_ASSERT_EQUAL(error, wHalErrorCode::NO_ERROR);
+            // Write config page.
+            error = w_hal_flash_program(config_page_address +
+                                            (1 - best_page) * page_size,
+                                        reinterpret_cast<uint8_t *>(p_page),
+                                        sizeof(config_page_st));
+            SYSTEM_ASSERT_EQUAL(error, wHalErrorCode::NO_ERROR);
+        }
     }
 }
 
@@ -641,7 +646,7 @@ void DeviceConfig::write_config_page_to_flash()
 {
     uint32_t      memory_size;
     uint32_t      page_size;
-    wHalErrorCode error = w_hal_flash_get_size(page_size, memory_size);
+    wHalErrorCode error = w_hal_flash_get_parameters(page_size, memory_size);
     SYSTEM_ASSERT_EQUAL(error, wHalErrorCode::NO_ERROR);
 
     if ((memory_size == 0) || (page_size == 0) || (page_size > memory_size))

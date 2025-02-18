@@ -18,6 +18,7 @@
 #include "mxc_sys.h"
 #include "sema.h"
 
+#include <cstring>
 #include <time.h>
 
 extern volatile void const *__FlashStart_; // Defined in linker file
@@ -54,6 +55,44 @@ extern "C" void __attribute__((interrupt("machine"))) DMA3_IRQHandler(void)
 }
 #endif
 
+#if __arm__
+
+/**
+ * @brief Jump to new entry point
+ *
+ * @param entry_point address of new entry point
+ * @return wHalErrorCode error code if failure, NO_ERROR if
+ * successful
+ */
+wHalErrorCode w_hal_system_jump_to_new_entry_point(uint32_t entry_point)
+{
+#if __CORE__ == CORE_0
+    // Disable clock on other core
+    MXC_GCR->pclkdis1 |= MXC_F_GCR_PCLKDIS1_CPU1;
+#endif // __CORE__ == CORE_0
+
+    __disable_irq();
+
+    __DSB();
+
+    // Set the stack pointer to the value at the new entry point
+    __set_MSP(*(reinterpret_cast<volatile uint32_t *>(entry_point)));
+
+    __DSB();
+
+    // Set the PC to the reset vector of the new entry point
+    uint32_t reset_vector =
+        *reinterpret_cast<volatile uint32_t *>(entry_point + 4);
+
+    // Jump to the new entry point
+    asm volatile("bx %0" ::"r"(reset_vector));
+
+    // Should never reach here
+    return wHalErrorCode::NO_ERROR;
+}
+
+#endif // __arm__
+
 /**
  * @brief Reset the system
  *
@@ -63,7 +102,8 @@ extern "C" void __attribute__((interrupt("machine"))) DMA3_IRQHandler(void)
 wHalErrorCode w_hal_system_reset()
 {
 #if __CORE__ == CORE_0
-    MXC_GCR->pclkdis1 |= MXC_F_GCR_PCLKDIS1_CPU1; // Enable RISC-V clock
+    // Disable RISC-V clock
+    MXC_GCR->pclkdis1 |= MXC_F_GCR_PCLKDIS1_CPU1;
 #endif
     __disable_irq();
 
@@ -150,6 +190,9 @@ wHalErrorCode w_hal_system_init(DeviceConfig::config_page_st &device_config,
         *p_time = device_config.program_time;
     }
 #endif
+
+    // Enable all interrupts
+    __enable_irq();
 
     wHalErrorCode error =
         w_hal_rtc_init(p_time, p_time_update, device_config.time_zone_offset);

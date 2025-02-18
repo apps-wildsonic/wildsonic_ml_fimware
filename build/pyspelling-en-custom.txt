@@ -16,6 +16,7 @@ bitwise
 bool
 boolean
 bootloader
+bootup
 bpf
 bq
 bsnl
@@ -52,6 +53,7 @@ coeff
 comparator
 config
 cpin
+cpu
 crc
 creg
 cscon

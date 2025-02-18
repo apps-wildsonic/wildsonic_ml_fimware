@@ -220,7 +220,7 @@ static void initialize()
     // Trace must be initialized before here.
     Trace::initialize();
 
-    DeviceConfig::initialize(shared_glbl.device_config);
+    DeviceConfig::initialize(shared_glbl.device_config, false);
 #else
     DeviceConfig::set_config_page(shared_glbl.device_config);
 #endif

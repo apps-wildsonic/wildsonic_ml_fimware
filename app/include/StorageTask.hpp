@@ -241,7 +241,7 @@ class StorageTask :
     // Check if year-month-day folder on file system a
     // valid folder created by device.
     static bool
-    is_year_month_day_folder_valid(w_hal_file_info_t *p_folder_info);
+    is_year_month_day_folder_valid(const w_hal_file_info_t *p_folder_info);
 
     // Check if year-month-day-hour folder on file system a
     // valid folder created by device.
@@ -252,22 +252,22 @@ class StorageTask :
     // Check if year-month-day-hour folder on file system a
     // valid folder created by device.
     static bool
-    is_year_month_day_hour_folder_valid(w_hal_file_info_t *p_folder_info);
+    is_year_month_day_hour_folder_valid(const w_hal_file_info_t *p_folder_info);
 
     // Check if file on file system a valid wav file written by device
     static bool    is_wav_file_valid(const char *p_file_name,
                                      uint32_t    file_name_length);
 
     // Check if file on file system a valid wav file written by device
-    static bool    is_wav_file_valid(w_hal_file_info_t *p_file_info);
+    static bool    is_wav_file_valid(const w_hal_file_info_t *p_file_info);
 
     // Compare wav files to see which one is newer
-    static bool    compare_wav_files(w_hal_file_info_t *p_file_info_1,
-                                     w_hal_file_info_t *p_file_info_2);
+    static bool    compare_wav_files(const w_hal_file_info_t *p_file_info_1,
+                                     const w_hal_file_info_t *p_file_info_2);
 
     // Compare folders to see which one is newer
-    static bool    compare_folders(w_hal_file_info_t *p_folder_info_1,
-                                   w_hal_file_info_t *p_folder_info_2);
+    static bool    compare_folders(const w_hal_file_info_t *p_folder_info_1,
+                                   const w_hal_file_info_t *p_folder_info_2);
 
     // Setup current trace log file
     void           setup_trace_log_file();

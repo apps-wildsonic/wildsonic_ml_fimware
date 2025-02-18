@@ -7,8 +7,8 @@
             "command": "${config:ARM_GCC_path}/bin/arm-none-eabi-gdb",
             "args": [
                 "--cd=\"${workspaceFolder}\"",
-                "--se=\"${config:program_file}\"",
-                "--symbols=${config:symbol_file}",
+                "--se=\"${config:manufacture_program_file}\"",
+                "--symbols=${config:manufacture_program_file}",
                 "-x=\"${workspaceFolder}/.vscode/flash.gdb\"",
                 "--ex=\"flash_m4 ${config:OCD_path} ${config:M4_OCD_interface_file} ${config:M4_OCD_target_file}\"",
                 "--batch"
@@ -23,8 +23,8 @@
             "command": "${config:ARM_GCC_path}/bin/arm-none-eabi-gdb",
             "args": [
                 "--cd=\"${workspaceFolder}\"",
-                "--se=\"${config:program_file}\"",
-                "--symbols=${config:symbol_file}",
+                "--se=\"${config:manufacture_program_file}\"",
+                "--symbols=${config:manufacture_program_file}",
                 "-x=\"${workspaceFolder}/.vscode/flash.gdb\"",
                 "--ex=\"flash_m4_run ${config:OCD_path} ${config:M4_OCD_interface_file} ${config:M4_OCD_target_file}\"",
                 "--batch"

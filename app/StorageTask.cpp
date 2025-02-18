@@ -86,7 +86,7 @@ bool StorageTask::is_wav_file_valid(const char *p_file_name,
  * @return true if file is an expected wav file
  * @return false otherwise
  */
-bool StorageTask::is_wav_file_valid(w_hal_file_info_t *p_file_info)
+bool StorageTask::is_wav_file_valid(const w_hal_file_info_t *p_file_info)
 {
     return is_wav_file_valid(p_file_info->p_file_name,
                              p_file_info->file_name_length);
@@ -141,7 +141,7 @@ bool StorageTask::is_year_month_day_folder_valid(const char *p_folder_name,
  * @return false otherwise
  */
 bool StorageTask::is_year_month_day_folder_valid(
-    w_hal_file_info_t *p_folder_info)
+    const w_hal_file_info_t *p_folder_info)
 {
     return is_year_month_day_folder_valid(p_folder_info->p_file_name,
                                           p_folder_info->file_name_length);
@@ -198,7 +198,7 @@ bool StorageTask::is_year_month_day_hour_folder_valid(
  * @return false otherwise
  */
 bool StorageTask::is_year_month_day_hour_folder_valid(
-    w_hal_file_info_t *p_folder_info)
+    const w_hal_file_info_t *p_folder_info)
 {
     return is_year_month_day_hour_folder_valid(p_folder_info->p_file_name,
                                                p_folder_info->file_name_length);
@@ -213,8 +213,8 @@ bool StorageTask::is_year_month_day_hour_folder_valid(
  * @return true if first file is newer than second one
  * @return false if second file is newer than first one
  */
-bool StorageTask::compare_wav_files(w_hal_file_info_t *p_file_info_1,
-                                    w_hal_file_info_t *p_file_info_2)
+bool StorageTask::compare_wav_files(const w_hal_file_info_t *p_file_info_1,
+                                    const w_hal_file_info_t *p_file_info_2)
 {
     return (strcmp(p_file_info_1->p_file_name, p_file_info_2->p_file_name) > 0);
 }
@@ -228,8 +228,8 @@ bool StorageTask::compare_wav_files(w_hal_file_info_t *p_file_info_1,
  * @return true if first folder is newer than second one
  * @return false if second folder is newer than first one
  */
-bool StorageTask::compare_folders(w_hal_file_info_t *p_folder_info_1,
-                                  w_hal_file_info_t *p_folder_info_2)
+bool StorageTask::compare_folders(const w_hal_file_info_t *p_folder_info_1,
+                                  const w_hal_file_info_t *p_folder_info_2)
 {
     return (strcmp(p_folder_info_1->p_file_name, p_folder_info_2->p_file_name) >
             0);

@@ -17,6 +17,15 @@ else
 CORE=$(CORE_1)
 endif
 
+ifneq "$(BOOT)" ""
+AUDIO_CORE=$(INVALID_CORE_NUM)
+COMM_CORE=$(INVALID_CORE_NUM)
+DETECT_CORE=$(INVALID_CORE_NUM)
+OFF_CHIP_MEMORY_CORE=$(INVALID_CORE_NUM)
+PM_CORE=$(INVALID_CORE_NUM)
+RTC_CORE=$(INVALID_CORE_NUM)
+STORAGE_CORE=$(CORE_0)
+else
 AUDIO_CORE=$(CORE_0)
 ifeq "$(COMM_CORE)" ""
 COMM_CORE=$(CORE_0)
@@ -26,6 +35,7 @@ OFF_CHIP_MEMORY_CORE=$(CORE_0)
 PM_CORE=$(CORE_0)
 RTC_CORE=$(CORE_1)
 STORAGE_CORE=$(CORE_0)
+endif
 
 PROJ_CFLAGS+=-D__CORE__=$(CORE) -DINVALID_CORE_NUM=$(INVALID_CORE_NUM) -DCORE_0=$(CORE_0) -DCORE_1=$(CORE_1) -DNUM_CORES=$(NUM_CORES)
 PROJ_CFLAGS+=-DAUDIO_CORE=$(AUDIO_CORE) -DCOMM_CORE=$(COMM_CORE)
@@ -140,10 +150,15 @@ STACK_SIZE=4096
 # HEAP not used
 HEAP_SIZE=16
 
+ifneq "$(BOOT)" ""
+BUILD_DIR=$(CURDIR)/out/$(TARGET)/$(TARGET).boot
+PROJECT=$(TARGET).boot
+else
 BUILD_DIR=$(CURDIR)/out/$(TARGET)/$(TARGET).$(CORE)
 PROJECT=$(TARGET).$(CORE)
+endif
 
-
+$(TARGET).boot: all
 $(TARGET).$(CORE): all
 
 # Override the default optimization level using this variable
@@ -151,9 +166,13 @@ MXC_OPTIMIZE_CFLAGS=-Os
 
 # Point this variable to a linker file to override the default file
 ifeq "$(RISCV_CORE)" ""
-LINKERFILE=$(CMSIS_ROOT)/Device/Maxim/$(TARGET_UC)/Source/GCC/$(TARGET_LC)_arm.ld
+ifeq "$(BOOT)" ""
+LINKERFILE=$(CURDIR)/$(TARGET_LC)_arm.ld
 else
-LINKERFILE=$(CMSIS_ROOT)/Device/Maxim/$(TARGET_UC)/Source/GCC/$(TARGET_LC)_riscv.ld
+LINKERFILE=$(CURDIR)/$(TARGET_LC)_arm_boot.ld
+endif
+else
+LINKERFILE=$(CURDIR)/$(TARGET_LC)_riscv.ld
 endif
 
 ################################################################################

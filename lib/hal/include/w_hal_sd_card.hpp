@@ -25,9 +25,9 @@ struct w_hal_file_info_t
 };
 
 // Function pointers for callbacks
-using sd_is_file_valid_func = bool (*)(w_hal_file_info_t *p_file_info);
-using sd_compare_files_func = bool (*)(w_hal_file_info_t *p_file_info_1,
-                                       w_hal_file_info_t *p_file_info_2);
+using sd_is_file_valid_func = bool (*)(const w_hal_file_info_t *p_file_info);
+using sd_compare_files_func = bool (*)(const w_hal_file_info_t *p_file_info_1,
+                                       const w_hal_file_info_t *p_file_info_2);
 
 /**
  * @brief Validate sd card configuration
@@ -257,6 +257,15 @@ wHalErrorCode w_hal_sd_card_read_from_file(void *      p_buffer,
                                            uint32_t    buffer_size,
                                            uint32_t &  bytes_read,
                                            wFileHandle file_handle);
+
+/**
+ * @brief : Function to move the file pointer to the given position in the file
+ *
+ * @param file_handle : Pointer to file object
+ * @param offset : Offset from beginning of file to move the file pointer
+ * @return wHalErrorCode : return enum type error code value
+ */
+wHalErrorCode w_hal_sd_card_seek(wFileHandle file_handle, uint32_t offset);
 
 /**
  * @brief : Delete particular file in the given the absolute path.
