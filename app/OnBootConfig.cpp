@@ -425,7 +425,7 @@ static void create_config_status_file()
                              config_cmd_lookup_table[cmd_id]));
 
                 DeviceConfig::get_start_end_time_of_day(
-                    index,
+                    static_cast<uint32_t>(index),
                     reinterpret_cast<char *>(p_buffer) + buffer_offset,
                     buffer_size - buffer_offset);
                 buffer_offset +=

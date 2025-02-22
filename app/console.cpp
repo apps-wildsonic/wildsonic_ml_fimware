@@ -1,4 +1,4 @@
-#if __CORE__ == CORE_0
+#if __CORE__ == CONSOLE_CORE
 
 #include "console.hpp"
 #include "constants.hpp"
@@ -1322,12 +1322,12 @@ static bool extract_time_from_datetime_string(const char *p_datetime_string,
                 valid_time_zone = true;
 
                 // Skip 2 characters (space and sign) to get the hour
-                uint32_t tz_hour_offset =
+                int tz_hour_offset =
                     match_index + match_length + tz_match_index + 2;
                 int tz_hour =
                     natoi(&p_datetime_string[tz_hour_offset], hour_length);
 
-                uint32_t tz_min_offset = tz_hour_offset + hour_length;
+                int tz_min_offset = tz_hour_offset + hour_length;
                 // Check if the timezone has a colon
                 if (p_datetime_string[tz_min_offset] == ':')
                 {
@@ -1337,7 +1337,7 @@ static bool extract_time_from_datetime_string(const char *p_datetime_string,
                     natoi(&p_datetime_string[tz_min_offset], minute_length);
 
                 // Check the sign of the timezone
-                uint32_t tz_sign_offset =
+                int tz_sign_offset =
                     match_index + match_length + tz_match_index + 1;
                 if (p_datetime_string[tz_sign_offset] == '-')
                 {
@@ -2699,4 +2699,4 @@ static void new_character_handler(char c)
     }
 }
 
-#endif // __CORE__ == CORE_0
+#endif // __CORE__ == CONSOLE_CORE

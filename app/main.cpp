@@ -184,13 +184,25 @@ static void hal_terminate()
 
 /**
  * @brief
- * Finish remaining initialization of hal components
+ * Perform second stage initialization of hal components
  */
-static void hal_post_init()
+static void hal_second_init()
 {
     wHalErrorCode error_code;
 
-    error_code = w_hal_system_post_init();
+    error_code = w_hal_system_second_init();
+    SYSTEM_ASSERT_EQUAL(error_code, wHalErrorCode::NO_ERROR);
+}
+
+/**
+ * @brief
+ * Finish remaining initialization of hal components
+ */
+static void hal_last_init()
+{
+    wHalErrorCode error_code;
+
+    error_code = w_hal_system_last_init();
     SYSTEM_ASSERT_EQUAL(error_code, wHalErrorCode::NO_ERROR);
 }
 
@@ -231,9 +243,11 @@ static void initialize()
 
     hal_init();
 
-#if __CORE__ == CORE_0
+#if __CORE__ == CONSOLE_CORE
     console_init();
+#endif
 
+#if __CORE__ == CORE_0
     shared_glbl.queues_info.detect_request_queue.initialize();
     shared_glbl.queues_info.storage_request_queue.initialize();
     shared_glbl.queues_info.comm_request_queue.initialize();
@@ -286,7 +300,7 @@ static void initialize()
     glbl.task_manager.add_task(glbl.storage_task, 2);
 #endif
 
-    hal_post_init();
+    hal_second_init();
 
     // Core initialization is done
     shared_glbl.core_init_done[__CORE__] = 1;
@@ -307,6 +321,8 @@ static void wait_for_other_cores_initialized()
             // DO NOTHING
         }
     }
+
+    hal_last_init();
 }
 
 /**

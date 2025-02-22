@@ -16,6 +16,9 @@
 #include "mxc_delay.h"
 #include "mxc_device.h"
 #include "mxc_sys.h"
+#if BOARD_REVISION >= 5
+#include "pb.h"
+#endif
 #include "sema.h"
 
 #include <cstring>
@@ -34,6 +37,21 @@ static const uint32_t       STACK_GUARD_VALUES[] = {0xDEADFEED,
                                               0xFEEDDEAD};
 
 #if __CORE__ == CORE_0
+
+// Keep track of the state of the LEDs set by the app layer even when the LEDs
+// are asleep.
+static bool activity_led_on;
+static bool power_led_on;
+
+#if BOARD_REVISION >= 5
+static bool   led_asleep; // Flag to indicate if LEDs are asleep
+static time_t led_status_button_pressed_time; // Time when button was pressed
+#endif
+
+// Internal functions
+static void set_activity_led(bool on);
+static void set_power_led(bool on);
+
 extern "C" void __attribute__((interrupt("machine"))) DMA0_IRQHandler(void)
 {
     MXC_DMA_Handler();
@@ -53,7 +71,20 @@ extern "C" void __attribute__((interrupt("machine"))) DMA3_IRQHandler(void)
 {
     MXC_DMA_Handler();
 }
-#endif
+
+#if BOARD_REVISION >= 5
+/**
+ * @brief Callback function for push button
+ *
+ * @param callback_data Callback data
+ */
+static void led_status_push_button_callback(void *callback_data)
+{
+    led_status_button_pressed_time = w_hal_rtc_get_time();
+}
+#endif // BOARD_REVISION >= 5
+
+#endif // __CORE__ == CORE_0
 
 #if __arm__
 
@@ -125,7 +156,15 @@ wHalErrorCode w_hal_system_init(DeviceConfig::config_page_st &device_config,
                                 w_hal_rtc_time_st *           p_time,
                                 uint32_t *                    p_time_update)
 {
+#if __CORE__ == CORE_0
+#if BOARD_REVISION >= 5
+    led_asleep = false;
+#endif // BOARD_REVISION >= 5
+    activity_led_on = false;
+    power_led_on    = false;
+
     w_hal_system_set_power_led(true);
+#endif // __CORE__ == CORE_0
 
 #if defined(BOARD_FTHR_REVA) && (__CORE__ == CORE_0)
     // Wait for PMIC 1.8V to become available, about 180ms after power up.
@@ -220,11 +259,11 @@ wHalErrorCode w_hal_system_init(DeviceConfig::config_page_st &device_config,
 
 /**
  * @brief
- * Finish general system-wide initialization
+ * Second-stage general system-wide initialization
  *
  * @return wHalErrorCode error code if failure, NO_ERROR if successful
  */
-wHalErrorCode w_hal_system_post_init()
+wHalErrorCode w_hal_system_second_init()
 {
 #if __CORE__ == CORE_0
     MXC_FCR->urvbootaddr = (uint32_t)&__FlashStart_; // Set RISC-V boot address
@@ -233,9 +272,40 @@ wHalErrorCode w_hal_system_post_init()
 
     wHalErrorCode error = w_hal_rtc_post_init();
 
-    LOG_MSG(TraceFile::W_HAL_SYSTEM_CPP, "Post System Init Done\n");
+    LOG_MSG(TraceFile::W_HAL_SYSTEM_CPP, "2nd-stage System Init Done\n");
 
     return error;
+}
+
+/**
+ * @brief
+ * Finish general system-wide initialization
+ *
+ * @return wHalErrorCode error code if failure, NO_ERROR if successful
+ */
+wHalErrorCode w_hal_system_last_init()
+{
+#if (__CORE__ == CORE_0) && (BOARD_REVISION >= 5)
+    led_status_button_pressed_time = w_hal_rtc_get_time();
+
+    // Initialize the push button
+    int err                        = PB_Init();
+    if (err != E_NO_ERROR)
+    {
+        LOG_MSG_WITH_ARGS(TraceFile::W_HAL_SYSTEM_CPP,
+                          "Push Button Initialisation Failed with error %d\n",
+                          err);
+        return wHalErrorCode::PUSH_BUTTON_INITIALISATION_FAILED;
+    }
+
+    const unsigned int pb_index = 0;
+    PB_RegisterCallback(pb_index, led_status_push_button_callback);
+    PB_IntEnable(pb_index);
+#endif // (__CORE__ == CORE_0) && (BOARD_REVISION >= 5)
+
+    LOG_MSG(TraceFile::W_HAL_SYSTEM_CPP, "Last System Init Done\n");
+
+    return wHalErrorCode::NO_ERROR;
 }
 
 /**
@@ -318,6 +388,62 @@ void w_hal_system_free_semaphore(uint16_t index)
 }
 
 /**
+ * @brief Get the last time the led button was pressed
+ *
+ * @return time_t last time the led button was pressed
+ */
+time_t w_hal_system_get_last_led_button_press_time()
+{
+#if (__CORE__ == CORE_0) && (BOARD_REVISION >= 5)
+    return led_status_button_pressed_time;
+#else
+    return (time_t)0;
+#endif
+}
+
+/**
+ * @brief Put the LEDs to sleep. LEDs will be waken up if the button is
+ * pressed.
+ */
+void w_hal_system_led_sleep()
+{
+#if (__CORE__ == CORE_0) && (BOARD_REVISION >= 5)
+    if (!led_asleep)
+    {
+        led_asleep = true;
+
+        set_activity_led(false);
+        set_power_led(false);
+    }
+#endif // (__CORE__ == CORE_0) && (BOARD_REVISION >= 5)
+}
+
+/**
+ * @brief Wake up the LEDs. Last button press time is updated when the LED
+ * status button is pressed. Thereafter, the app layer will call this function
+ * to wake up the LEDs.
+ */
+void w_hal_system_led_wake()
+{
+#if (__CORE__ == CORE_0) && (BOARD_REVISION >= 5)
+    if (led_asleep)
+    {
+        led_asleep = false;
+
+        if (activity_led_on)
+        {
+            set_activity_led(true);
+        }
+
+        if (power_led_on)
+        {
+            set_power_led(true);
+        }
+    }
+#endif // (__CORE__ == CORE_0) && (BOARD_REVISION >= 5)
+}
+
+/**
  * @brief Set error led
  *
  * @param on true if on, false if off
@@ -342,12 +468,15 @@ void w_hal_system_set_error_led(bool on)
     }
 }
 
+#if __CORE__ == CORE_0
+
 /**
- * @brief Set activity led
+ * @brief Set the activity led. Internal function to set the activity led.
+ * This does not check software sleep state.
  *
  * @param on true if on, false if off
  */
-void w_hal_system_set_activity_led(bool on)
+static void set_activity_led(bool on)
 {
     if (on)
     {
@@ -367,11 +496,30 @@ void w_hal_system_set_activity_led(bool on)
 }
 
 /**
- * @brief Set power led
+ * @brief Set activity led
  *
  * @param on true if on, false if off
  */
-void w_hal_system_set_power_led(bool on)
+void w_hal_system_set_activity_led(bool on)
+{
+    activity_led_on = on;
+
+#if BOARD_REVISION >= 5
+    if (led_asleep)
+    {
+        // LED is asleep, don't turn on unless button is pressed
+        return;
+    }
+#endif // BOARD_REVISION >= 5
+
+    set_activity_led(on);
+}
+
+/**
+ * @brief Set the power led. Internal function to set the power led.
+ * This does not check software sleep state.
+ */
+static void set_power_led(bool on)
 {
     if (on)
     {
@@ -382,6 +530,27 @@ void w_hal_system_set_power_led(bool on)
         LED_Off(LED_BLUE);
     }
 }
+
+/**
+ * @brief Set power led
+ *
+ * @param on true if on, false if off
+ */
+void w_hal_system_set_power_led(bool on)
+{
+    power_led_on = on;
+
+#if BOARD_REVISION >= 5
+    if (led_asleep)
+    {
+        // LED is asleep, don't turn on unless button is pressed
+        return;
+    }
+#endif // BOARD_REVISION >= 5
+
+    set_power_led(on);
+}
+#endif // __CORE__ == CORE_0
 
 /**
  * @brief Get the device id and device unique id as device info
@@ -438,6 +607,12 @@ void w_hal_system_get_device_info(char *  device_id,
  */
 void w_hal_system_teardown()
 {
+#if (__CORE__ == CORE_0) && (BOARD_REVISION >= 5)
+    // Disable push button interrupt
+    PB_IntDisable(0);
+    PB_IntClear(0);
+#endif // (__CORE__ == CORE_0) && (BOARD_REVISION >= 5)
+
 #if __CORE__ == PM_CORE
     w_hal_pm_teardown();
 #endif // __CORE__ == PM_CORE

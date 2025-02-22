@@ -49,11 +49,19 @@ void          w_hal_system_check_stack_guard();
 
 /**
  * @brief
+ * Second-stage general system-wide initialization
+ *
+ * @return wHalErrorCode error code if failure, NO_ERROR if successful
+ */
+wHalErrorCode w_hal_system_second_init();
+
+/**
+ * @brief
  * Finish general system-wide initialization
  *
  * @return wHalErrorCode error code if failure, NO_ERROR if successful
  */
-wHalErrorCode w_hal_system_post_init();
+wHalErrorCode w_hal_system_last_init();
 
 /**
  * @brief Delay for microseconds of time
@@ -111,6 +119,25 @@ void          w_hal_system_set_activity_led(bool on);
  * @param on true if on, false if off
  */
 void          w_hal_system_set_power_led(bool on);
+
+/**
+ * @brief Get the last time the led button was pressed
+ *
+ * @return time_t last time the led button was pressed
+ */
+time_t        w_hal_system_get_last_led_button_press_time();
+
+/**
+ * @brief Put the LEDs to sleep. LEDs will be waken up if the button is pressed.
+ */
+void          w_hal_system_led_sleep();
+
+/**
+ * @brief Wake up the LEDs. Last button press time is updated when the LED
+ * status button is pressed. Thereafter, the app layer will call this function
+ * to wake up the LEDs.
+ */
+void          w_hal_system_led_wake();
 
 /**
  * @brief Get the device id and device unique id as device info

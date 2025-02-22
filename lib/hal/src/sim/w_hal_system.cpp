@@ -4,6 +4,18 @@
 #include <string.h>
 
 /**
+ * @brief Jump to new entry point
+ *
+ * @param entry_point address of new entry point
+ * @return wHalErrorCode error code if failure, NO_ERROR if
+ * successful
+ */
+wHalErrorCode w_hal_system_jump_to_new_entry_point(uint32_t entry_point)
+{
+    return wHalErrorCode::NOT_IMPLEMENTED;
+}
+
+/**
  * @brief Reset the system
  *
  * @return wHalErrorCode wHalErrorCode error code if failure, NO_ERROR if
@@ -34,11 +46,22 @@ wHalErrorCode w_hal_system_init(DeviceConfig::config_page_st &device_config,
 
 /**
  * @brief
+ * Second-stage general system-wide initialization
+ *
+ * @return wHalErrorCode error code if failure, NO_ERROR if successful
+ */
+wHalErrorCode w_hal_system_second_init()
+{
+    return wHalErrorCode::NO_ERROR;
+}
+
+/**
+ * @brief
  * Finish general system-wide initialization
  *
  * @return wHalErrorCode error code if failure, NO_ERROR if successful
  */
-wHalErrorCode w_hal_system_post_init()
+wHalErrorCode w_hal_system_last_init()
 {
     return wHalErrorCode::NO_ERROR;
 }
@@ -95,6 +118,32 @@ void w_hal_system_set_activity_led(bool on)
  * @param on true if on, false if off
  */
 void w_hal_system_set_power_led(bool on)
+{
+}
+
+/**
+ * @brief Get the last time the led button was pressed
+ *
+ * @return time_t last time the led button was pressed
+ */
+time_t w_hal_system_get_last_led_button_press_time()
+{
+    return 0;
+}
+
+/**
+ * @brief Put the LEDs to sleep. LEDs will be waken up if the button is pressed.
+ */
+void w_hal_system_led_sleep()
+{
+}
+
+/**
+ * @brief Wake up the LEDs. Last button press time is updated when the LED
+ * status button is pressed. Thereafter, the app layer will call this function
+ * to wake up the LEDs.
+ */
+void w_hal_system_led_wake()
 {
 }
 

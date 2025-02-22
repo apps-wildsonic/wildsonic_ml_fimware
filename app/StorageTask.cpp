@@ -338,39 +338,39 @@ bool StorageTask::parse_time_from_filename(char *    p_filename,
     time_struct.tm_year =
         extract_first_digits(&p_filename[match_index], YEAR_STRING_LENGTH);
     // Skip over year
-    match_index += YEAR_STRING_LENGTH;
+    match_index += static_cast<int>(YEAR_STRING_LENGTH);
 
     time_struct.tm_mon =
         extract_first_digits(&p_filename[match_index], MONTH_STRING_LENGTH);
     // Skip over month
-    match_index += MONTH_STRING_LENGTH;
+    match_index += static_cast<int>(MONTH_STRING_LENGTH);
 
     time_struct.tm_mday =
         extract_first_digits(&p_filename[match_index], DAY_STRING_LENGTH);
     // Skip over day in month and underscore
-    match_index += DAY_STRING_LENGTH + 1;
+    match_index += static_cast<int>(DAY_STRING_LENGTH) + 1;
 
     time_struct.tm_hour =
         extract_first_digits(&p_filename[match_index], HOUR_STRING_LENGTH);
     // Skip over hour
-    match_index += HOUR_STRING_LENGTH;
+    match_index += static_cast<int>(HOUR_STRING_LENGTH);
 
     time_struct.tm_min =
         extract_first_digits(&p_filename[match_index], MINUTE_STRING_LENGTH);
     // Skip over minute
-    match_index += MINUTE_STRING_LENGTH;
+    match_index += static_cast<int>(MINUTE_STRING_LENGTH);
 
     time_struct.tm_sec =
         extract_first_digits(&p_filename[match_index], SECOND_STRING_LENGTH);
     // Skip over second and underscore
-    match_index += SECOND_STRING_LENGTH + 1;
+    match_index += static_cast<int>(SECOND_STRING_LENGTH) + 1;
 
     nanoseconds =
         static_cast<uint32_t>(extract_first_digits(&p_filename[match_index],
                                                    MILLISECOND_STRING_LENGTH)) *
         (NSEC_PER_SEC / 1000);
     // Skip over millisecond
-    match_index += MILLISECOND_STRING_LENGTH;
+    match_index += static_cast<int>(MILLISECOND_STRING_LENGTH);
 
     // If there is a space after the millisecond, then there is a time
     // zone offset
@@ -383,11 +383,11 @@ bool StorageTask::parse_time_from_filename(char *    p_filename,
         match_index++;
         int  time_zone_hour;
         int  time_zone_minute;
-        bool success = parse_time_zone(
-            &p_filename[match_index],
-            static_cast<uint32_t>(file_name_length - match_index),
-            time_zone_hour,
-            time_zone_minute);
+        bool success = parse_time_zone(&p_filename[match_index],
+                                       file_name_length -
+                                           static_cast<uint32_t>(match_index),
+                                       time_zone_hour,
+                                       time_zone_minute);
         SYSTEM_ASSERT_TRUE(success);
 
         // Adjust the time to UTC
@@ -573,7 +573,7 @@ bool StorageTask::parse_folder_name(char *   p_folder_name,
         p_folder_name += HOUR_STRING_LENGTH;
     }
 
-    if (p_folder_name < &p_folder_name[folder_name_length] &&
+    if ((p_folder_name < &p_folder_name[folder_name_length]) &&
         isspace(*p_folder_name))
     {
         // Increment pointer to skip over space

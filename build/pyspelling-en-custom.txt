@@ -134,6 +134,10 @@ issi
 jio
 lbat
 lcutoff
+led
+LED
+leds
+LEDs
 loopback
 lpf
 lrclk
