@@ -1394,7 +1394,9 @@ inline void console_printf_time(const char *             p_prefix,
                                        tz_hour,
                                        tz_min);
 
-    printf("%s%04d-%02d-%02d %02d:%02d:%02d %c%02d:%02d%s",
+    uint32_t milliseconds = time.time_nanoseconds / 1000000;
+
+    printf("%s%04d-%02d-%02d %02d:%02d:%02d.%03d %c%02d:%02d%s",
            p_prefix,
            TIME_BASE_YEAR + static_cast<uint32_t>(tm_struct.tm_year),
            TIME_BASE_MONTH + static_cast<uint32_t>(tm_struct.tm_mon),
@@ -1402,6 +1404,7 @@ inline void console_printf_time(const char *             p_prefix,
            tm_struct.tm_hour,
            tm_struct.tm_min,
            tm_struct.tm_sec,
+           milliseconds,
            time_zone_sign,
            tz_hour,
            tz_min,

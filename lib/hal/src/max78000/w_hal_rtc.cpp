@@ -17,20 +17,14 @@ static_assert(
     (SSEC_ALARM_TICKS_PER_SEC % ALARMS_PER_SECOND) == 0,
     "SSEC_ALARM_TICKS_PER_SEC must be divisible by ALARMS_PER_SECOND");
 
-static const uint32_t MILLISECONDS_PER_SECOND      = 1000;
-
-static const uint32_t MICROSECONDS_PER_MILLISECOND = 1000;
-static const uint32_t MICROSECONDS_PER_SECOND =
-    MICROSECONDS_PER_MILLISECOND * MILLISECONDS_PER_SECOND;
-
-static const uint32_t NANOSECONDS_PER_MICROSECOND = 1000;
-static const uint32_t NANOSECONDS_PER_MILLISECOND =
-    NANOSECONDS_PER_MICROSECOND * MICROSECONDS_PER_MILLISECOND;
-static const uint32_t NANOSECONDS_PER_SECOND =
-    NANOSECONDS_PER_MICROSECOND * MICROSECONDS_PER_SECOND;
-
 static const uint32_t SUBSECOND_NSEC_0 =
     NANOSECONDS_PER_SECOND / ALARMS_PER_SECOND;
+
+// Trim value for RTC. Parts per million (PPM) to adjust the RTC frequency.
+// The value is in the range of -127 to 127.
+static const int8_t       TRIM_ERROR_PPM        = -104; // RTC Oscillator
+                                                        // is slower
+                                                        // than expected.
 
 // pointer to time variable to update
 static w_hal_rtc_time_st *p_current_time        = nullptr;
@@ -109,6 +103,15 @@ wHalErrorCode w_hal_rtc_init(w_hal_rtc_time_st *p_time,
         if (MXC_RTC_Init(0, 0) != E_NO_ERROR)
         {
             LOG_MSG(TraceFile::W_HAL_RTC_CPP, "Failed RTC Initialization\n");
+
+            int_rtc_error_code = wHalErrorCode::RTC_INITIALISATION_FAILED;
+            continue;
+        }
+
+        // Trim the RTC
+        if (MXC_RTC_Trim(TRIM_ERROR_PPM) != E_NO_ERROR)
+        {
+            LOG_MSG(TraceFile::W_HAL_RTC_CPP, "Failed RTC_Trim\n");
 
             int_rtc_error_code = wHalErrorCode::RTC_INITIALISATION_FAILED;
             continue;
@@ -222,14 +225,17 @@ wHalErrorCode w_hal_rtc_init(w_hal_rtc_time_st *p_time,
 
     tm time_struct = {0};
     gmtime_r(&p_current_time->time_seconds, &time_struct);
+    uint32_t milliseconds =
+        p_current_time->time_nanoseconds / NANOSECONDS_PER_MILLISECOND;
     LOG_MSG_WITH_ARGS(TraceFile::W_HAL_RTC_CPP,
-                      "RTC Time UTC: %04d-%02d-%02d %02d:%02d:%02d\n",
+                      "RTC Time UTC: %04d-%02d-%02d %02d:%02d:%02d.%03d\n",
                       time_struct.tm_year + TIME_BASE_YEAR,
                       time_struct.tm_mon + TIME_BASE_MONTH,
                       time_struct.tm_mday,
                       time_struct.tm_hour,
                       time_struct.tm_min,
-                      time_struct.tm_sec);
+                      time_struct.tm_sec,
+                      milliseconds);
 
     w_hal_rtc_time_st local_time = *p_current_time;
     local_time.time_seconds += time_zone_offset;
@@ -243,15 +249,17 @@ wHalErrorCode w_hal_rtc_init(w_hal_rtc_time_st *p_time,
                                        tz_min);
 
     gmtime_r(&local_time.time_seconds, &time_struct);
+    milliseconds = local_time.time_nanoseconds / NANOSECONDS_PER_MILLISECOND;
     LOG_MSG_WITH_ARGS(
         TraceFile::W_HAL_RTC_CPP,
-        "RTC Time Local: %04d-%02d-%02d %02d:%02d:%02d %c%02d:%02d\n",
+        "RTC Time Local: %04d-%02d-%02d %02d:%02d:%02d.%03d %c%02d:%02d\n",
         time_struct.tm_year + TIME_BASE_YEAR,
         time_struct.tm_mon + TIME_BASE_MONTH,
         time_struct.tm_mday,
         time_struct.tm_hour,
         time_struct.tm_min,
         time_struct.tm_sec,
+        milliseconds,
         time_zone_sign,
         tz_hour,
         tz_min);

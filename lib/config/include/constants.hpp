@@ -18,8 +18,20 @@ static constexpr uint32_t SIZE_1KB                 = 1024;
 static constexpr uint32_t SIZE_1MB                 = SIZE_1KB * SIZE_1KB;
 static constexpr uint32_t SIZE_1GB                 = SIZE_1MB * SIZE_1KB;
 
-static constexpr uint32_t MONTHS_PER_YEAR          = 12;
-static constexpr uint32_t MAX_DAYS_PER_MONTH       = 31;
+static constexpr uint32_t MILLISECONDS_PER_SECOND  = 1000;
+
+static constexpr uint32_t MICROSECONDS_PER_MILLISECOND = 1000;
+static constexpr uint32_t MICROSECONDS_PER_SECOND =
+    MICROSECONDS_PER_MILLISECOND * MILLISECONDS_PER_SECOND;
+
+static constexpr uint32_t NANOSECONDS_PER_MICROSECOND = 1000;
+static constexpr uint32_t NANOSECONDS_PER_MILLISECOND =
+    NANOSECONDS_PER_MICROSECOND * MICROSECONDS_PER_MILLISECOND;
+static constexpr uint32_t NANOSECONDS_PER_SECOND =
+    NANOSECONDS_PER_MICROSECOND * MICROSECONDS_PER_SECOND;
+
+static constexpr uint32_t MONTHS_PER_YEAR        = 12;
+static constexpr uint32_t MAX_DAYS_PER_MONTH     = 31;
 
 static constexpr uint32_t TIME_BASE_YEAR         = 1900; // The base offset year
                                                          // to be used with

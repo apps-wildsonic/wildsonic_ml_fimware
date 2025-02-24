@@ -17,6 +17,10 @@ static const uint32_t I2C_ADDRESS                = 0x6F;   // RTC I2C address
 static const uint8_t  I2C_REG_ADDRESS_SIZE_BYTES = 1;
 static const uint8_t  I2C_REG_DATA_SIZE_BYTES    = 1;
 
+// Trim Error PPM for RTC.
+static const int8_t   TRIM_ERROR_PPM             = -20; // Oscillator is
+                                                        // slower than expected.
+
 /**
  * @brief Register addresses for MCP7940N RTC
  */
@@ -140,6 +144,37 @@ union rtc_year_st
     {
         uint8_t yearone : 4;
         uint8_t yearten : 4;
+    };
+    uint8_t reg;
+};
+
+/**
+ * @brief Register structure for RTC_CTRL
+ */
+union rtc_ctrl_st
+{
+    struct
+    {
+        uint8_t sqwfs   : 2;
+        uint8_t crstrim : 1;
+        uint8_t extosc  : 1;
+        uint8_t alm0en  : 1;
+        uint8_t alm1en  : 1;
+        uint8_t sqwen   : 1;
+        uint8_t out     : 1;
+    };
+    uint8_t reg;
+};
+
+/**
+ * @brief Register structure for RTC_OSCTRIM
+ */
+union rtc_osctrim_st
+{
+    struct
+    {
+        uint8_t trimval : 7;
+        uint8_t sign    : 1;
     };
     uint8_t reg;
 };
@@ -448,6 +483,37 @@ static void peripheral_set_time(w_hal_rtc_time_st &time)
 }
 
 /**
+ * @brief Setup the RTC peripheral trim value
+ */
+static void peripheral_setup_trim()
+{
+    // Disable coarse trim mode so that the fine trim value can be set
+    rtc_ctrl_st rtc_ctrl;
+    rtc_ctrl.reg     = i2c_read(static_cast<uint8_t>(RTC_I2C_ADDR::RTC_CTRL));
+    rtc_ctrl.crstrim = 0;
+    i2c_write(static_cast<uint8_t>(RTC_I2C_ADDR::RTC_CTRL), rtc_ctrl.reg);
+
+    // Set the fine trim value for the RTC
+    rtc_osctrim_st rtc_osctrim;
+    rtc_osctrim.reg = 0;
+
+    int trim_value  = (TRIM_ERROR_PPM * 32768 * 60) / 1000000 / 2;
+    trim_value      = std::min(trim_value, 127);
+    trim_value      = std::max(trim_value, -127);
+    if (trim_value < 0)
+    {
+        rtc_osctrim.trimval = -trim_value;
+        rtc_osctrim.sign    = 1;
+    }
+    else
+    {
+        rtc_osctrim.trimval = trim_value;
+        rtc_osctrim.sign    = 0;
+    }
+    i2c_write(static_cast<uint8_t>(RTC_I2C_ADDR::RTC_OSCTRIM), rtc_osctrim.reg);
+}
+
+/**
  * @brief Initialize the RTC peripheral
  *
  * @param time[in/out] : reference to the time structure. The RTC time will
@@ -517,6 +583,8 @@ wHalErrorCode w_hal_rtc_init_peripheral(w_hal_rtc_time_st &time)
     // Check if the oscillator was started successfully
     if (osc_running)
     {
+        peripheral_setup_trim();
+
         // Either set the RTC time to the argument time or
         // read the time from the RTC and update the internal RTC time.
         w_hal_rtc_time_st peripheral_time;
