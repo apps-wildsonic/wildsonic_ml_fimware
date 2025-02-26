@@ -7,7 +7,7 @@ GIT:=/mnt/c/Program\ Files/Git/bin/git.exe
 
 # This is the device configuration version.
 DEVICE_CONFIG_VERSION=4
-FW_VERSION=1.0.0
+FW_VERSION=1.1.0
 GIT_BRANCH:=$(shell $(GIT) rev-parse --abbrev-ref HEAD)
 GIT_SHA:=$(shell  $(GIT) rev-parse --short HEAD)
 
@@ -45,9 +45,12 @@ GIT_PATCH_FILE:=$(PROJ_OUT_DIR)/$(TARGET)/diff.patch
 VERSION_CPP=../app/version.cpp
 PROJ_CXX_FILES+=$(VERSION_CPP)
 
+LOADER_VERSION_CPP=../loader/version.cpp
+BOOT_PROJ_CXX_FILES+=$(LOADER_VERSION_CPP)
+
 DEVICE_CONFIG_VERSION_HPP=../lib/config/include/device_config_version.hpp
 
-EXTRA_BUILD_DEPENDENCIES=$(GIT_PATCH_FILE) $(DEVICE_CONFIG_VERSION_HPP) $(VERSION_CPP)
+EXTRA_BUILD_DEPENDENCIES=$(GIT_PATCH_FILE) $(DEVICE_CONFIG_VERSION_HPP) $(VERSION_CPP) $(LOADER_VERSION_CPP)
 
 include $(TARGET_LC).mk
 
@@ -64,6 +67,10 @@ $(DEVICE_CONFIG_VERSION_HPP): force
 	@echo >> $@
 	@echo "#endif // DEVICE_CONFIG_VERSION_HPP" >> $@
 
+$(LOADER_VERSION_CPP): $(VERSION_CPP)
+	@# Copy version.cpp to loader directory
+	@cp $< $@
+
 $(VERSION_CPP): $(GIT_PATCH_FILE)
 	$(shell [ -d $(dir $@) ] || mkdir -p $(dir $@))
 	@echo "#include \"version.hpp\"" > $@
@@ -73,9 +80,6 @@ $(VERSION_CPP): $(GIT_PATCH_FILE)
 	@echo "const char* const git_branch = \"$(GIT_BRANCH)\";" >> $@
 	@echo "const char* const git_sha = \"$(GIT_SHA)\";" >> $@
 	@echo "const char* const build_datetime = \"$(shell date)\";" >> $@
-
-	@# Copy version.cpp to loader directory
-	@cp $@ ../loader/version.cpp
 
 	@# Copy version.cpp to out directory
 	$(shell [ -d $(PROJ_OUT_DIR)/$(TARGET) ] || mkdir -p $(PROJ_OUT_DIR)/$(TARGET))

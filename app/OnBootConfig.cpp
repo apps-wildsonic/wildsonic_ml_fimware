@@ -53,6 +53,7 @@ enum class sd_device_config_cmd_t : uint32_t
     LBAT,           // Low battery_indicating voltage
     BUILD_VERSION,  // FW Build version
     BUILD_DATETIME, // FW Build date and time
+    BUILD_SHA,      // FW Build SHA
     NUM_CMDS        // Number of Commands
 };
 
@@ -88,7 +89,8 @@ const char *config_cmd_lookup_table[] = {
     "sms_frequency",          // SMSFREQ
     "low_battery_threshold",  // LBAT
     "build_version",          // BUILD_VERSION
-    "build_datetime"          // BUILD_DATETIME
+    "build_datetime",         // BUILD_DATETIME
+    "build_sha"               // BUILD_SHA
 };
 
 static_assert((sizeof(config_cmd_lookup_table) /
@@ -502,6 +504,16 @@ static void create_config_status_file()
                              "%s=%s\n",
                              config_cmd_lookup_table[cmd_id],
                              build_datetime));
+                break;
+            }
+            case sd_device_config_cmd_t::BUILD_SHA:
+            {
+                buffer_offset += static_cast<uint32_t>(
+                    snprintf(reinterpret_cast<char *>(p_buffer) + buffer_offset,
+                             buffer_size - buffer_offset,
+                             "%s=%s\n",
+                             config_cmd_lookup_table[cmd_id],
+                             git_sha));
                 break;
             }
 

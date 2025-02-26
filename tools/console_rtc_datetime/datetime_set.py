@@ -190,17 +190,23 @@ if __name__ == '__main__':
 
     if not args.datetime:
         print('Measuring time to reboot so we can set the time as accurately as possible...')
-        _, measured_reboot_time_to_rtc_init, _ = reboot_command(ser)
-        print('Measured time from reboot command to rtc initialization: ' + str(measured_reboot_time_to_rtc_init))
+        _, first_measured_reboot_time_to_rtc_init, _ = reboot_command(ser)
+        print('Measured time from reboot command to rtc initialization: ' + str(first_measured_reboot_time_to_rtc_init))
 
         date_time = collect_ntp_time()
         # date_time = datetime.now()
         date_time = date_time.astimezone()
-        date_time += measured_reboot_time_to_rtc_init
+        date_time += first_measured_reboot_time_to_rtc_init
 
     set_datetime(ser, date_time)
-    _, measured_reboot_time_to_rtc_init, _ = reboot_command(ser)
-    print('2nd reboot command to rtc initialization: ' + str(measured_reboot_time_to_rtc_init))
+    _, second_measured_reboot_time_to_rtc_init, _ = reboot_command(ser)
+    print('2nd reboot command to rtc initialization: ' + str(second_measured_reboot_time_to_rtc_init))
+
+    if first_measured_reboot_time_to_rtc_init > second_measured_reboot_time_to_rtc_init:
+        diff = first_measured_reboot_time_to_rtc_init - second_measured_reboot_time_to_rtc_init
+    else:
+        diff = second_measured_reboot_time_to_rtc_init - first_measured_reboot_time_to_rtc_init
+    print('Time setting might be off by ' + str(diff))
 
     # Sleep for 2 seconds just to make sure everything is clear on the console
     time.sleep(2)

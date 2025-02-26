@@ -61,4 +61,5 @@ $(TARGET): $(OBJ)
 
 .PHONY: clean
 clean:
-	rm -rf $(PROJ_OUT_DIR)
+	@rm -rf $(PROJ_OUT_DIR)
+	@rm -f $(EXTRA_BUILD_DEPENDENCIES)

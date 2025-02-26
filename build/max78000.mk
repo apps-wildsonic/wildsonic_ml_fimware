@@ -22,7 +22,7 @@ $(TARGET): all
 all: $(BUILD_DIR)/$(PROJECT).boot.elf $(BUILD_DIR)/$(PROJECT)-combined.bin $(BUILD_DIR)/$(PROJECT)-manufacture.bin $(BUILD_DIR)/wildsonic_v$(FW_VERSION).bin
 
 $(BUILD_DIR)/wildsonic_v$(FW_VERSION).bin: $(BUILD_DIR)/$(PROJECT)-combined.bin
-	@python prepend_release_header.py --input_file=$< --output_file=$@ --version=$(FW_VERSION) --config_version=$(DEVICE_CONFIG_VERSION)
+	@python3 prepend_release_header.py --input_file=$< --output_file=$@ --version=$(FW_VERSION) --config_version=$(DEVICE_CONFIG_VERSION)
 
 %.bin: %.elf
 	@arm-none-eabi-objcopy -I elf32-littlearm $< -O binary $@
@@ -95,3 +95,4 @@ $(BUILD_BOOT_DIR)/$(PROJECT).boot.elf: $(EXTRA_BUILD_DEPENDENCIES) $(BOOT_PROJ_C
 clean distclean:
 	@$(MAKE) -f max78000.core.mk $@ PROJ_FOLDERS="$(PROJ_FOLDERS)" PROJ_OUT_DIR="$(PROJ_OUT_DIR)" PROJ_OBJ_DIR="$(PROJ_OBJ_DIR)"
 	@rm -rf buildrv/
+	@rm -f $(EXTRA_BUILD_DEPENDENCIES)
