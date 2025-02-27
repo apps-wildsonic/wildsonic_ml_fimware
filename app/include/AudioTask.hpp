@@ -277,7 +277,6 @@ class AudioTask :
                                                  // next storage or comm request
     uint32_t           m_led_sample_counter;     // LED sample counter for
                                                  // changing LED state
-    w_hal_rtc_time_st  m_led_toggle_time;        // Time to toggle activity led
     w_hal_rtc_time_delta_st m_buffer_time_delta; // Expected time elapsed since
                                                  // buffer fill start time
     uint64_t                m_nanoseconds_per_sample; // Nanoseconds per
@@ -318,7 +317,6 @@ class AudioTask :
     uint8_t  m_buffer_active_count[NUM_BUFFERS]; // Number of modules using each
                                                  // buffer
 
-    bool     m_activity_led;        // State of activity led
     bool     m_capture_rtc_on_fill; // Flag to indicate first buffer is filled
 
     DetectFifoQueue *  m_p_detect_request_queue;    // request queue to

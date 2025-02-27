@@ -745,6 +745,11 @@ wHalErrorCode w_hal_pm_get_fuel_gauge_info(int32_t &voltage,
                                            int32_t &average_power,
                                            int32_t &temperature)
 {
+    if (pm_state.fuel_gauge.voltage == 0)
+    {
+        return wHalErrorCode::PM_INVALID_FUEL_GAUGE_DATA;
+    }
+
     voltage            = pm_state.fuel_gauge.voltage;
     current            = pm_state.fuel_gauge.current;
     remaining_capacity = shared_glbl.device_config.num_battery_cells_used *
@@ -758,18 +763,9 @@ wHalErrorCode w_hal_pm_get_fuel_gauge_info(int32_t &voltage,
     average_power =
         pm_state.fuel_gauge.average_power * 10; // To convert from 10mW to mW
 
-    // If there is no data from fuel gauge, make temperature as invalid
-    if (voltage != 0)
-    {
-        // To convert from 0.1Kelvin to Centigrade
-        temperature = ((pm_state.fuel_gauge.temperature - 2732) / 10);
-        return wHalErrorCode::NO_ERROR;
-    }
-    else
-    {
-        temperature = INT8_MIN;
-        return wHalErrorCode::PM_INVALID_FUEL_GAUGE_DATA;
-    }
+    // To convert from 0.1Kelvin to Centigrade
+    temperature = ((pm_state.fuel_gauge.temperature - 2732) / 10);
+    return wHalErrorCode::NO_ERROR;
 }
 
 /**

@@ -28,7 +28,6 @@ void AudioTask::initialize(queues_info_t &queues_info)
         m_buffer_active_count[buffer_id] = 0;
     }
     m_num_active_buffers        = 0;
-    m_activity_led              = false;
 
     // Save pointer to message arrays
     m_p_detect_msgs             = queues_info.detect_msgs;
@@ -205,8 +204,7 @@ void AudioTask::initialize(queues_info_t &queues_info)
     m_add_buffer_start_time.invalidate();
     m_fill_start_time.clear();
     m_store_time.invalidate();
-    m_led_sample_counter = 0;
-    m_led_toggle_time.clear();
+    m_led_sample_counter  = 0;
     m_capture_rtc_on_fill = true; // For first buffer
 
     m_ocm_buffers_queue.initialize();
@@ -1621,9 +1619,18 @@ bool AudioTask::process_store_buffers()
                 m_led_sample_counter -= half_second_samples;
             }
 
-            m_activity_led = !m_activity_led;
-            w_hal_system_set_activity_led(m_activity_led);
-            m_led_toggle_time = m_store_time;
+            if (shared_glbl.power_mgmt_info.low_battery_flag)
+            {
+                // If the battery is low, then the activity LED should
+                // be off since the system is in a low power state and
+                // recording is not occurring.
+                w_hal_system_set_activity_led(false);
+            }
+            else
+            {
+                // Toggle the activity LED every half second
+                w_hal_system_toggle_activity_led();
+            }
         }
 
         record_interval_tracker_st &record_interval_tracker =

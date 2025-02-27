@@ -516,6 +516,21 @@ void w_hal_system_set_activity_led(bool on)
 }
 
 /**
+ * @brief Invert the activity led
+ */
+void w_hal_system_toggle_activity_led()
+{
+    if (activity_led_on)
+    {
+        w_hal_system_set_activity_led(false);
+    }
+    else
+    {
+        w_hal_system_set_activity_led(true);
+    }
+}
+
+/**
  * @brief Set the power led. Internal function to set the power led.
  * This does not check software sleep state.
  */
@@ -550,6 +565,22 @@ void w_hal_system_set_power_led(bool on)
 
     set_power_led(on);
 }
+
+/**
+ * @brief Invert the power led
+ */
+void w_hal_system_toggle_power_led()
+{
+    if (power_led_on)
+    {
+        w_hal_system_set_power_led(false);
+    }
+    else
+    {
+        w_hal_system_set_power_led(true);
+    }
+}
+
 #endif // __CORE__ == CORE_0
 
 /**

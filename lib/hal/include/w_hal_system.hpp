@@ -114,11 +114,21 @@ void          w_hal_system_set_error_led(bool on);
 void          w_hal_system_set_activity_led(bool on);
 
 /**
+ * @brief Invert the activity led
+ */
+void          w_hal_system_toggle_activity_led();
+
+/**
  * @brief Set power led
  *
  * @param on true if on, false if off
  */
 void          w_hal_system_set_power_led(bool on);
+
+/**
+ * @brief Invert the power led
+ */
+void          w_hal_system_toggle_power_led();
 
 /**
  * @brief Get the last time the led button was pressed

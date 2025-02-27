@@ -221,7 +221,12 @@ static void initialize()
     shared_glbl.reboot_flag         = false;
     shared_glbl.save_config_flag    = false;
     shared_glbl.format_sd_card_flag = false;
+    memset(&shared_glbl.power_mgmt_info,
+           0,
+           sizeof(shared_glbl.power_mgmt_info));
     shared_glbl.power_mgmt_info.low_battery_flag         = false;
+    shared_glbl.power_mgmt_info.temperature              = INT32_MIN;
+    shared_glbl.power_mgmt_info.time_to_empty            = INT32_MIN;
     shared_glbl.shared_assert_info.asserted              = false;
     shared_glbl.storage_info.seconds_recorded_since_boot = 0;
     memset(shared_glbl.core_init_done, 0, sizeof(shared_glbl.core_init_done));

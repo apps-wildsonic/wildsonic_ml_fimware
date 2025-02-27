@@ -1679,9 +1679,16 @@ TaskErrorCode StorageTask::run()
             check_for_available_space();
 
             // If low battery flag is set abort the request and send it back
-            if (shared_glbl.power_mgmt_info.low_battery_flag)
+            if (shared_glbl.power_mgmt_info.low_battery_flag ||
+                m_abort_requests)
             {
                 abort_storage_request();
+                if (m_file_tracker.file_handle != nullptr)
+                {
+                    // Close the file
+                    m_request_tracker.state = State::CLOSE_FILE;
+                }
+                break;
             }
 
             for (uint32_t index = 0; index < MAX_DEQUEUED_REQUESTS; index++)
@@ -2032,7 +2039,16 @@ TaskErrorCode StorageTask::run()
                 m_abort_requests)
             {
                 abort_storage_request();
-                m_request_tracker.state = State::FIRST;
+                if (m_file_tracker.file_handle != nullptr)
+                {
+                    // Close the file
+                    m_request_tracker.state = State::CLOSE_FILE;
+                }
+                else
+                {
+                    // No file to close, so go back to first state
+                    m_request_tracker.state = State::FIRST;
+                }
                 break;
             }
 
@@ -2181,6 +2197,8 @@ TaskErrorCode StorageTask::run()
         }
         case State::CLOSE_FILE:
         {
+            SYSTEM_ASSERT_NOT_EQUAL(m_file_tracker.file_handle,
+                                    static_cast<wFileHandle>(nullptr));
             error = w_hal_sd_card_close_file(m_file_tracker.file_handle);
 
             if (error == wHalErrorCode::BUSY)
