@@ -58,15 +58,15 @@ static constexpr uint32_t AUDIO_SAMPLE_RATE_64KHz    = 64000;
 static constexpr uint32_t AUDIO_SAMPLE_RATE_96KHz    = 96000;
 static constexpr uint32_t AUDIO_SAMPLE_RATE_192KHz   = 192000;
 
-static constexpr uint32_t DEFAULT_AUDIO_SAMPLE_RATE = AUDIO_SAMPLE_RATE_44_1KHz;
+static constexpr uint32_t DEFAULT_AUDIO_SAMPLE_RATE  = AUDIO_SAMPLE_RATE_48KHz;
 
 static constexpr uint8_t  AUDIO_GAIN_DIVIDER = 10; // To get the original value
                                                    // from the stored value
 
-static constexpr uint32_t DEFAULT_SECONDS_PER_AUDIO_FILE = 60;
+static constexpr uint32_t DEFAULT_SECONDS_PER_AUDIO_FILE = 600;
 static constexpr uint32_t DEFAULT_SLEEP_PAUSE_INTERVAL   = 0;
 
-static constexpr uint16_t DEFAULT_NUM_AUDIO_CHANNELS     = 2;
+static constexpr uint16_t DEFAULT_NUM_AUDIO_CHANNELS     = 1;
 
 static constexpr int      DEFAULT_MIC_GAIN_TIMES_TEN     = 0;
 
@@ -120,10 +120,10 @@ static constexpr uint32_t MAX_SCHEDULE_TIME_OF_DAY_RANGES = 10; // Max number
                                                                 // of time of
                                                                 // day ranges
 
-static constexpr uint32_t DEFAULT_LOW_BATTERY_VOLTAGE = 2600; // Voltage in mV
-static constexpr uint32_t LOW_BATTERY_RESTORE_VOLTAGE = 2800; // Voltage in mV
+static constexpr uint32_t DEFAULT_LOW_BATTERY_VOLTAGE = 2700; // Voltage in mV
+static constexpr uint32_t LOW_BATTERY_RESTORE_VOLTAGE = 2900; // Voltage in mV
 
-static constexpr uint32_t DEFAULT_NUMBER_OF_BATTERY_CELLS = 2; // number of
+static constexpr uint32_t DEFAULT_NUMBER_OF_BATTERY_CELLS = 5; // number of
                                                                // battery cells
 
 #endif // LIB_CONFIG_CONSTANTS_HPP

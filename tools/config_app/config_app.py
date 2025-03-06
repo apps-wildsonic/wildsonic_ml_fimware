@@ -13,7 +13,7 @@ LOWER_CUTOFF_FREQ_INI_FIELD = "lower_cutoff_frequency"
 UPPER_CUTOFF_FREQ_INI_FIELD = "upper_cutoff_frequency"
 DATE_RANGE_INI_FIELD = "date_range"
 TIME_OF_DAY_INI_FIELD = "time_of_day"
-APP_VERSION = "1.1.0"
+APP_VERSION = "1.1.1"
 
 def enable_disable_time_range(comboboxes, enable_var):
     """
@@ -75,37 +75,39 @@ class ConfigGeneratorApp:
         if icon_path is not None:
             self.master.iconbitmap(icon_path)
 
+        self.VALID_SAMPLE_RATES = [16000, 22050, 24000, 32000, 44100, 48000]
+
         self.config_params = [
             # Tab index, Display name, hover text
             # same row, INI field name, menu type, max per row
             # Is number, Is Integer, values, default value
             {"tab_index": 0, "display_name": "Sampling Rate", "hover_text": "In Hz",
              "same_row": False, "ini_field": "sampling_frequency", "menu_type": "drop-down", "max_per_row": 3,
-             "is_number": True, "is_integer": True, "values": [16000, 22050, 24000, 32000, 44100, 48000, 96000], "default": 48000},
-            {"tab_index": 0, "display_name": "Lower Freq", "hover_text": "Lower Cutoff Filter\nFrequency in Hz",
+             "is_number": True, "is_integer": True, "values": self.VALID_SAMPLE_RATES, "default": 48000},
+            {"tab_index": 0, "display_name": "Lower Frequency", "hover_text": "Lower Cutoff Filter\nFrequency in Hz",
              "same_row": False, "ini_field": LOWER_CUTOFF_FREQ_INI_FIELD, "menu_type": "text-box", "max_per_row": 3,
              "is_number": True, "is_integer": True, "values": (0, None), "default": 0},
-            {"tab_index": 0, "display_name": "Upper Freq", "hover_text": "Upper Cutoff Filter\nFrequency in Hz",
+            {"tab_index": 0, "display_name": "Upper Frequency", "hover_text": "Upper Cutoff Filter\nFrequency in Hz.\nMaximum value is half\nof the sampling rate.",
              "same_row": False, "ini_field": UPPER_CUTOFF_FREQ_INI_FIELD, "menu_type": "text-box", "max_per_row": 3,
-             "is_number": True, "is_integer": True, "values": (0, None), "default": 100000},
+             "is_number": True, "is_integer": True, "values": (0, None), "default": self.VALID_SAMPLE_RATES[-1]//2},
             {"tab_index": 0, "display_name": "Number of Channels\n", "hover_text": None,
              "same_row": False, "ini_field": "number_of_channels", "menu_type": "drop-down", "max_per_row": 3,
-             "is_number": True, "is_integer": True, "values": [1, 2], "default": 1},
+             "is_number": True, "is_integer": True, "values": [1], "default": 1},
             {"tab_index": 0, "display_name": "Bits per Sample\n", "hover_text": None,
              "same_row": False, "ini_field": "bits_per_sample", "menu_type": "drop-down", "max_per_row": 3,
              "is_number": True, "is_integer": True, "values": [16, 32], "default": 16},
             {"tab_index": 0, "display_name": "Mic Gain", "hover_text": "Microphone Gain\nin dB",
              "same_row": False, "ini_field": "mic_gain", "menu_type": "slider", "max_per_row": 3,
              "is_number": True, "is_integer": False, "values": (-24, 24), "default": 0},
-            {"tab_index": 0, "display_name": "Time Per audio file", "hover_text": "Audio duration in seconds of each audio file",
+            {"tab_index": 0, "display_name": "Time per Audio File", "hover_text": "Audio duration in seconds of each audio file",
              "same_row": False, "ini_field": "record_length", "menu_type": "text-box", "max_per_row": 3,
-             "is_number": True, "is_integer": True, "values": (0, 86400), "default": 3600},
-            {"tab_index": 0, "display_name": "Sleep time", "hover_text": "Idle non-recording time in seconds\nbetween each audio file recording.\nSet to 0 for continuous recording.",
+             "is_number": True, "is_integer": True, "values": (0, 86400), "default": 600},
+            {"tab_index": 0, "display_name": "Sleep Time", "hover_text": "Idle non-recording time in seconds\nbetween each audio file recording.\nSet to 0 for continuous recording.",
              "same_row": False, "ini_field": "sleep_interval", "menu_type": "text-box", "max_per_row": 3,
              "is_number": True, "is_integer": True, "values": (0, 86400), "default": 0},
             {"tab_index": 0, "display_name": "Folder Structure", "hover_text": "Indicates how the audio files\nshould be organized on the SD card.\nflat - top directory\ndaily - one folder for each day\nhourly - one folder for each hour",
              "same_row": False, "ini_field": "folder_structure", "menu_type": "drop-down", "max_per_row": 3,
-             "is_number": False, "is_integer": False, "values": ["flat", "daily", "hourly"], "default": "daily"},
+             "is_number": False, "is_integer": False, "values": ["flat", "daily", "hourly"], "default": "hourly"},
             {"tab_index": 1, "display_name": "Date Range", "hover_text": "Leave unset if everyday recording",
              "same_row": True, "ini_field": DATE_RANGE_INI_FIELD, "menu_type": "date-range-text-box", "max_per_row": 1,
              "is_number": False, "is_integer": False, "values": None, "default": None},
@@ -115,15 +117,15 @@ class ConfigGeneratorApp:
             {"tab_index": 1, "display_name": "Time Ranges", "hover_text": "24 hour time format.\nLeave unset if all-day recording",
              "same_row": True, "ini_field": TIME_OF_DAY_INI_FIELD, "menu_type": "multi-time-range-text-box", "max_per_row": 1,
              "is_number": False, "is_integer": False, "values": None, "default": None},
-            {"tab_index": 2, "display_name": "System Time Offset", "hover_text": "System Time Offset in seconds.\nClock on recorder will be set to\ncurrent time plus this value.",
+            {"tab_index": 0, "display_name": "System Time Offset", "hover_text": "System Time Offset in seconds.\nClock on recorder will be set to\ncurrent time now plus this value.\nOnly set to non-zero if time\non recorder is not accurate.",
              "same_row": False, "ini_field": "system_time_offset", "menu_type": "text-box", "max_per_row": 1,
              "is_number": True, "is_integer": True, "values": (0, 100000), "default": 0},
-            {"tab_index": 2, "display_name": "Transmission\nMode", "hover_text": "Only applicable for devices with connectivity.",
-             "same_row": False, "ini_field": "transmission_mode", "menu_type": "drop-down", "max_per_row": 2,
-             "is_number": False, "is_integer": False, "values": ["2G", "3G", "4G"], "default": "4G"},
-            {"tab_index": 2, "display_name": "SMS Status Frequency", "hover_text": "Indicates how often in seconds\nthe device should report status to server.\nOnly applicable for devices with connectivity.",
-             "same_row": False, "ini_field": "sms_frequency", "menu_type": "slider", "max_per_row": 2,
-             "is_number": True, "is_integer": True, "values": (300, 86400), "default": 3600},
+            # {"tab_index": 2, "display_name": "Transmission\nMode", "hover_text": "Only applicable for devices with connectivity.",
+            #  "same_row": False, "ini_field": "transmission_mode", "menu_type": "drop-down", "max_per_row": 2,
+            #  "is_number": False, "is_integer": False, "values": ["2G", "3G", "4G"], "default": "4G"},
+            # {"tab_index": 2, "display_name": "SMS Status Frequency", "hover_text": "Indicates how often in seconds\nthe device should report status to server.\nOnly applicable for devices with connectivity.",
+            #  "same_row": False, "ini_field": "sms_frequency", "menu_type": "slider", "max_per_row": 2,
+            #  "is_number": True, "is_integer": True, "values": (300, 86400), "default": 3600},
         ]
 
         self.create_widgets()
@@ -235,7 +237,7 @@ class ConfigGeneratorApp:
         notebook = ttk.Notebook(self.master)
         notebook.pack(side="top", fill=tk.BOTH, expand=True)
 
-        tab_names = ["General", "Scheduling", "Other"]
+        tab_names = ["General", "Scheduling"]
         tab_frames = []
 
         for tab_name in tab_names:

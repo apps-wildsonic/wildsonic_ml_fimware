@@ -7,7 +7,7 @@ GIT:=/mnt/c/Program\ Files/Git/bin/git.exe
 
 # This is the device configuration version.
 DEVICE_CONFIG_VERSION=4
-FW_VERSION=1.1.0
+FW_VERSION=1.1.1
 GIT_BRANCH:=$(shell $(GIT) rev-parse --abbrev-ref HEAD)
 GIT_SHA:=$(shell  $(GIT) rev-parse --short HEAD)
 

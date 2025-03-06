@@ -30,6 +30,9 @@ static const uint32_t FILE_NAME_MAX_LENGTH                = 40;
 
 // File name buffer for reading the firmware binary from the SD card
 static char           m_file_name[FILE_NAME_MAX_LENGTH];
+// File name buffer for identifying and deleting a older unused
+// firmware binary from the SD card
+static char           m_delete_file_name[FILE_NAME_MAX_LENGTH];
 
 /**
  * @brief FW version structure
@@ -113,6 +116,21 @@ static bool is_bin_file_name_valid(const w_hal_file_info_t *p_file_info)
                            &match_length);
 
     return (match_index != RE_NO_MATCH_INDEX);
+}
+
+/**
+ * @brief
+ * Check if filename on file system is a valid bin file and needs deletion
+ *
+ * @param p_file_info file information from HAL
+ * @return true if file is an expected wav file and needs deletion
+ * @return false otherwise
+ */
+static bool
+is_bin_file_name_valid_and_unused(const w_hal_file_info_t *p_file_info)
+{
+    return is_bin_file_name_valid(p_file_info) &&
+           (strcmp(m_file_name, p_file_info->p_file_name) != 0);
 }
 
 /**
@@ -699,6 +717,50 @@ int main()
 
             if (firmware_updated)
             {
+                // Keep scanning the SD card root directory for the any more
+                // firmware binaries and delete them so that they are not
+                // processed on the next boot.
+                // Delete the old unused firmware binaries from the SD card
+                // first, then delete the current firmware binary.
+                do
+                {
+                    error_code = w_hal_sd_card_last_file_created(
+                        m_delete_file_name,
+                        FILE_NAME_MAX_LENGTH,
+                        file_size,
+                        is_bin_file_name_valid_and_unused,
+                        compare_bin_file_names);
+
+                    SYSTEM_ASSERT_IN_SET(error_code,
+                                         valid_errors,
+                                         sizeof(valid_errors) /
+                                             sizeof(wHalErrorCode));
+
+                    if (error_code != wHalErrorCode::NO_ERROR)
+                    {
+                        // No firmware binary found
+                        break;
+                    }
+
+                    printf("Deleting firmware binary: %s\n",
+                           m_delete_file_name);
+
+                    error_code =
+                        w_hal_sd_card_delete_file(m_delete_file_name,
+                                                  FILE_NAME_MAX_LENGTH);
+
+                    if (error_code != wHalErrorCode::NO_ERROR)
+                    {
+                        printf("Error deleting firmware binary: %s with "
+                               "error: %d\n",
+                               m_delete_file_name,
+                               error_code);
+                    }
+
+                } while (error_code == wHalErrorCode::NO_ERROR);
+
+                printf("Deleting firmware binary: %s\n", m_file_name);
+
                 // Delete the firmware binary from the SD card
                 wHalErrorCode error_code =
                     w_hal_sd_card_delete_file(m_file_name,

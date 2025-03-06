@@ -1299,7 +1299,7 @@ w_hal_i2s_init_peripheral(DeviceConfig::config_page_st &device_config,
         {
             // SYS_MCLK is not a standard multiple of Fs. Use PLL
             clk_ctrl_reg.bits.mclk_freq = 3;
-            // Internal system sample rate is 48 kHz
+            // Internal system sample rate is 96 kHz
             clk_ctrl_reg.bits.sys_fs    = 3;
             break;
         }
