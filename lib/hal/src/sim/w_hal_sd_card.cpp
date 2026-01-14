@@ -539,7 +539,9 @@ wHalErrorCode w_hal_sd_card_write_to_file(const void * p_buffers[],
                 *p_wav_header,
                 DeviceConfig::p_page->num_audio_channels,
                 DeviceConfig::p_page->sampling_rate,
-                DeviceConfig::p_page->audio_sampling_width);
+                DeviceConfig::p_page->audio_sampling_width,
+                m_wav_header.env_subchunk.temperature,
+                m_wav_header.env_subchunk.humidity);
 
             SYSTEM_ASSERT_TRUE(result);
 

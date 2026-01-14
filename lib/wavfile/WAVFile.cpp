@@ -1,5 +1,7 @@
 #include "WAVFile.hpp"
 
+#include <stdio.h>
+#include <stdlib.h>
 #include <string.h>
 
 /**
@@ -10,11 +12,15 @@
  * @param num_channels number of input channels (1 for mono, 2 for stereo)
  * @param sample_rate sample rate in Hz
  * @param bits_per_sample sample size in bits
+ * @param temperature temperature in Celsius
+ * @param humidity relative humidity in %
  */
 void wav_file_init_header(wav_header_t &wav_header,
                           uint16_t      num_channels,
                           uint32_t      sample_rate,
-                          uint32_t      bits_per_sample)
+                          uint32_t      bits_per_sample,
+                          uint16_t      temperature,
+                          uint16_t      humidity)
 {
     memcpy(wav_header.riff_chunk_descriptor.id,
            WAV_RIFF_CHUNK_ID,
@@ -22,6 +28,9 @@ void wav_file_init_header(wav_header_t &wav_header,
     memcpy(wav_header.riff_chunk_descriptor.format,
            WAV_RIFF_CHUNK_FORMAT,
            WAV_RIFF_CHUNK_FORMAT_LEN);
+    memcpy(wav_header.env_subchunk.id,
+           WAV_ENV_SUBCHUNK_ID,
+           WAV_ENV_SUBCHUNK_ID_LEN);
 
     memcpy(wav_header.format_subchunk.id,
            WAV_FORMAT_SUBCHUNK_ID,
@@ -36,6 +45,10 @@ void wav_file_init_header(wav_header_t &wav_header,
     wav_header.format_subchunk.block_align =
         num_channels * (bits_per_sample >> 3);
     wav_header.format_subchunk.bits_per_sample = bits_per_sample;
+    wav_header.env_subchunk.size = sizeof(wav_header.env_subchunk.temperature) +
+                                   sizeof(wav_header.env_subchunk.humidity);
+    wav_header.env_subchunk.temperature = temperature;
+    wav_header.env_subchunk.humidity    = humidity;
 
     memcpy(wav_header.data_subchunk_header.id,
            WAV_DATA_SUBCHUNK_ID,
@@ -55,7 +68,9 @@ void wav_file_init_header(wav_header_t &wav_header,
 bool wav_file_verify_header(const wav_header_t &wav_header,
                             uint16_t            num_channels,
                             uint32_t            sample_rate,
-                            uint32_t            bits_per_sample)
+                            uint32_t            bits_per_sample,
+                            uint16_t            temperature,
+                            uint16_t            humidity)
 {
     if (memcmp(wav_header.riff_chunk_descriptor.id,
                WAV_RIFF_CHUNK_ID,
@@ -67,6 +82,20 @@ bool wav_file_verify_header(const wav_header_t &wav_header,
     if (memcmp(wav_header.riff_chunk_descriptor.format,
                WAV_RIFF_CHUNK_FORMAT,
                WAV_RIFF_CHUNK_FORMAT_LEN) != 0)
+    {
+        return false;
+    }
+
+    if (memcmp(wav_header.env_subchunk.id,
+               WAV_ENV_SUBCHUNK_ID,
+               WAV_ENV_SUBCHUNK_ID_LEN) != 0)
+    {
+        return false;
+    }
+
+    if (wav_header.env_subchunk.size !=
+        (sizeof(wav_header.env_subchunk.temperature) +
+         sizeof(wav_header.env_subchunk.humidity)))
     {
         return false;
     }
@@ -111,6 +140,16 @@ bool wav_file_verify_header(const wav_header_t &wav_header,
     }
 
     if (wav_header.format_subchunk.bits_per_sample != bits_per_sample)
+    {
+        return false;
+    }
+
+    if (wav_header.env_subchunk.temperature != temperature)
+    {
+        return false;
+    }
+
+    if (wav_header.env_subchunk.humidity != humidity)
     {
         return false;
     }

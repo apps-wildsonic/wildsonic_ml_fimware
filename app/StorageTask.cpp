@@ -7,7 +7,6 @@
 #include "device_config.hpp"
 #include "shared.hpp"
 #include "trace.hpp"
-
 #include "w_hal_rtc.hpp"
 #include "w_hal_sd_card.hpp"
 
@@ -1029,10 +1028,13 @@ void StorageTask::initialize(queues_info_t &queues_info)
     m_p_storage_request_queue  = &queues_info.storage_request_queue;
     m_p_storage_response_queue = &queues_info.storage_response_queue;
 
-    wav_file_init_header(m_wav_header,
-                         DeviceConfig::p_page->num_audio_channels,
-                         DeviceConfig::p_page->sampling_rate,
-                         DeviceConfig::p_page->audio_sampling_width);
+    wav_file_init_header(
+        m_wav_header,
+        DeviceConfig::p_page->num_audio_channels,
+        DeviceConfig::p_page->sampling_rate,
+        DeviceConfig::p_page->audio_sampling_width,
+        static_cast<uint16_t>(shared_glbl.environment_info.temperature_celsius),
+        static_cast<uint16_t>(shared_glbl.environment_info.relative_humidity));
 
     wav_file_set_data_size(m_wav_header, wav_file_data_size);
 
@@ -1797,9 +1799,27 @@ TaskErrorCode StorageTask::run()
         // FALL-THROUGH
         case State::CREATE_FILE:
         {
+            wHalErrorCode error = w_hal_dht_init();
+            if (error != wHalErrorCode::NO_ERROR)
+            {
+                LOG_MSG_WITH_ARGS(
+                    TraceFile::ADMIN_TASK_CPP,
+                    "DHT initialization failed with error code: %d\n",
+                    error);
+            }
+
+            w_hal_dht_get_env_info(
+                shared_glbl.environment_info.temperature_celsius,
+                shared_glbl.environment_info.relative_humidity);
+
             error = w_hal_sd_card_create_file(m_file_name,
                                               FILE_NAME_MAX_LENGTH,
                                               m_file_tracker.file_handle);
+
+            m_wav_header.env_subchunk.temperature =
+                (uint16_t)shared_glbl.environment_info.temperature_celsius;
+            m_wav_header.env_subchunk.humidity =
+                (uint16_t)shared_glbl.environment_info.relative_humidity;
 
             if (error == wHalErrorCode::BUSY)
             {

@@ -4,8 +4,8 @@
 #include "Messages.hpp"
 #include "device_config.hpp"
 
+#include "w_hal_dht.hpp"
 #include "w_hal_rtc.hpp"
-
 #include <time.h>
 
 /**
@@ -115,6 +115,16 @@ struct shared_assert_info_st
 };
 
 /**
+ * @brief Structure containing all the environmental information
+ *
+ */
+struct shared_environment_info_st
+{
+    float temperature_celsius;
+    float relative_humidity;
+};
+
+/**
  * @brief
  * Structure containing all global variables
  */
@@ -141,21 +151,23 @@ struct shared_t
     shared_gsm_signal_info_st    shared_gsm_signal_info; // Structure containing
                                                          // gsm signal quality
                                                          // information
-    shared_assert_info_st shared_assert_info;  // Structure containing assert
-                                               // info
-    shutdown_stage_t      shutdown_stage;      // enum containing different
-                                               //  shutdown stages
-    int                   reboot_flag;         // flag to check
-                                               // for tasks shutdown
-    int                   save_config_flag;    // flag is set
-                                               // when apply and
-                                               // reboot is entered
-                                               // to flash the
-                                               // device config
-    int                   format_sd_card_flag; // needs to be
-                                               // formatted on reboot
-    int                   send_status_now;     // Flag to set when
-                                               // need to send status
+    shared_assert_info_st shared_assert_info;    // Structure containing assert
+                                                 // info
+    shared_environment_info_st environment_info; // Structure containing
+                                                 // environmental info
+    shutdown_stage_t           shutdown_stage;   // enum containing different
+                                                 //  shutdown stages
+    int                        reboot_flag;      // flag to check
+                                                 // for tasks shutdown
+    int                        save_config_flag; // flag is set
+                                                 // when apply and
+                                                 // reboot is entered
+                                                 // to flash the
+                                                 // device config
+    int                        format_sd_card_flag; // needs to be
+                                                    // formatted on reboot
+    int                        send_status_now;     // Flag to set when
+                                                    // need to send status
 };
 
 struct shared_buffers_t

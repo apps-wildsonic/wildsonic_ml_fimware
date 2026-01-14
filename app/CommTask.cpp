@@ -538,10 +538,13 @@ void CommTask::initialize(queues_info_t &queues_info)
     m_p_comm_hp_request_queue  = &queues_info.comm_hp_request_queue;
     m_p_comm_hp_response_queue = &queues_info.comm_hp_response_queue;
 
-    wav_file_init_header(m_wav_header,
-                         DeviceConfig::p_page->num_audio_channels,
-                         DeviceConfig::p_page->sampling_rate,
-                         DeviceConfig::p_page->audio_sampling_width);
+    wav_file_init_header(
+        m_wav_header,
+        DeviceConfig::p_page->num_audio_channels,
+        DeviceConfig::p_page->sampling_rate,
+        DeviceConfig::p_page->audio_sampling_width,
+        static_cast<uint16_t>(shared_glbl.environment_info.temperature_celsius),
+        static_cast<uint16_t>(shared_glbl.environment_info.relative_humidity));
     m_remaining_audio_buffers_to_write = 0;
 
     // Getting the value of data size in post request from max data cap

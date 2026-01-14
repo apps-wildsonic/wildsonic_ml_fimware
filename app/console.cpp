@@ -73,6 +73,8 @@ enum class console_config_cmd_t : uint32_t
     AUDIO,            // Audio recording parameters
     WILDLY,           // Ignore this command
     VERSION,          // Provides version info
+    CURRENT_TEMP,     // Provides current temperature
+    CURRENT_HUMID,    // Provides current humidity
     DEFAULT,          // Set default configuration
     NUM_CMDS          // Number of Commands
 };
@@ -125,6 +127,8 @@ const char *console_cmd_lookup_table[] = {
     "AUDIO",      // AUDIO
     "Wildly",     // WILDLY
     "VERSION",    // VERSION
+    "TEMP",       // CURRENT_TEMP
+    "HUMID",      // CURRENT_HUMID
     "DEFAULT"     // DEFAULT
 };
 
@@ -177,6 +181,8 @@ const char *console_cmd_description_table[] = {
     "Audio recording parameters",                         // AUDIO
     "Ignore this command",                                // WILDLY
     "Provides the version information",                   // VERSION
+    "Provides current temperature",                       // CURRENT_TEMP
+    "Provides current humidity",                          // CURRENT_HUMID
     "Sets Default configurations",                        // DEFAULT
 };
 
@@ -2332,6 +2338,25 @@ static void fw_version_info()
     print_fw_version_information();
 }
 
+static void get_temperature_status()
+{
+    w_hal_dht_init();
+    w_hal_dht_get_env_info(shared_glbl.environment_info.temperature_celsius,
+                           shared_glbl.environment_info.relative_humidity);
+
+    printf("Current_Temperature: %.2fC\n",
+           shared_glbl.environment_info.temperature_celsius);
+}
+
+static void get_humidity_status()
+{
+    w_hal_dht_init();
+    w_hal_dht_get_env_info(shared_glbl.environment_info.temperature_celsius,
+                           shared_glbl.environment_info.relative_humidity);
+    printf("Current_Humidity: %.2f%%\n",
+           shared_glbl.environment_info.relative_humidity);
+}
+
 /**
  * @brief Set the default device configuration
  */
@@ -2610,6 +2635,14 @@ void new_console_command_handler(const char *p_cmd, uint32_t length)
         // Command to get version information
         case console_config_cmd_t::VERSION:
             fw_version_info();
+            break;
+
+        case console_config_cmd_t::CURRENT_TEMP:
+            get_temperature_status();
+            break;
+
+        case console_config_cmd_t::CURRENT_HUMID:
+            get_humidity_status();
             break;
 
         // Command to set default configuration

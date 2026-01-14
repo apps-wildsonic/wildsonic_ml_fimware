@@ -9,6 +9,9 @@ constexpr uint32_t WAV_RIFF_CHUNK_ID_LEN      = 4;
 constexpr char     WAV_RIFF_CHUNK_FORMAT[]    = "WAVE";
 constexpr uint32_t WAV_RIFF_CHUNK_FORMAT_LEN  = 4;
 
+constexpr char     WAV_ENV_SUBCHUNK_ID[]      = "env ";
+constexpr uint32_t WAV_ENV_SUBCHUNK_ID_LEN    = 4;
+
 constexpr char     WAV_FORMAT_SUBCHUNK_ID[]   = "fmt ";
 constexpr uint32_t WAV_FORMAT_SUBCHUNK_ID_LEN = 4;
 
@@ -50,6 +53,19 @@ struct wav_format_subchunk_t
 
 /**
  * @brief
+ * Env subchunk
+ * Provides information on how to interpret the environment data
+ */
+struct wav_env_subchunk_t
+{
+    char     id[4];       // Should be "env "
+    uint32_t size;        // Size of rest of subchunk after this field
+    uint16_t temperature; // Temperature in Celsius
+    uint16_t humidity;    // Relative humidity in %
+};
+
+/**
+ * @brief
  * Data subchunk header
  * Actual sound data not included here.
  * Only the prefix to the sound data is in this
@@ -70,6 +86,7 @@ struct wav_header_t
     wav_riff_chunk_descriptor_t
         riff_chunk_descriptor;             // Indicates that this is a WAV file
     wav_format_subchunk_t format_subchunk; // format of sound data
+    wav_env_subchunk_t    env_subchunk;    // environment data
     wav_data_subchunk_header_t
         data_subchunk_header; // had size of sound data and sound data
 };
@@ -82,11 +99,15 @@ struct wav_header_t
  * @param num_channels number of input channels (1 for mono, 2 for stereo)
  * @param sample_rate sample rate in Hz
  * @param bits_per_sample sample size in bits
+ * @param temperature temperature in Celsius
+ * @param humidity relative humidity in %
  */
 void wav_file_init_header(wav_header_t &wav_header,
                           uint16_t      num_channels,
                           uint32_t      sample_rate,
-                          uint32_t      bits_per_sample);
+                          uint32_t      bits_per_sample,
+                          uint16_t      temperature,
+                          uint16_t      humidity);
 
 /**
  * @brief
@@ -96,12 +117,16 @@ void wav_file_init_header(wav_header_t &wav_header,
  * @param num_channels number of input channels (1 for mono, 2 for stereo)
  * @param sample_rate sample rate in Hz
  * @param bits_per_sample sample size in bits
+ * @param temperature temperature in Celsius
+ * @param humidity relative humidity in %
  * @return true if no error found, false otherwise
  */
 bool wav_file_verify_header(const wav_header_t &wav_header,
                             uint16_t            num_channels,
                             uint32_t            sample_rate,
-                            uint32_t            bits_per_sample);
+                            uint32_t            bits_per_sample,
+                            uint16_t            temperature,
+                            uint16_t            humidity);
 
 /**
  * @brief
