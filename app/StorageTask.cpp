@@ -1804,34 +1804,35 @@ TaskErrorCode StorageTask::run()
         // FALL-THROUGH
         case State::CREATE_FILE:
         {
-            wHalErrorCode error = w_hal_dht_init();
-            if (error != wHalErrorCode::NO_ERROR)
+            wHalErrorCode dht_error = w_hal_dht_init();
+            if (dht_error != wHalErrorCode::NO_ERROR)
             {
                 LOG_MSG_WITH_ARGS(
                     TraceFile::ADMIN_TASK_CPP,
                     "DHT initialization failed with error code: %d\n",
-                    error);
+                    dht_error);
             }
 
             w_hal_dht_get_env_info(
                 shared_glbl.environment_info.temperature_celsius,
                 shared_glbl.environment_info.relative_humidity);
 
-            m_wav_header.env_subchunk.temperature =
-                (uint16_t)shared_glbl.environment_info.temperature_celsius;
-            m_wav_header.env_subchunk.humidity =
-                (uint16_t)shared_glbl.environment_info.relative_humidity;
+            m_wav_header.env_subchunk.temperature = static_cast<uint16_t>(
+                shared_glbl.environment_info.temperature_celsius);
+            m_wav_header.env_subchunk.humidity = static_cast<uint16_t>(
+                shared_glbl.environment_info.relative_humidity);
 
             m_wav_header.batt_subchunk.voltage =
-                (int32_t)shared_glbl.power_mgmt_info.voltage;
+                static_cast<int32_t>(shared_glbl.power_mgmt_info.voltage);
             m_wav_header.batt_subchunk.current =
-                (int32_t)shared_glbl.power_mgmt_info.current;
+                static_cast<int32_t>(shared_glbl.power_mgmt_info.current);
             m_wav_header.batt_subchunk.remaining_capacity =
-                (int32_t)shared_glbl.power_mgmt_info.remaining_capacity;
-            m_wav_header.batt_subchunk.average_current =
-                (int32_t)shared_glbl.power_mgmt_info.average_current;
+                static_cast<int32_t>(
+                    shared_glbl.power_mgmt_info.remaining_capacity);
+            m_wav_header.batt_subchunk.average_current = static_cast<int32_t>(
+                shared_glbl.power_mgmt_info.average_current);
             m_wav_header.batt_subchunk.time_to_empty =
-                (int32_t)shared_glbl.power_mgmt_info.time_to_empty;
+                static_cast<int32_t>(shared_glbl.power_mgmt_info.time_to_empty);
 
             error = w_hal_sd_card_create_file(m_file_name,
                                               FILE_NAME_MAX_LENGTH,
