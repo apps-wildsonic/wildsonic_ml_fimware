@@ -10,6 +10,7 @@ arg
 args
 ascii
 att
+batt
 ber
 binpack
 biquad
@@ -156,6 +157,9 @@ memcpy
 mgmt
 mhz
 mikroe
+milliampere
+milliampere-hours
+Millivolts
 miso
 mm
 mmm

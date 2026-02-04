@@ -14,13 +14,23 @@
  * @param bits_per_sample sample size in bits
  * @param temperature temperature in Celsius
  * @param humidity relative humidity in %
+ * @param voltage battery voltage in Millivolts
+ * @param current battery current in milliampere
+ * @param remaining_capacity battery remaining capacity in milliampere-hours
+ * @param average_current battery average current in milliampere
+ * @param time_to_empty battery time to empty in seconds
  */
 void wav_file_init_header(wav_header_t &wav_header,
                           uint16_t      num_channels,
                           uint32_t      sample_rate,
                           uint32_t      bits_per_sample,
                           uint16_t      temperature,
-                          uint16_t      humidity)
+                          uint16_t      humidity,
+                          int32_t       voltage,
+                          int32_t       current,
+                          int32_t       remaining_capacity,
+                          int32_t       average_current,
+                          int32_t       time_to_empty)
 {
     memcpy(wav_header.riff_chunk_descriptor.id,
            WAV_RIFF_CHUNK_ID,
@@ -31,6 +41,9 @@ void wav_file_init_header(wav_header_t &wav_header,
     memcpy(wav_header.env_subchunk.id,
            WAV_ENV_SUBCHUNK_ID,
            WAV_ENV_SUBCHUNK_ID_LEN);
+    memcpy(wav_header.batt_subchunk.id,
+           WAV_BATT_SUBCHUNK_ID,
+           WAV_BATT_SUBCHUNK_ID_LEN);
 
     memcpy(wav_header.format_subchunk.id,
            WAV_FORMAT_SUBCHUNK_ID,
@@ -50,6 +63,19 @@ void wav_file_init_header(wav_header_t &wav_header,
     wav_header.env_subchunk.temperature = temperature;
     wav_header.env_subchunk.humidity    = humidity;
 
+    wav_header.batt_subchunk.size =
+        sizeof(wav_header.batt_subchunk.voltage) +
+        sizeof(wav_header.batt_subchunk.current) +
+        sizeof(wav_header.batt_subchunk.remaining_capacity) +
+        sizeof(wav_header.batt_subchunk.average_current) +
+        sizeof(wav_header.batt_subchunk.time_to_empty);
+
+    wav_header.batt_subchunk.voltage            = voltage;
+    wav_header.batt_subchunk.current            = current;
+    wav_header.batt_subchunk.remaining_capacity = remaining_capacity;
+    wav_header.batt_subchunk.average_current    = average_current;
+    wav_header.batt_subchunk.time_to_empty      = time_to_empty;
+
     memcpy(wav_header.data_subchunk_header.id,
            WAV_DATA_SUBCHUNK_ID,
            WAV_DATA_SUBCHUNK_ID_LEN);
@@ -63,6 +89,13 @@ void wav_file_init_header(wav_header_t &wav_header,
  * @param num_channels number of input channels (1 for mono, 2 for stereo)
  * @param sample_rate sample rate in Hz
  * @param bits_per_sample sample size in bits
+ * @param temperature temperature in Celsius
+ * @param humidity relative humidity in %
+ * @param voltage battery voltage in Millivolts
+ * @param current battery current in milliampere
+ * @param remaining_capacity battery remaining capacity in milliampere-hours
+ * @param average_current battery average current in milliampere
+ * @param time_to_empty battery time to empty in seconds
  * @return true if no error found, false otherwise
  */
 bool wav_file_verify_header(const wav_header_t &wav_header,
@@ -70,7 +103,12 @@ bool wav_file_verify_header(const wav_header_t &wav_header,
                             uint32_t            sample_rate,
                             uint32_t            bits_per_sample,
                             uint16_t            temperature,
-                            uint16_t            humidity)
+                            uint16_t            humidity,
+                            int32_t             voltage,
+                            int32_t             current,
+                            int32_t             remaining_capacity,
+                            int32_t             average_current,
+                            int32_t             time_to_empty)
 {
     if (memcmp(wav_header.riff_chunk_descriptor.id,
                WAV_RIFF_CHUNK_ID,
@@ -96,6 +134,23 @@ bool wav_file_verify_header(const wav_header_t &wav_header,
     if (wav_header.env_subchunk.size !=
         (sizeof(wav_header.env_subchunk.temperature) +
          sizeof(wav_header.env_subchunk.humidity)))
+    {
+        return false;
+    }
+
+    if (memcmp(wav_header.batt_subchunk.id,
+               WAV_BATT_SUBCHUNK_ID,
+               WAV_BATT_SUBCHUNK_ID_LEN) != 0)
+    {
+        return false;
+    }
+
+    if (wav_header.batt_subchunk.size !=
+        sizeof(wav_header.batt_subchunk.voltage) +
+            sizeof(wav_header.batt_subchunk.current) +
+            sizeof(wav_header.batt_subchunk.remaining_capacity) +
+            sizeof(wav_header.batt_subchunk.average_current) +
+            sizeof(wav_header.batt_subchunk.time_to_empty))
     {
         return false;
     }
@@ -150,6 +205,31 @@ bool wav_file_verify_header(const wav_header_t &wav_header,
     }
 
     if (wav_header.env_subchunk.humidity != humidity)
+    {
+        return false;
+    }
+
+    if (wav_header.batt_subchunk.voltage != voltage)
+    {
+        return false;
+    }
+
+    if (wav_header.batt_subchunk.current != current)
+    {
+        return false;
+    }
+
+    if (wav_header.batt_subchunk.remaining_capacity != remaining_capacity)
+    {
+        return false;
+    }
+
+    if (wav_header.batt_subchunk.average_current != average_current)
+    {
+        return false;
+    }
+
+    if (wav_header.batt_subchunk.time_to_empty != time_to_empty)
     {
         return false;
     }

@@ -1034,7 +1034,12 @@ void StorageTask::initialize(queues_info_t &queues_info)
         DeviceConfig::p_page->sampling_rate,
         DeviceConfig::p_page->audio_sampling_width,
         static_cast<uint16_t>(shared_glbl.environment_info.temperature_celsius),
-        static_cast<uint16_t>(shared_glbl.environment_info.relative_humidity));
+        static_cast<uint16_t>(shared_glbl.environment_info.relative_humidity),
+        shared_glbl.power_mgmt_info.voltage,
+        shared_glbl.power_mgmt_info.current,
+        shared_glbl.power_mgmt_info.remaining_capacity,
+        shared_glbl.power_mgmt_info.average_current,
+        shared_glbl.power_mgmt_info.time_to_empty);
 
     wav_file_set_data_size(m_wav_header, wav_file_data_size);
 
@@ -1812,14 +1817,25 @@ TaskErrorCode StorageTask::run()
                 shared_glbl.environment_info.temperature_celsius,
                 shared_glbl.environment_info.relative_humidity);
 
-            error = w_hal_sd_card_create_file(m_file_name,
-                                              FILE_NAME_MAX_LENGTH,
-                                              m_file_tracker.file_handle);
-
             m_wav_header.env_subchunk.temperature =
                 (uint16_t)shared_glbl.environment_info.temperature_celsius;
             m_wav_header.env_subchunk.humidity =
                 (uint16_t)shared_glbl.environment_info.relative_humidity;
+
+            m_wav_header.batt_subchunk.voltage =
+                (int32_t)shared_glbl.power_mgmt_info.voltage;
+            m_wav_header.batt_subchunk.current =
+                (int32_t)shared_glbl.power_mgmt_info.current;
+            m_wav_header.batt_subchunk.remaining_capacity =
+                (int32_t)shared_glbl.power_mgmt_info.remaining_capacity;
+            m_wav_header.batt_subchunk.average_current =
+                (int32_t)shared_glbl.power_mgmt_info.average_current;
+            m_wav_header.batt_subchunk.time_to_empty =
+                (int32_t)shared_glbl.power_mgmt_info.time_to_empty;
+
+            error = w_hal_sd_card_create_file(m_file_name,
+                                              FILE_NAME_MAX_LENGTH,
+                                              m_file_tracker.file_handle);
 
             if (error == wHalErrorCode::BUSY)
             {

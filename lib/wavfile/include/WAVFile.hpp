@@ -12,6 +12,9 @@ constexpr uint32_t WAV_RIFF_CHUNK_FORMAT_LEN  = 4;
 constexpr char     WAV_ENV_SUBCHUNK_ID[]      = "env ";
 constexpr uint32_t WAV_ENV_SUBCHUNK_ID_LEN    = 4;
 
+constexpr char     WAV_BATT_SUBCHUNK_ID[]     = "batt";
+constexpr uint32_t WAV_BATT_SUBCHUNK_ID_LEN   = 4;
+
 constexpr char     WAV_FORMAT_SUBCHUNK_ID[]   = "fmt ";
 constexpr uint32_t WAV_FORMAT_SUBCHUNK_ID_LEN = 4;
 
@@ -64,6 +67,21 @@ struct wav_env_subchunk_t
     uint16_t humidity;    // Relative humidity in %
 };
 
+/*
+ * Battery subchunk
+ * Contains battery information
+ */
+struct wav_batt_subchunk_t
+{
+    char     id[4];              // Should be "batt"
+    uint32_t size;               // Size of rest of subchunk after this field
+    int32_t  voltage;            // in Millivolts
+    int32_t  current;            // in milliampere
+    int32_t  remaining_capacity; // in milliampere-hours
+    int32_t  average_current;    // in milliampere
+    int32_t  time_to_empty;      // in seconds
+};
+
 /**
  * @brief
  * Data subchunk header
@@ -87,6 +105,7 @@ struct wav_header_t
         riff_chunk_descriptor;             // Indicates that this is a WAV file
     wav_format_subchunk_t format_subchunk; // format of sound data
     wav_env_subchunk_t    env_subchunk;    // environment data
+    wav_batt_subchunk_t   batt_subchunk;   // battery info subchunk
     wav_data_subchunk_header_t
         data_subchunk_header; // had size of sound data and sound data
 };
@@ -101,13 +120,23 @@ struct wav_header_t
  * @param bits_per_sample sample size in bits
  * @param temperature temperature in Celsius
  * @param humidity relative humidity in %
+ * @param voltage battery voltage in Millivolts
+ * @param current battery current in milliampere
+ * @param remaining_capacity battery remaining capacity in milliampere-hours
+ * @param average_current battery average current in milliampere
+ * @param time_to_empty battery time to empty in seconds
  */
 void wav_file_init_header(wav_header_t &wav_header,
                           uint16_t      num_channels,
                           uint32_t      sample_rate,
                           uint32_t      bits_per_sample,
                           uint16_t      temperature,
-                          uint16_t      humidity);
+                          uint16_t      humidity,
+                          int32_t       voltage,
+                          int32_t       current,
+                          int32_t       remaining_capacity,
+                          int32_t       average_current,
+                          int32_t       time_to_empty);
 
 /**
  * @brief
@@ -119,6 +148,11 @@ void wav_file_init_header(wav_header_t &wav_header,
  * @param bits_per_sample sample size in bits
  * @param temperature temperature in Celsius
  * @param humidity relative humidity in %
+ * @param voltage battery voltage in Millivolts
+ * @param current battery current in milliampere
+ * @param remaining_capacity battery remaining capacity in milliampere-hours
+ * @param average_current battery average current in milliampere
+ * @param time_to_empty battery time to empty in seconds
  * @return true if no error found, false otherwise
  */
 bool wav_file_verify_header(const wav_header_t &wav_header,
@@ -126,7 +160,12 @@ bool wav_file_verify_header(const wav_header_t &wav_header,
                             uint32_t            sample_rate,
                             uint32_t            bits_per_sample,
                             uint16_t            temperature,
-                            uint16_t            humidity);
+                            uint16_t            humidity,
+                            int32_t             voltage,
+                            int32_t             current,
+                            int32_t             remaining_capacity,
+                            int32_t             average_current,
+                            int32_t             time_to_empty);
 
 /**
  * @brief

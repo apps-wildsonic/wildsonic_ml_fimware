@@ -4,6 +4,7 @@
 #include "assert.hpp"
 #include "bson_encode.hpp"
 #include "constants.hpp"
+#include "shared.hpp"
 #include "trace.hpp"
 
 #include <algorithm>
@@ -431,7 +432,12 @@ wHalErrorCode w_hal_gsm_upload(const uint8_t *    p_buffer,
                                 DeviceConfig::p_page->sampling_rate,
                                 DeviceConfig::p_page->audio_sampling_width,
                                 m_wav_header.env_subchunk.temperature,
-                                m_wav_header.env_subchunk.humidity);
+                                m_wav_header.env_subchunk.humidity,
+                                m_wave_header.batt_subchunk.voltage,
+                                m_wave_header.batt_subchunk.current,
+                                m_wave_header.batt_subchunk.remaining_capacity,
+                                m_wave_header.batt_subchunk.average_current,
+                                m_wave_header.batt_subchunk.time_to_empty);
 
                             SYSTEM_ASSERT_TRUE(result);
 
