@@ -42,23 +42,28 @@ struct sht30_tracker_st
 /*
  * Supported commands for SHT30 sensor
  */
-static const uint16_t   SHT30_READ_STATUS               = 0xF32D;
-static const uint16_t   SHT30_CLEAR_STATUS              = 0x3041;
-static const uint16_t   SHT30_SOFT_RESET                = 0x30A2;
-static const uint16_t   SHT30_HARD_RESET                = 0x0006;
-static const uint16_t   SHT30_MEASUREMENT_FAST          = 0x2416;
-static const uint16_t   SHT30_MEASUREMENT_SLOW          = 0x2400;
-static const uint16_t   SHT30_HEAT_ON                   = 0x306D;
-static const uint16_t   SHT30_HEAT_OFF                  = 0x3066;
-static const uint32_t   SHT30_HEATER_TIMEOUT            = 180000UL;
-static const uint16_t   SHT30_GET_SERIAL_NUMBER         = 0x3682;
-static const uint8_t    SHT30_FAST_MEASUREMENT_DELAY_MS = 4;
-static const uint8_t    SHT30_SLOW_MEASUREMENT_DELAY_MS = 15;
-static const uint16_t   SHT30_RAW_MAX_VALUE             = 65535;
-static const int16_t    SHT30_TEMPERATURE_MIN_CELSIUS   = -45;
-static const uint16_t   SHT30_TEMPERATURE_SCALE         = 175;
-static const uint16_t   SHT30_HUMIDITY_SCALE            = 100;
-
+static const uint16_t SHT30_READ_STATUS               = 0xF32D;
+static const uint16_t SHT30_CLEAR_STATUS              = 0x3041;
+static const uint16_t SHT30_SOFT_RESET                = 0x30A2;
+static const uint16_t SHT30_HARD_RESET                = 0x0006;
+static const uint16_t SHT30_FAST_CLOCKSTRETCH         = 0x2C06;
+static const uint16_t SHT30_MEDIUM_CLOCKSTRETCH       = 0x2C0D;
+static const uint16_t SHT30_SLOW_CLOCKSTRETCH         = 0x2C10;
+static const uint16_t SHT30_MEASUREMENT_FAST          = 0x2416;
+static const uint16_t SHT30_MEASUREMENT_MEDIUM        = 0x240B;
+static const uint16_t SHT30_MEASUREMENT_SLOW          = 0x2400;
+static const uint16_t SHT30_HEAT_ON                   = 0x306D;
+static const uint16_t SHT30_HEAT_OFF                  = 0x3066;
+static const uint32_t SHT30_HEATER_TIMEOUT            = 180000UL;
+static const uint16_t SHT30_GET_SERIAL_NUMBER         = 0x3682;
+static const uint8_t  SHT30_FAST_MEASUREMENT_DELAY_MS = 4;
+static const uint8_t  SHT30_SLOW_MEASUREMENT_DELAY_MS = 15;
+static const uint16_t SHT30_RAW_MAX_VALUE             = 65535;
+static const int16_t  SHT30_TEMPERATURE_MIN_CELSIUS   = -45;
+static const uint16_t SHT30_TEMPERATURE_SCALE         = 175;
+static const uint16_t SHT30_HUMIDITY_SCALE            = 100;
+static const uint16_t SHT30_PROCESSING_DELAY_MS =
+    100; // Time to wait after writing data before next command
 static sht30_tracker_st sht30_tracker;
 
 /**
@@ -210,9 +215,8 @@ static bool read_dht_data(bool fast)
  */
 static void update_dht_data(bool fast)
 {
-    write_dht_command(fast ? SHT30_MEASUREMENT_FAST : SHT30_MEASUREMENT_SLOW);
-    w_hal_system_delay_ms(fast ? SHT30_FAST_MEASUREMENT_DELAY_MS :
-                                 SHT30_SLOW_MEASUREMENT_DELAY_MS);
+    write_dht_command(fast ? SHT30_FAST_CLOCKSTRETCH : SHT30_SLOW_CLOCKSTRETCH);
+    w_hal_system_delay_ms(SHT30_PROCESSING_DELAY_MS);
 
     read_dht_data(fast);
 }
