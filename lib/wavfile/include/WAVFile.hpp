@@ -15,6 +15,9 @@ constexpr uint32_t WAV_ENV_SUBCHUNK_ID_LEN    = 4;
 constexpr char     WAV_BATT_SUBCHUNK_ID[]     = "batt";
 constexpr uint32_t WAV_BATT_SUBCHUNK_ID_LEN   = 4;
 
+constexpr char     WAV_LOC_SUBCHUNK_ID[]      = "loc ";
+constexpr uint32_t WAV_LOC_SUBCHUNK_ID_LEN    = 4;
+
 constexpr char     WAV_FORMAT_SUBCHUNK_ID[]   = "fmt ";
 constexpr uint32_t WAV_FORMAT_SUBCHUNK_ID_LEN = 4;
 
@@ -84,6 +87,19 @@ struct wav_batt_subchunk_t
 
 /**
  * @brief
+ * Location subchunk
+ * Contains device location information
+ */
+struct wav_loc_subchunk_t
+{
+    char     id[4];        // Should be location id
+    uint32_t size;         // Size of rest of subchunk after this field
+    int32_t  latitude_e7;  // Latitude in degrees scaled by 1e7
+    int32_t  longitude_e7; // Longitude in degrees scaled by 1e7
+};
+
+/**
+ * @brief
  * Data subchunk header
  * Actual sound data not included here.
  * Only the prefix to the sound data is in this
@@ -106,6 +122,7 @@ struct wav_header_t
     wav_format_subchunk_t format_subchunk; // format of sound data
     wav_env_subchunk_t    env_subchunk;    // environment data
     wav_batt_subchunk_t   batt_subchunk;   // battery info subchunk
+    wav_loc_subchunk_t    loc_subchunk;    // location info subchunk
     wav_data_subchunk_header_t
         data_subchunk_header; // had size of sound data and sound data
 };
@@ -125,6 +142,8 @@ struct wav_header_t
  * @param remaining_capacity battery remaining capacity in milliampere-hours
  * @param average_current battery average current in milliampere
  * @param time_to_empty battery time to empty in seconds
+ * @param latitude_e7 latitude in degrees scaled by 1e7
+ * @param longitude_e7 longitude in degrees scaled by 1e7
  */
 void wav_file_init_header(wav_header_t &wav_header,
                           uint16_t      num_channels,
@@ -136,7 +155,9 @@ void wav_file_init_header(wav_header_t &wav_header,
                           int32_t       current,
                           int32_t       remaining_capacity,
                           int32_t       average_current,
-                          int32_t       time_to_empty);
+                          int32_t       time_to_empty,
+                          int32_t       latitude_e7,
+                          int32_t       longitude_e7);
 
 /**
  * @brief
@@ -154,6 +175,8 @@ void wav_file_init_header(wav_header_t &wav_header,
  * @param average_current battery average current in milliampere
  * @param time_to_empty battery time to empty in seconds
  * @return true if no error found, false otherwise
+ * @param latitude_e7 latitude in degrees scaled by 1e7
+ * @param longitude_e7 longitude in degrees scaled by 1e7
  */
 bool wav_file_verify_header(const wav_header_t &wav_header,
                             uint16_t            num_channels,
@@ -165,7 +188,9 @@ bool wav_file_verify_header(const wav_header_t &wav_header,
                             int32_t             current,
                             int32_t             remaining_capacity,
                             int32_t             average_current,
-                            int32_t             time_to_empty);
+                            int32_t             time_to_empty,
+                            int32_t             latitude_e7,
+                            int32_t             longitude_e7);
 
 /**
  * @brief

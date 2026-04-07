@@ -19,6 +19,8 @@
  * @param remaining_capacity battery remaining capacity in milliampere-hours
  * @param average_current battery average current in milliampere
  * @param time_to_empty battery time to empty in seconds
+ * @param latitude_e7 latitude in degrees scaled by 1e7
+ * @param longitude_e7 longitude in degrees scaled by 1e7
  */
 void wav_file_init_header(wav_header_t &wav_header,
                           uint16_t      num_channels,
@@ -30,7 +32,9 @@ void wav_file_init_header(wav_header_t &wav_header,
                           int32_t       current,
                           int32_t       remaining_capacity,
                           int32_t       average_current,
-                          int32_t       time_to_empty)
+                          int32_t       time_to_empty,
+                          int32_t       latitude_e7,
+                          int32_t       longitude_e7)
 {
     memcpy(wav_header.riff_chunk_descriptor.id,
            WAV_RIFF_CHUNK_ID,
@@ -44,6 +48,9 @@ void wav_file_init_header(wav_header_t &wav_header,
     memcpy(wav_header.batt_subchunk.id,
            WAV_BATT_SUBCHUNK_ID,
            WAV_BATT_SUBCHUNK_ID_LEN);
+    memcpy(wav_header.loc_subchunk.id,
+           WAV_LOC_SUBCHUNK_ID,
+           WAV_LOC_SUBCHUNK_ID_LEN);
 
     memcpy(wav_header.format_subchunk.id,
            WAV_FORMAT_SUBCHUNK_ID,
@@ -76,6 +83,11 @@ void wav_file_init_header(wav_header_t &wav_header,
     wav_header.batt_subchunk.average_current    = average_current;
     wav_header.batt_subchunk.time_to_empty      = time_to_empty;
 
+    wav_header.loc_subchunk.size = sizeof(wav_header.loc_subchunk.latitude_e7) +
+                                   sizeof(wav_header.loc_subchunk.longitude_e7);
+    wav_header.loc_subchunk.latitude_e7  = latitude_e7;
+    wav_header.loc_subchunk.longitude_e7 = longitude_e7;
+
     memcpy(wav_header.data_subchunk_header.id,
            WAV_DATA_SUBCHUNK_ID,
            WAV_DATA_SUBCHUNK_ID_LEN);
@@ -97,6 +109,8 @@ void wav_file_init_header(wav_header_t &wav_header,
  * @param average_current battery average current in milliampere
  * @param time_to_empty battery time to empty in seconds
  * @return true if no error found, false otherwise
+ * @param latitude_e7 latitude in degrees scaled by 1e7
+ * @param longitude_e7 longitude in degrees scaled by 1e7
  */
 bool wav_file_verify_header(const wav_header_t &wav_header,
                             uint16_t            num_channels,
@@ -108,7 +122,9 @@ bool wav_file_verify_header(const wav_header_t &wav_header,
                             int32_t             current,
                             int32_t             remaining_capacity,
                             int32_t             average_current,
-                            int32_t             time_to_empty)
+                            int32_t             time_to_empty,
+                            int32_t             latitude_e7,
+                            int32_t             longitude_e7)
 {
     if (memcmp(wav_header.riff_chunk_descriptor.id,
                WAV_RIFF_CHUNK_ID,
@@ -151,6 +167,20 @@ bool wav_file_verify_header(const wav_header_t &wav_header,
             sizeof(wav_header.batt_subchunk.remaining_capacity) +
             sizeof(wav_header.batt_subchunk.average_current) +
             sizeof(wav_header.batt_subchunk.time_to_empty))
+    {
+        return false;
+    }
+
+    if (memcmp(wav_header.loc_subchunk.id,
+               WAV_LOC_SUBCHUNK_ID,
+               WAV_LOC_SUBCHUNK_ID_LEN) != 0)
+    {
+        return false;
+    }
+
+    if (wav_header.loc_subchunk.size !=
+        (sizeof(wav_header.loc_subchunk.latitude_e7) +
+         sizeof(wav_header.loc_subchunk.longitude_e7)))
     {
         return false;
     }
@@ -230,6 +260,16 @@ bool wav_file_verify_header(const wav_header_t &wav_header,
     }
 
     if (wav_header.batt_subchunk.time_to_empty != time_to_empty)
+    {
+        return false;
+    }
+
+    if (wav_header.loc_subchunk.latitude_e7 != latitude_e7)
+    {
+        return false;
+    }
+
+    if (wav_header.loc_subchunk.longitude_e7 != longitude_e7)
     {
         return false;
     }

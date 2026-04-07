@@ -19,12 +19,17 @@
 #include "re.h"
 
 #include <algorithm>
+#include <cmath>
 #include <ctype.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 
 static const uint32_t MAX_UART_CMD_LEN = 80;
+static const double   LATITUDE_LIMIT   = 90.0;
+static const double   LONGITUDE_LIMIT  = 180.0;
+static const double   ZERO_OFFSET      = 0.0;
+static const double   ROUND_OFFSET     = 0.5;
 
 using date_st                          = DeviceConfig::date_st;
 
@@ -75,6 +80,7 @@ enum class console_config_cmd_t : uint32_t
     VERSION,          // Provides version info
     CURRENT_TEMP,     // Provides current temperature
     CURRENT_HUMID,    // Provides current humidity
+    LOCATION,         // Set/Get latitude and longitude
     DEFAULT,          // Set default configuration
     NUM_CMDS          // Number of Commands
 };
@@ -129,6 +135,7 @@ const char *console_cmd_lookup_table[] = {
     "VERSION",    // VERSION
     "TEMP",       // CURRENT_TEMP
     "HUMID",      // CURRENT_HUMID
+    "LOC",        // LOCATION
     "DEFAULT"     // DEFAULT
 };
 
@@ -183,7 +190,8 @@ const char *console_cmd_description_table[] = {
     "Provides the version information",                   // VERSION
     "Provides current temperature",                       // CURRENT_TEMP
     "Provides current humidity",                          // CURRENT_HUMID
-    "Sets Default configurations",                        // DEFAULT
+    "Set/Get location (format \"LOC <latitude> <longitude>\")", // LOCATION
+    "Sets Default configurations",                              // DEFAULT
 };
 
 // Ensure the length of the string table matches the enum
@@ -2358,6 +2366,158 @@ static void get_humidity_status()
 }
 
 /**
+ * @brief Parse location coordinates from a string.
+ *
+ * @param p_args arguments to the command
+ * @param args_length number of characters in the arguments
+ * @param latitude output parameter for latitude
+ * @param longitude output parameter for longitude
+ * @return true if parsing was successful and the coordinates are valid
+ * @return false if parsing failed or the coordinates are invalid
+ */
+static bool parse_location_coordinates(const char *p_args,
+                                       size_t      args_length,
+                                       double &    latitude,
+                                       double &    longitude)
+{
+    if ((p_args == nullptr) || (args_length == 0) ||
+        (args_length >= MAX_UART_CMD_LEN))
+    {
+        return false;
+    }
+
+    char parse_buffer[MAX_UART_CMD_LEN];
+    memcpy(parse_buffer, p_args, args_length);
+    parse_buffer[args_length] = '\0';
+
+    char *cursor              = parse_buffer;
+    while (isspace(*cursor))
+    {
+        cursor++;
+    }
+
+    if (*cursor == '\0')
+    {
+        return false;
+    }
+
+    char *end_ptr = nullptr;
+    latitude      = strtod(cursor, &end_ptr);
+    if ((end_ptr == cursor) || !std::isfinite(latitude))
+    {
+        return false;
+    }
+
+    cursor = end_ptr;
+    while (isspace(*cursor))
+    {
+        cursor++;
+    }
+
+    if (*cursor == '\0')
+    {
+        return false;
+    }
+
+    longitude = strtod(cursor, &end_ptr);
+    if ((end_ptr == cursor) || !std::isfinite(longitude))
+    {
+        return false;
+    }
+
+    while (isspace(*end_ptr))
+    {
+        end_ptr++;
+    }
+
+    return (*end_ptr == '\0');
+}
+
+/**
+ * @brief Print the current location
+ */
+static void print_current_location()
+{
+    if ((DeviceConfig::p_page->latitude_e7 == INVALID_LOCATION_COORDINATE) ||
+        (DeviceConfig::p_page->longitude_e7 == INVALID_LOCATION_COORDINATE))
+    {
+        printf("Current_Location: Not set\n");
+        return;
+    }
+
+    printf("Current_Location: %.7f, %.7f\n",
+           static_cast<double>(DeviceConfig::p_page->latitude_e7) /
+               LOCATION_COORDINATE_SCALE,
+           static_cast<double>(DeviceConfig::p_page->longitude_e7) /
+               LOCATION_COORDINATE_SCALE);
+}
+
+/**
+ * @brief Set or get the current location
+ *
+ * @param p_args arguments to the command
+ * @param args_length  number of characters in the arguments
+ */
+static void set_location_info(const char *p_args, const size_t args_length)
+{
+    if ((args_length == 0) || (p_args == nullptr))
+    {
+        print_current_location();
+        return;
+    }
+
+    if ((args_length == (sizeof("CLEAR") - 1)) &&
+        (strncmp(p_args, "CLEAR", sizeof("CLEAR") - 1) == 0))
+    {
+        DeviceConfig::p_page->latitude_e7  = INVALID_LOCATION_COORDINATE;
+        DeviceConfig::p_page->longitude_e7 = INVALID_LOCATION_COORDINATE;
+        printf("\nLocation cleared\n");
+        print_current_location();
+        printf("\nSend APPLY command and reboot for changes to take effect\n");
+        return;
+    }
+
+    double latitude  = 0.0;
+    double longitude = 0.0;
+    if (!parse_location_coordinates(p_args, args_length, latitude, longitude))
+    {
+        printf("\nInvalid location. Use: LOC <latitude> <longitude>\n");
+        print_current_location();
+        return;
+    }
+
+    if ((latitude < -LATITUDE_LIMIT) || (latitude > LATITUDE_LIMIT) ||
+        (longitude < -LONGITUDE_LIMIT) || (longitude > LONGITUDE_LIMIT))
+    {
+        printf("\nInvalid location range. Latitude [-90,90], Longitude "
+               "[-180,180]\n");
+        print_current_location();
+        return;
+    }
+
+    // Scale to E7 and round to nearest int, with correct handling for
+    // negatives.
+    const double scaled_lat =
+        latitude * static_cast<double>(LOCATION_COORDINATE_SCALE);
+    const double scaled_lon =
+        longitude * static_cast<double>(LOCATION_COORDINATE_SCALE);
+    const int32_t latitude_e7 =
+        (scaled_lat >= ZERO_OFFSET) ?
+            static_cast<int32_t>(std::floor(scaled_lat + ROUND_OFFSET)) :
+            static_cast<int32_t>(std::ceil(scaled_lat - ROUND_OFFSET));
+    const int32_t longitude_e7 =
+        (scaled_lon >= ZERO_OFFSET) ?
+            static_cast<int32_t>(std::floor(scaled_lon + ROUND_OFFSET)) :
+            static_cast<int32_t>(std::ceil(scaled_lon - ROUND_OFFSET));
+
+    DeviceConfig::p_page->latitude_e7  = latitude_e7;
+    DeviceConfig::p_page->longitude_e7 = longitude_e7;
+
+    printf("\nLocation set to %.7f, %.7f\n", latitude, longitude);
+    printf("\nSend APPLY command and reboot for changes to take effect\n");
+}
+
+/**
  * @brief Set the default device configuration
  */
 static void set_default_config()
@@ -2400,7 +2560,9 @@ static void set_default_config()
     DeviceConfig::p_page->num_battery_cells_used =
         DEFAULT_NUMBER_OF_BATTERY_CELLS;
 
-    DeviceConfig::p_page->flags.dw = 0;
+    DeviceConfig::p_page->latitude_e7  = INVALID_LOCATION_COORDINATE;
+    DeviceConfig::p_page->longitude_e7 = INVALID_LOCATION_COORDINATE;
+    DeviceConfig::p_page->flags.dw     = 0;
 
     DeviceConfig::param_validate(true);
 
@@ -2643,6 +2805,10 @@ void new_console_command_handler(const char *p_cmd, uint32_t length)
 
         case console_config_cmd_t::CURRENT_HUMID:
             get_humidity_status();
+            break;
+
+        case console_config_cmd_t::LOCATION:
+            set_location_info(p_args, args_length);
             break;
 
         // Command to set default configuration

@@ -1039,7 +1039,9 @@ void StorageTask::initialize(queues_info_t &queues_info)
         shared_glbl.power_mgmt_info.current,
         shared_glbl.power_mgmt_info.remaining_capacity,
         shared_glbl.power_mgmt_info.average_current,
-        shared_glbl.power_mgmt_info.time_to_empty);
+        shared_glbl.power_mgmt_info.time_to_empty,
+        DeviceConfig::p_page->latitude_e7,
+        DeviceConfig::p_page->longitude_e7);
 
     wav_file_set_data_size(m_wav_header, wav_file_data_size);
 
@@ -1833,6 +1835,11 @@ TaskErrorCode StorageTask::run()
                 shared_glbl.power_mgmt_info.average_current);
             m_wav_header.batt_subchunk.time_to_empty =
                 static_cast<int32_t>(shared_glbl.power_mgmt_info.time_to_empty);
+
+            m_wav_header.loc_subchunk.latitude_e7 =
+                DeviceConfig::p_page->latitude_e7;
+            m_wav_header.loc_subchunk.longitude_e7 =
+                DeviceConfig::p_page->longitude_e7;
 
             error = w_hal_sd_card_create_file(m_file_name,
                                               FILE_NAME_MAX_LENGTH,

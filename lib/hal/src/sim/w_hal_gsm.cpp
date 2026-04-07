@@ -437,7 +437,9 @@ wHalErrorCode w_hal_gsm_upload(const uint8_t *    p_buffer,
                                 m_wave_header.batt_subchunk.current,
                                 m_wave_header.batt_subchunk.remaining_capacity,
                                 m_wave_header.batt_subchunk.average_current,
-                                m_wave_header.batt_subchunk.time_to_empty);
+                                m_wave_header.batt_subchunk.time_to_empty,
+                                m_wav_header.loc_subchunk.latitude_e7,
+                                m_wav_header.loc_subchunk.longitude_e7);
 
                             SYSTEM_ASSERT_TRUE(result);
 

@@ -143,7 +143,12 @@ class DeviceConfig
         uint16_t             low_battery_voltage_cutoff;
         uint16_t             num_battery_cells_used;
 
-        uint32_t             reserved1[8];
+        // Latitude/longitude in signed degrees scaled by 1e7.
+        // Example: 12.3456789 -> 123456789
+        int32_t              latitude_e7;
+        int32_t              longitude_e7;
+
+        uint32_t             reserved1[6];
         uint32_t             checksum;
     };
 
@@ -153,7 +158,6 @@ class DeviceConfig
     static constexpr uint32_t  NUM_SECONDS_IN_DAY   = 24 * 60 * 60;
     static constexpr uint32_t  NUM_DAYS_IN_WEEK     = 7;
     static constexpr uint32_t  FULL_WEEK_MASK = (1 << NUM_DAYS_IN_WEEK) - 1;
-
     // Maximum transmission mode supported by the modem
     static transmission_mode_t max_transmission_mode;
 
@@ -199,6 +203,9 @@ class DeviceConfig
 
     // Get start and end date in string format
     static void     get_start_end_date(char *p_string, uint32_t size);
+
+    // Get location in string format
+    static void     get_location(char *p_string, uint32_t size);
 
     // Clear start and end time of day ranges
     static void     reset_time_of_day_ranges();

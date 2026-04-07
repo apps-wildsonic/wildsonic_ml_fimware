@@ -229,6 +229,8 @@ static void initialize()
     shared_glbl.power_mgmt_info.time_to_empty            = INT32_MIN;
     shared_glbl.shared_assert_info.asserted              = false;
     shared_glbl.storage_info.seconds_recorded_since_boot = 0;
+    DeviceConfig::p_page->latitude_e7  = INVALID_LOCATION_COORDINATE;
+    DeviceConfig::p_page->longitude_e7 = INVALID_LOCATION_COORDINATE;
     memset(shared_glbl.core_init_done, 0, sizeof(shared_glbl.core_init_done));
     memset(shared_glbl.core_tasks_done, 0, sizeof(shared_glbl.core_tasks_done));
     memset(shared_glbl.core_shut_done, 0, sizeof(shared_glbl.core_shut_done));
@@ -238,6 +240,7 @@ static void initialize()
     Trace::initialize();
 
     DeviceConfig::initialize(shared_glbl.device_config, false);
+
 #else
     DeviceConfig::set_config_page(shared_glbl.device_config);
 #endif

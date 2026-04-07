@@ -126,4 +126,11 @@ static constexpr uint32_t LOW_BATTERY_RESTORE_VOLTAGE = 2900; // Voltage in mV
 static constexpr uint32_t DEFAULT_NUMBER_OF_BATTERY_CELLS = 5; // number of
                                                                // battery cells
 
+static constexpr int32_t  INVALID_LOCATION_COORDINATE = INT32_MIN; // Invalid
+                                                                   // location
+                                                                   // marker
+static constexpr int32_t  LOCATION_COORDINATE_SCALE   = 10000000;  // Degrees *
+                                                                   // 1e7
+                                                                   // scale
+
 #endif // LIB_CONFIG_CONSTANTS_HPP

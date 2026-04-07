@@ -549,7 +549,9 @@ void CommTask::initialize(queues_info_t &queues_info)
         shared_glbl.power_mgmt_info.current,
         shared_glbl.power_mgmt_info.remaining_capacity,
         shared_glbl.power_mgmt_info.average_current,
-        shared_glbl.power_mgmt_info.time_to_empty);
+        shared_glbl.power_mgmt_info.time_to_empty,
+        DeviceConfig::p_page->latitude_e7,
+        DeviceConfig::p_page->longitude_e7);
     m_remaining_audio_buffers_to_write = 0;
 
     // Getting the value of data size in post request from max data cap

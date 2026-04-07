@@ -49,6 +49,7 @@ enum class sd_device_config_cmd_t : uint32_t
     LCUTOFF,        // Lower cutoff frequency
     UCUTOFF,        // Upper cutoff frequency
     FLDR,           // folder structure
+    LOCATION,       // Device location (latitude longitude)
     SMSFREQ,        // SMS upload frequency
     LBAT,           // Low battery_indicating voltage
     BUILD_VERSION,  // FW Build version
@@ -86,6 +87,7 @@ const char *config_cmd_lookup_table[] = {
     "lower_cutoff_frequency", // LCUTOFF
     "upper_cutoff_frequency", // UCUTOFF
     "folder_structure",       // FLDR
+    "location",               // LOCATION
     "sms_frequency",          // SMSFREQ
     "low_battery_threshold",  // LBAT
     "build_version",          // BUILD_VERSION
@@ -475,6 +477,24 @@ static void create_config_status_file()
             }
 #endif // STORAGE_CORE != INVALID_CORE_NUM
 
+            case sd_device_config_cmd_t::LOCATION:
+            {
+                buffer_offset += static_cast<uint32_t>(
+                    snprintf(reinterpret_cast<char *>(p_buffer) + buffer_offset,
+                             buffer_size - buffer_offset,
+                             "%s=",
+                             config_cmd_lookup_table[cmd_id]));
+
+                DeviceConfig::get_location(reinterpret_cast<char *>(p_buffer) +
+                                               buffer_offset,
+                                           buffer_size - buffer_offset);
+                buffer_offset +=
+                    strlen(reinterpret_cast<char *>(p_buffer) + buffer_offset);
+
+                p_buffer[buffer_offset++] = '\n';
+                break;
+            }
+
             case sd_device_config_cmd_t::LBAT:
             {
                 buffer_offset += static_cast<uint32_t>(
@@ -737,6 +757,12 @@ static uint32_t extract_command(const char *p_command,
                 break;
             }
 #endif // STORAGE_CORE != INVALID_CORE_NUM
+
+            case sd_device_config_cmd_t::LOCATION:
+            {
+                snprintf(p_out_buffer, buffer_length, "LOC ");
+                break;
+            }
 
             // Command to set low voltage threshold
             case sd_device_config_cmd_t::LBAT:

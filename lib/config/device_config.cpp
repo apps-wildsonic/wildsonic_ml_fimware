@@ -139,6 +139,36 @@ void DeviceConfig::get_start_end_date(char *p_string, uint32_t size)
 }
 
 /**
+ * @brief Get location in string format
+ *
+ * @param p_string string buffer
+
+ * * @param size size of the string buffer
+ */
+void DeviceConfig::get_location(char *p_string, uint32_t size)
+{
+    int ret_val = -1;
+
+    if ((p_page->latitude_e7 == INVALID_LOCATION_COORDINATE) ||
+        (p_page->longitude_e7 == INVALID_LOCATION_COORDINATE))
+    {
+        ret_val = snprintf(p_string, size, "Not set");
+    }
+    else
+    {
+        ret_val = snprintf(p_string,
+                           size,
+                           "%.7f %.7f",
+                           static_cast<double>(p_page->latitude_e7) /
+                               LOCATION_COORDINATE_SCALE,
+                           static_cast<double>(p_page->longitude_e7) /
+                               LOCATION_COORDINATE_SCALE);
+    }
+
+    SYSTEM_ASSERT_GT(ret_val, 0);
+}
+
+/**
  * @brief Clear all start and end time of day ranges
  */
 void DeviceConfig::reset_time_of_day_ranges()
@@ -405,6 +435,8 @@ void DeviceConfig::initialize_config_defaults()
 
     p_page->low_battery_voltage_cutoff = DEFAULT_LOW_BATTERY_VOLTAGE;
     p_page->num_battery_cells_used     = DEFAULT_NUMBER_OF_BATTERY_CELLS;
+    p_page->latitude_e7                = INT32_MIN;
+    p_page->longitude_e7               = INT32_MIN;
 
     p_page->flags.dw                   = 0;
 }
