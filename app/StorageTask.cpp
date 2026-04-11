@@ -23,22 +23,21 @@ const char StorageTask::ROOT_DIR[]          = "/";
 
 const char StorageTask::TRACE_FILE_STRING[] = "trace_log.bin";
 const char StorageTask::FILE_FORMAT_STRING[] =
-    "%04d%02d%02d_%02d%02d%02d_%03d %c%02d%02d.wav";
+    "%04d%02d%02d_%02d%02d%02d_%03d.wav";
 const char StorageTask::FILE_NAME_REGEX_FORMAT_STRING[] =
     "\\d\\d\\d\\d\\d\\d\\d\\d_\\d\\d\\d\\d\\d\\d_\\d\\d\\d [\\+\\-]"
     "\\d\\d\\d\\d\\.wav";
 const char StorageTask::FILE_NAME_NO_TZ_REGEX_FORMAT_STRING[] =
     "\\d\\d\\d\\d\\d\\d\\d\\d_\\d\\d\\d\\d\\d\\d_\\d\\d\\d\\.wav";
 
-const char StorageTask::YEARMONTHDAY_FOLDER_FORMAT_STRING[] =
-    "%04d%02d%02d %c%02d%02d";
+const char StorageTask::YEARMONTHDAY_FOLDER_FORMAT_STRING[] = "%04d%02d%02d";
 const char StorageTask::YEARMONTHDAY_FOLDER_REGEX_FORMAT_STRING[] =
     "\\d\\d\\d\\d\\d\\d\\d\\d [\\+\\-]\\d\\d\\d\\d";
 const char StorageTask::YEARMONTHDAY_FOLDER_NO_TZ_REGEX_FORMAT_STRING[] =
     "\\d\\d\\d\\d\\d\\d\\d\\d";
 
 const char StorageTask::YEARMONTHDAYHOUR_FOLDER_FORMAT_STRING[] =
-    "%04d%02d%02d_%02d %c%02d%02d";
+    "%04d%02d%02d_%02d";
 const char StorageTask::YEARMONTHDAYHOUR_FOLDER_REGEX_FORMAT_STRING[] =
     "\\d\\d\\d\\d\\d\\d\\d\\d_\\d\\d [\\+\\-]\\d\\d\\d\\d";
 const char StorageTask::YEARMONTHDAYHOUR_FOLDER_NO_TZ_REGEX_FORMAT_STRING[] =
@@ -393,6 +392,18 @@ bool StorageTask::parse_time_from_filename(char *    p_filename,
         time_struct.tm_hour -= time_zone_hour;
         time_struct.tm_min -= time_zone_minute;
     }
+    else
+    {
+        // No explicit timezone is present in the filename; interpret the
+        // timestamp as local time in the configured timezone and convert to
+        // UTC.
+        int tz_hour = static_cast<int>(m_time_zone_hour);
+        int tz_min  = static_cast<int>(m_time_zone_minute);
+
+        // Convert local time to UTC
+        time_struct.tm_hour -= tz_hour;
+        time_struct.tm_min -= tz_min;
+    }
 
     // Subtract base year and month
     time_struct.tm_year -= static_cast<int>(TIME_BASE_YEAR);
@@ -595,6 +606,17 @@ bool StorageTask::parse_folder_name(char *   p_folder_name,
         // Adjust the time to UTC
         tm_struct.tm_hour -= time_zone_hour;
         tm_struct.tm_min -= time_zone_minute;
+    }
+    else
+    {
+        // No explicit timezone is present in the folder name; interpret the
+        // timestamp as local time in the configured timezone and convert to
+        // UTC.
+        int tz_hour = static_cast<int>(m_time_zone_hour);
+        int tz_min  = static_cast<int>(m_time_zone_minute);
+
+        tm_struct.tm_hour -= tz_hour;
+        tm_struct.tm_min -= tz_min;
     }
 
     return true;
@@ -875,10 +897,7 @@ void StorageTask::setup_current_time()
                      YEARMONTHDAY_FOLDER_FORMAT_STRING,
                      last_tm.tm_year + static_cast<int>(TIME_BASE_YEAR),
                      last_tm.tm_mon + static_cast<int>(TIME_BASE_MONTH),
-                     last_tm.tm_mday,
-                     m_time_zone_sign,
-                     m_time_zone_hour,
-                     m_time_zone_minute);
+                     last_tm.tm_mday);
 #pragma GCC diagnostic pop
         SYSTEM_ASSERT_GT(retval, 0);
         SYSTEM_ASSERT_LT(static_cast<uint32_t>(retval), FOLDER_NAME_MAX_LENGTH);
@@ -918,10 +937,7 @@ void StorageTask::setup_current_time()
                      last_tm.tm_year + static_cast<int>(TIME_BASE_YEAR),
                      last_tm.tm_mon + static_cast<int>(TIME_BASE_MONTH),
                      last_tm.tm_mday,
-                     last_tm.tm_hour,
-                     m_time_zone_sign,
-                     m_time_zone_hour,
-                     m_time_zone_minute);
+                     last_tm.tm_hour);
 #pragma GCC diagnostic pop
         SYSTEM_ASSERT_GT(retval, 0);
         SYSTEM_ASSERT_LT(static_cast<uint32_t>(retval), FOLDER_NAME_MAX_LENGTH);
@@ -1224,10 +1240,7 @@ bool StorageTask::check_new_folder()
                     YEARMONTHDAY_FOLDER_FORMAT_STRING,
                     m_time_struct.tm_year + static_cast<int>(TIME_BASE_YEAR),
                     m_time_struct.tm_mon + static_cast<int>(TIME_BASE_MONTH),
-                    m_time_struct.tm_mday,
-                    m_time_zone_sign,
-                    m_time_zone_hour,
-                    m_time_zone_minute);
+                    m_time_struct.tm_mday);
             }
             else
             {
@@ -1241,10 +1254,7 @@ bool StorageTask::check_new_folder()
                     m_time_struct.tm_year + static_cast<int>(TIME_BASE_YEAR),
                     m_time_struct.tm_mon + static_cast<int>(TIME_BASE_MONTH),
                     m_time_struct.tm_mday,
-                    m_time_struct.tm_hour,
-                    m_time_zone_sign,
-                    m_time_zone_hour,
-                    m_time_zone_minute);
+                    m_time_struct.tm_hour);
             }
 #pragma GCC diagnostic pop
             SYSTEM_ASSERT_GT(retval, 0);
@@ -1770,10 +1780,7 @@ TaskErrorCode StorageTask::run()
                 m_time_struct.tm_min,
                 m_time_struct.tm_sec,
                 static_cast<uint32_t>(m_current_time.time_nanoseconds /
-                                      NSEC_PER_MSEC),
-                m_time_zone_sign,
-                m_time_zone_hour,
-                m_time_zone_minute);
+                                      NSEC_PER_MSEC));
 
             SYSTEM_ASSERT_GT(retval, 0);
             SYSTEM_ASSERT_LT(static_cast<uint32_t>(retval),
