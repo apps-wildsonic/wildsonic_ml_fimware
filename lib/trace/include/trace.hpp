@@ -18,6 +18,7 @@ enum class TraceFile
     COMM_TASK_CPP,
     DETECT_TASK_CPP,
     STORAGE_TASK_CPP,
+    BLE_COMM_CPP,
     W_HAL_GSM_CPP,
     W_HAL_GSM_MAXIM_CPP,
     W_HAL_I2C_CPP,

@@ -1,3 +1,4 @@
+#include "BleComm.hpp"
 #include "OnBootConfig.hpp"
 #include "assert.hpp"
 #include "console.hpp"
@@ -240,7 +241,6 @@ static void initialize()
     Trace::initialize();
 
     DeviceConfig::initialize(shared_glbl.device_config, false);
-
 #else
     DeviceConfig::set_config_page(shared_glbl.device_config);
 #endif
@@ -253,6 +253,10 @@ static void initialize()
 
 #if __CORE__ == CONSOLE_CORE
     console_init();
+#endif
+
+#if __CORE__ == BLE_CORE
+    ble_init();
 #endif
 
 #if __CORE__ == CORE_0

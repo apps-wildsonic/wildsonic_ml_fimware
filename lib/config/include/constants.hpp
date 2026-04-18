@@ -126,6 +126,8 @@ static constexpr uint32_t LOW_BATTERY_RESTORE_VOLTAGE = 2900; // Voltage in mV
 static constexpr uint32_t DEFAULT_NUMBER_OF_BATTERY_CELLS = 5; // number of
                                                                // battery cells
 
+static constexpr uint32_t NUM_OF_DAYS_OF_WEEK = 7; // Number of days of week
+
 static constexpr int32_t  INVALID_LOCATION_COORDINATE = INT32_MIN; // Invalid
                                                                    // location
                                                                    // marker

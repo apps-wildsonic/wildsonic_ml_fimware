@@ -158,6 +158,7 @@ class DeviceConfig
     static constexpr uint32_t  NUM_SECONDS_IN_DAY   = 24 * 60 * 60;
     static constexpr uint32_t  NUM_DAYS_IN_WEEK     = 7;
     static constexpr uint32_t  FULL_WEEK_MASK = (1 << NUM_DAYS_IN_WEEK) - 1;
+
     // Maximum transmission mode supported by the modem
     static transmission_mode_t max_transmission_mode;
 

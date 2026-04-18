@@ -1,6 +1,7 @@
-#if (__CORE__ == COMM_CORE) || (__CORE__ == CONSOLE_CORE)
+#if (__CORE__ == COMM_CORE) || (__CORE__ == CONSOLE_CORE) ||                   \
+    (__CORE__ == BLE_CORE)
 
-// This code is included in the COMM_CORE and the core that
+// This code is included in the COMM_CORE, BLE_CORE and the core that
 // CONSOLE UART is used for.
 
 #include "w_hal_uart.hpp"       //UART header file
@@ -52,7 +53,8 @@ const mxc_gpio_cfg_t gpio_cfg_uart2_flow         = gpio_cfg_uart2_flow_disable;
 
 #endif
 
-#define USE_DMA
+// #define USE_DMA
+#define BLE_UART_CHANNEL 0
 
 /**
  * @brief Tracking for UART channel
@@ -70,6 +72,7 @@ struct uart_channel_tracker_t
 
 static uart_channel_tracker_t     uart_channel[MXC_UART_INSTANCES];
 static whal_uart_new_character_cb uart_console_cb_function = nullptr;
+static whal_uart_new_character_cb uart_ble_cb_function     = nullptr;
 
 /**
  * @brief Handler for console input
@@ -111,10 +114,49 @@ static void                       console_handler()
     }
 }
 
+/**
+ * @brief Handler for BLE input
+ */
+static void ble_handler()
+{
+    mxc_uart_regs_t *p_uart     = MXC_UART_GET_UART(BLE_UART_CHANNEL);
+    unsigned int     uart_flags = MXC_UART_GetFlags(p_uart);
+    int              retval     = 0;
+
+    MXC_UART_ClearFlags(p_uart, uart_flags);
+
+    if (uart_flags & MXC_F_UART_INT_FL_RX_THD)
+    {
+        // RX FIFO getting full, drain into buffer
+        while (true)
+        {
+            // Read out any available chars
+            retval = MXC_UART_ReadCharacterRaw(p_uart);
+
+            if (retval >= 0)
+            {
+                if (uart_ble_cb_function != nullptr)
+                {
+                    uart_ble_cb_function(static_cast<char>(retval));
+                }
+                else
+                {
+                    LOG_MSG(TraceFile::W_HAL_UART_CPP, "Null CB Func\n");
+                }
+            }
+            else
+            {
+                // Otherwise nothing available
+                break;
+            }
+        }
+    }
+}
+
 extern "C" void __attribute__((interrupt("machine"))) UART0_IRQHandler(void)
 {
-#if CONSOLE_UART == 0
-    console_handler();
+#if BLE_UART_CHANNEL == 0
+    ble_handler();
 #else
     MXC_UART_AsyncHandler(MXC_UART_GET_UART(0));
 #endif
@@ -161,8 +203,8 @@ wHalErrorCode w_hal_uart_init(uint8_t channel, uint32_t baud_rate)
 
     for (uint32_t index = 0; index < MXC_UART_INSTANCES; index++)
     {
-        uart_channel[channel].read_state  = uart_read_state_t::NONE;
-        uart_channel[channel].write_state = uart_write_state_t::NONE;
+        uart_channel[index].read_state  = uart_read_state_t::NONE;
+        uart_channel[index].write_state = uart_write_state_t::NONE;
     }
     uart_channel[channel].voltage_select = whal_voltage_select::VOLTAGE_1V8;
     uart_channel[channel].flow_control_enable = false;
@@ -221,6 +263,82 @@ wHalErrorCode w_hal_uart_console_init(whal_uart_new_character_cb callback)
 
     // No need to call uart initialization function here since it has already
     // been called earlier
+    return wHalErrorCode::NO_ERROR;
+}
+
+/**
+ * @brief Initialize UART and register a new input character callback function
+ * to pass along to app layer
+ *
+ * @param callback callback function in app layer
+ * @return wHalErrorCode NO_ERROR
+ */
+wHalErrorCode w_hal_uart_ble_init(whal_uart_new_character_cb callback)
+{
+    uart_ble_cb_function = callback;
+    wHalErrorCode error;
+
+    // Setup for the  channel
+    error = w_hal_uart_init(BLE_UART_CHANNEL, DEFAULT_UART_BAUD_RATE);
+    SYSTEM_ASSERT_EQUAL(error, wHalErrorCode::NO_ERROR);
+    error = w_hal_uart_set_data_bits(BLE_UART_CHANNEL, 8);
+    SYSTEM_ASSERT_EQUAL(error, wHalErrorCode::NO_ERROR);
+    error = w_hal_uart_set_stop_bits(BLE_UART_CHANNEL,
+                                     whal_uart_stop_bits::ONE_BIT);
+    SYSTEM_ASSERT_EQUAL(error, wHalErrorCode::NO_ERROR);
+    error =
+        w_hal_uart_set_parity_bits(BLE_UART_CHANNEL, whal_uart_parity::NONE);
+    SYSTEM_ASSERT_EQUAL(error, wHalErrorCode::NO_ERROR);
+    error = w_hal_uart_set_flow_control(BLE_UART_CHANNEL, false);
+    SYSTEM_ASSERT_EQUAL(error, wHalErrorCode::NO_ERROR);
+
+    error = w_hal_uart_set_voltage(BLE_UART_CHANNEL,
+                                   whal_voltage_select::VOLTAGE_3V3);
+    SYSTEM_ASSERT_EQUAL(error, wHalErrorCode::NO_ERROR);
+
+    error = w_hal_uart_flush(BLE_UART_CHANNEL);
+    SYSTEM_ASSERT_EQUAL(error, wHalErrorCode::NO_ERROR);
+
+    NVIC_DisableIRQ(MXC_UART_GET_IRQ(BLE_UART_CHANNEL));
+    NVIC_ClearPendingIRQ(MXC_UART_GET_IRQ(BLE_UART_CHANNEL));
+#ifdef __riscv
+    NVIC_ClearPendingEVENT(MXC_UART_GET_IRQ(BLE_UART_CHANNEL));
+#endif
+    MXC_UART_EnableInt(MXC_UART_GET_UART(BLE_UART_CHANNEL),
+                       MXC_F_UART_INT_EN_RX_THD);
+    NVIC_EnableIRQ(MXC_UART_GET_IRQ(BLE_UART_CHANNEL));
+
+    // No need to call uart initialization function here since it has already
+    // been called earlier
+    return wHalErrorCode::NO_ERROR;
+}
+
+/**
+ * @brief Blocking write to BLE UART channel
+ *
+ * @param p_data pointer to data buffer to write
+ * @param length length of data buffer
+ * @return wHalErrorCode UART_WRITE_FAILED if write fails, NO_ERROR otherwise
+ */
+wHalErrorCode w_hal_uart_ble_write_blocking(const uint8_t *p_data,
+                                            uint32_t       length)
+{
+    mxc_uart_regs_t *p_uart = MXC_UART_GET_UART(BLE_UART_CHANNEL);
+    for (uint32_t i = 0; i < length; i++)
+    {
+        uint32_t timeout = 1000000; // Safety timeout
+        while ((p_uart->status & MXC_F_UART_STATUS_TX_FULL) && (timeout > 0))
+        {
+            timeout--;
+        }
+
+        if (timeout == 0)
+        {
+            return wHalErrorCode::UART_WRITE_FAILED;
+        }
+
+        p_uart->fifo = p_data[i];
+    }
     return wHalErrorCode::NO_ERROR;
 }
 

@@ -1,6 +1,7 @@
 #include "AdminTask.hpp"
 #include "AudioTask.hpp"
 
+#include "BleComm.hpp"
 #include "device_config.hpp"
 #include "shared.hpp"
 #include "trace.hpp"
@@ -64,6 +65,10 @@ TaskErrorCode AdminTask::run()
         w_hal_system_led_wake();
     }
 #endif // __CORE__ == CORE_0
+
+#if __CORE__ == BLE_CORE
+    update_ble_status();
+#endif // __CORE__==BLE_CORE
 
 #if __CORE__ == PM_CORE
     w_hal_pm_handler();

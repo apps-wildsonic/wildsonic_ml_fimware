@@ -15,6 +15,7 @@ ber
 binpack
 biquad
 bitwise
+ble
 bool
 boolean
 bootloader
@@ -192,6 +193,7 @@ PN
 por
 pos
 preamp
+printf
 ptr
 pwr
 qpi
