@@ -48,41 +48,41 @@ enum class console_config_cmd_t : uint32_t
     SERVER_POST_CONTENT_TYPE,
     SERVER_TEST_SETTING,
     SERVER_WILDSONIC_SETTING,
-    GSMMODE,          // GSM Transmission mode
-    SAMF,             // Sampling frequency
-    RECT,             // Recording time
-    SLEEP,            // Sleep time
-    DATE_RANGE,       // Recording date range
-    TIME_OF_DAY,      // Recording time of day
-    DAYS_OF_WEEK,     // Recording days of week
-    DATETIME,         // System Time
-    TIMEZONE,         // Timezone
-    BTPS,             // Bits per sample
-    NUMCH,            // Number of channels
-    GAIN,             // Audio gain
-    LOWER_CUTOFF,     // Lower cutoff frequency
-    UPPER_CUTOFF,     // Upper cutoff frequency
-    FOLDER_STRUCTURE, // folder structure
-    APPLY,            // Apply settings to flash
-    REBOOT,           // Reboot the device
-    APPLY_REBOOT,     // Apply settings to flash and reboot
-    SD_FORMAT,        // Format the SD card
-    SMS_FREQ,         // SMS upload frequency
-    ASSERT,           // Provides info assert
-    BATTERY_STATUS,   // Provides battery status
-    SIGNAL_QUALITY,   // Provides signal quality
-    STORAGE_FILLED,   // Provides number of bytes filled in SD card
-    LOW_BAT,          // Low battery_indicating voltage
-    NUM_BAT,          // Setting number of battery cells used
-    SEND_STATUS,      // Sends status now
-    AUDIO,            // Audio recording parameters
-    WILDLY,           // Ignore this command
-    VERSION,          // Provides version info
-    CURRENT_TEMP,     // Provides current temperature
-    CURRENT_HUMID,    // Provides current humidity
-    LOCATION,         // Set/Get latitude and longitude
-    DEFAULT,          // Set default configuration
-    NUM_CMDS          // Number of Commands
+    GSMMODE,            // GSM Transmission mode
+    SAMF,               // Sampling frequency
+    RECT,               // Recording time
+    SLEEP,              // Sleep time
+    DATE_RANGE,         // Recording date range
+    TIME_OF_DAY,        // Recording time of day
+    DAYS_OF_WEEK,       // Recording days of week
+    DATETIME,           // System Time
+    TIMEZONE,           // Timezone
+    BTPS,               // Bits per sample
+    NUMCH,              // Number of channels
+    GAIN,               // Audio gain
+    LOWER_CUTOFF,       // Lower cutoff frequency
+    UPPER_CUTOFF,       // Upper cutoff frequency
+    FOLDER_STRUCTURE,   // folder structure
+    APPLY,              // Apply settings to flash
+    REBOOT,             // Reboot the device
+    APPLY_REBOOT,       // Apply settings to flash and reboot
+    SD_FORMAT,          // Format the SD card
+    SMS_FREQ,           // SMS upload frequency
+    ASSERT,             // Provides info assert
+    BATTERY_STATUS,     // Provides battery status
+    SIGNAL_QUALITY,     // Provides signal quality
+    STORAGE_FILLED,     // Provides number of bytes filled in SD card
+    LOW_BAT,            // Low battery_indicating voltage
+    NUM_BAT,            // Setting number of battery cells used
+    SEND_STATUS,        // Sends status now
+    AUDIO,              // Audio recording parameters
+    WILDLY,             // Ignore this command
+    VERSION,            // Provides version info
+    ENVIRONMENT_STATUS, // Provides current environment status like temperature
+                        // and humidity
+    LOCATION,           // Set/Get latitude and longitude
+    DEFAULT,            // Set default configuration
+    NUM_CMDS            // Number of Commands
 };
 
 /**
@@ -133,8 +133,7 @@ const char *console_cmd_lookup_table[] = {
     "AUDIO",      // AUDIO
     "Wildly",     // WILDLY
     "VERSION",    // VERSION
-    "TEMP",       // CURRENT_TEMP
-    "HUMID",      // CURRENT_HUMID
+    "ENVSTS",     // ENVIRONMENT_STATUS
     "LOC",        // LOCATION
     "DEFAULT"     // DEFAULT
 };
@@ -188,8 +187,7 @@ const char *console_cmd_description_table[] = {
     "Audio recording parameters",                         // AUDIO
     "Ignore this command",                                // WILDLY
     "Provides the version information",                   // VERSION
-    "Provides current temperature",                       // CURRENT_TEMP
-    "Provides current humidity",                          // CURRENT_HUMID
+    "Provides current environment status like temperature and humidity", // ENVIRONMENT_STATUS
     "Set/Get location (format \"LOC <latitude> <longitude>\")", // LOCATION
     "Sets Default configurations",                              // DEFAULT
 };
@@ -2346,22 +2344,18 @@ static void fw_version_info()
     print_fw_version_information();
 }
 
-static void get_temperature_status()
+/**
+ * @brief Get the environment status object
+ *
+ */
+static void get_environment_status()
 {
     w_hal_dht_init();
     w_hal_dht_get_env_info(shared_glbl.environment_info.temperature_celsius,
                            shared_glbl.environment_info.relative_humidity);
 
-    printf("Current_Temperature: %.2fC\n",
-           shared_glbl.environment_info.temperature_celsius);
-}
-
-static void get_humidity_status()
-{
-    w_hal_dht_init();
-    w_hal_dht_get_env_info(shared_glbl.environment_info.temperature_celsius,
-                           shared_glbl.environment_info.relative_humidity);
-    printf("Current_Humidity: %.2f%%\n",
+    printf("Current_Temperature: %.2fC, Current_Humidity: %.2f%%\n",
+           shared_glbl.environment_info.temperature_celsius,
            shared_glbl.environment_info.relative_humidity);
 }
 
@@ -2799,12 +2793,8 @@ void new_console_command_handler(const char *p_cmd, uint32_t length)
             fw_version_info();
             break;
 
-        case console_config_cmd_t::CURRENT_TEMP:
-            get_temperature_status();
-            break;
-
-        case console_config_cmd_t::CURRENT_HUMID:
-            get_humidity_status();
+        case console_config_cmd_t::ENVIRONMENT_STATUS:
+            get_environment_status();
             break;
 
         case console_config_cmd_t::LOCATION:
