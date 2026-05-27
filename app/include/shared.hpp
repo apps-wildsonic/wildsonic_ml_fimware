@@ -168,6 +168,10 @@ struct shared_t
                                                     // formatted on reboot
     int                        send_status_now;     // Flag to set when
                                                     // need to send status
+    int      ble_pairing_window_request_pending;    // Flag to request opening
+                                                    // BLE connectable window
+    uint32_t ble_pairing_window_request_seconds;    // Requested window length
+                                                    // in seconds
 };
 
 struct shared_buffers_t

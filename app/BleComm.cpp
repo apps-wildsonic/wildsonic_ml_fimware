@@ -14,14 +14,28 @@
 
 #include <ctype.h>
 #include <stdarg.h>
+#include <stdio.h>
 #include <string.h>
 
 static const uint32_t MAX_UART_CMD_LEN = 80; // Maximum length of command
                                              // received over BLE UART
+static const size_t   MAX_BLE_ADVERTISED_NAME_LENGTH = 12;
+static const char     BLE_NAME_PREFIX[]              = "WS:";
+static const char     BLE_NAME_FALLBACK_NAME[]       = "XXX";
+static const char     BLE_NAME_FALLBACK_SN[]         = "00";
 static const uint32_t BLE_INIT_MAX_ATTEMPTS =
     10; // maximum AT handshake retries
-static const uint32_t    BLE_SLEEP_MAX_ATTEMPTS = 10; // maximum sleep retries
-static const uint32_t    BLE_CMD_DELAY_MS = 100; // delay between AT commands
+static const uint32_t BLE_SLEEP_MAX_ATTEMPTS = 10;  // maximum sleep retries
+static const uint32_t BLE_CMD_DELAY_MS       = 100; // delay between AT commands
+static const uint32_t BLE_CMD_RESET_DELAY_MS =
+    500; // delay after reset command to allow BLE module to reboot
+static const uint32_t    BLE_WAKE_MAX_ATTEMPTS       = 5;
+static const uint32_t    BLE_PAIR_WINDOW_MAX_SECONDS = 600;
+static const uint32_t    BLE_CMD_TIMEOUT_MS          = 150;
+static const uint32_t    BLE_RESET_TIMEOUT_MS        = 700;
+static const uint32_t    BLE_COOLDOWN_MS             = 250;
+
+static volatile uint8_t  ble_init_complete           = 0;
 
 extern const char *const fw_version;
 extern const char *const git_branch;
@@ -37,8 +51,43 @@ static volatile uint8_t ble_connection_flag =
     0; // Flag to indicate if BLE connection is established
 static volatile uint8_t ble_wake_flag =
     0; // Flag to indicate if BLE module is in sleep mode
+static volatile uint8_t  ble_lock_request_pending  = 0;
+static uint8_t           ble_pairing_window_active = 0;
+static w_hal_rtc_time_st ble_pairing_window_end_time;
+static volatile uint8_t  ble_evt_ok    = 0;
+static volatile uint8_t  ble_evt_wake  = 0;
+static volatile uint8_t  ble_evt_sleep = 0;
 static uint16_t ble_uart_char_cnt = 0; // Counter for tracking command length
 static uint16_t ble_uart_cmd_len  = 0; // Variable to track command length
+
+enum class BleSupervisorState : uint8_t
+{
+    IDLE,
+    WAIT_WAKE,
+    WAIT_ADTY_ACK,
+    WAIT_RESET_WAKE,
+    WAIT_SLEEP_ACK,
+    COOLDOWN
+};
+
+enum class BleConnectabilityTarget : uint8_t
+{
+    LOCKED,
+    UNLOCKED
+};
+
+struct BleSupervisor
+{
+    BleSupervisorState      state;
+    BleConnectabilityTarget target;
+    uint8_t                 target_dirty;
+    uint8_t                 retry_count;
+    uint64_t                deadline_ms;
+    uint64_t                cooldown_until_ms;
+};
+
+static BleSupervisor ble_supervisor =
+    {BleSupervisorState::IDLE, BleConnectabilityTarget::LOCKED, 0, 0, 0, 0};
 
 /**
  * @brief Func to handle incoming character
@@ -51,6 +100,16 @@ static void     new_ble_character_handler(char c);
  * @brief Get device information
  */
 static void     get_device_info();
+static void     set_ble_connectability(bool connectable);
+static void     lock_ble_connectability();
+static void     lock_ble_connectability_blocking_init();
+static void     process_pairing_window_request();
+static void     process_pairing_window_timeout();
+static uint64_t get_ble_ms_tick();
+static void     service_ble_supervisor(bool     event_ok,
+                                       bool     event_wake,
+                                       bool     event_sleep,
+                                       uint64_t now_ms);
 
 /**
  * @brief Printf-style function for BLE UART output
@@ -61,6 +120,14 @@ static void     get_device_info();
  * @return number of characters sent (or 0 on error)
  */
 static int      ble_printf(const char *format, ...);
+/**
+ * @brief Wake BLE module by sending "AT" and waiting for an "OK" response.
+ *
+ * @param attempts maximum retries
+ * @return true if module wakes
+ * @return false on timeout
+ */
+static bool     wake_ble_module(uint32_t attempts);
 
 /**
  * @brief Reset procedure for console commands: clear counter and command buffer
@@ -74,11 +141,349 @@ static void     reset_ble_cmd()
 }
 
 /**
+ * @brief Monotonic milliseconds used by non-blocking BLE FSM timeouts.
+ */
+static uint64_t get_ble_ms_tick()
+{
+    w_hal_rtc_time_st now;
+    w_hal_rtc_get_time(now);
+    return (static_cast<uint64_t>(now.time_seconds) * 1000ULL) +
+           static_cast<uint64_t>(now.time_nanoseconds / 1000000ULL);
+}
+
+/**
+ * @brief Non-blocking BLE connectability supervisor.
+ */
+static void service_ble_supervisor(bool     event_ok,
+                                   bool     event_wake,
+                                   bool     event_sleep,
+                                   uint64_t now_ms)
+{
+    if ((ble_connection_flag == 1) &&
+        (ble_supervisor.state != BleSupervisorState::IDLE))
+    {
+        ble_supervisor.state        = BleSupervisorState::IDLE;
+        ble_supervisor.retry_count  = 0;
+        ble_supervisor.target_dirty = 0;
+        return;
+    }
+
+    switch (ble_supervisor.state)
+    {
+        case BleSupervisorState::IDLE:
+            if (ble_connection_flag == 1 || ble_supervisor.target_dirty == 0 ||
+                now_ms < ble_supervisor.cooldown_until_ms)
+            {
+                return;
+            }
+
+            ble_supervisor.retry_count = 0;
+            if (ble_wake_flag == 0)
+            {
+                ble_printf("AT\r\n");
+                ble_supervisor.state       = BleSupervisorState::WAIT_WAKE;
+                ble_supervisor.deadline_ms = now_ms + BLE_CMD_TIMEOUT_MS;
+            }
+            else
+            {
+                ble_printf((ble_supervisor.target ==
+                            BleConnectabilityTarget::UNLOCKED) ?
+                               "AT+ADTY0\r\n" :
+                               "AT+ADTY2\r\n");
+                ble_supervisor.state       = BleSupervisorState::WAIT_ADTY_ACK;
+                ble_supervisor.deadline_ms = now_ms + BLE_CMD_TIMEOUT_MS;
+            }
+            break;
+
+        case BleSupervisorState::WAIT_WAKE:
+            if ((ble_wake_flag == 1) || event_ok || event_wake)
+            {
+                ble_printf((ble_supervisor.target ==
+                            BleConnectabilityTarget::UNLOCKED) ?
+                               "AT+ADTY0\r\n" :
+                               "AT+ADTY2\r\n");
+                ble_supervisor.state       = BleSupervisorState::WAIT_ADTY_ACK;
+                ble_supervisor.retry_count = 0;
+                ble_supervisor.deadline_ms = now_ms + BLE_CMD_TIMEOUT_MS;
+            }
+            else if (now_ms >= ble_supervisor.deadline_ms)
+            {
+                if (ble_supervisor.retry_count < BLE_WAKE_MAX_ATTEMPTS)
+                {
+                    ble_supervisor.retry_count++;
+                    ble_printf("AT\r\n");
+                    ble_supervisor.deadline_ms = now_ms + BLE_CMD_TIMEOUT_MS;
+                }
+                else
+                {
+                    ble_supervisor.state = BleSupervisorState::COOLDOWN;
+                    ble_supervisor.cooldown_until_ms = now_ms + BLE_COOLDOWN_MS;
+                }
+            }
+            break;
+
+        case BleSupervisorState::WAIT_ADTY_ACK:
+            if (event_ok || event_wake)
+            {
+                ble_printf("AT+RESET\r\n");
+                ble_wake_flag        = 0;
+                ble_supervisor.state = BleSupervisorState::WAIT_RESET_WAKE;
+                ble_supervisor.retry_count = 0;
+                ble_supervisor.deadline_ms = now_ms + BLE_RESET_TIMEOUT_MS;
+            }
+            else if (now_ms >= ble_supervisor.deadline_ms)
+            {
+                if (ble_supervisor.retry_count < BLE_WAKE_MAX_ATTEMPTS)
+                {
+                    ble_supervisor.retry_count++;
+                    ble_printf((ble_supervisor.target ==
+                                BleConnectabilityTarget::UNLOCKED) ?
+                                   "AT+ADTY0\r\n" :
+                                   "AT+ADTY2\r\n");
+                    ble_supervisor.deadline_ms = now_ms + BLE_CMD_TIMEOUT_MS;
+                }
+                else
+                {
+                    ble_supervisor.state = BleSupervisorState::COOLDOWN;
+                    ble_supervisor.cooldown_until_ms = now_ms + BLE_COOLDOWN_MS;
+                }
+            }
+            break;
+
+        case BleSupervisorState::WAIT_RESET_WAKE:
+            if ((ble_wake_flag == 1) || event_wake)
+            {
+                if (ble_supervisor.target == BleConnectabilityTarget::LOCKED)
+                {
+                    ble_printf("AT+SLEEP\r\n");
+                    ble_supervisor.state = BleSupervisorState::WAIT_SLEEP_ACK;
+                    ble_supervisor.retry_count = 0;
+                    ble_supervisor.deadline_ms = now_ms + BLE_CMD_TIMEOUT_MS;
+                }
+                else
+                {
+                    ble_supervisor.target_dirty = 0;
+                    ble_supervisor.state        = BleSupervisorState::IDLE;
+                }
+            }
+            else if (now_ms >= ble_supervisor.deadline_ms)
+            {
+                if (ble_supervisor.retry_count < BLE_WAKE_MAX_ATTEMPTS)
+                {
+                    ble_supervisor.retry_count++;
+                    ble_printf("AT\r\n");
+                    ble_supervisor.deadline_ms = now_ms + BLE_CMD_TIMEOUT_MS;
+                }
+                else
+                {
+                    ble_supervisor.state = BleSupervisorState::COOLDOWN;
+                    ble_supervisor.cooldown_until_ms = now_ms + BLE_COOLDOWN_MS;
+                }
+            }
+            break;
+
+        case BleSupervisorState::WAIT_SLEEP_ACK:
+            if ((ble_wake_flag == 0) || event_sleep)
+            {
+                ble_supervisor.target_dirty = 0;
+                ble_supervisor.state        = BleSupervisorState::IDLE;
+            }
+            else if (now_ms >= ble_supervisor.deadline_ms)
+            {
+                if (ble_supervisor.retry_count < BLE_SLEEP_MAX_ATTEMPTS)
+                {
+                    ble_supervisor.retry_count++;
+                    ble_printf("AT+SLEEP\r\n");
+                    ble_supervisor.deadline_ms = now_ms + BLE_CMD_TIMEOUT_MS;
+                }
+                else
+                {
+                    ble_supervisor.state = BleSupervisorState::COOLDOWN;
+                    ble_supervisor.cooldown_until_ms = now_ms + BLE_COOLDOWN_MS;
+                }
+            }
+            break;
+
+        case BleSupervisorState::COOLDOWN:
+            if (now_ms >= ble_supervisor.cooldown_until_ms)
+            {
+                ble_supervisor.state       = BleSupervisorState::IDLE;
+                ble_supervisor.retry_count = 0;
+            }
+            break;
+    }
+}
+
+/**
+ * @brief Set target BLE connectability mode for background FSM service.
+ *
+ * @param connectable true to allow connections, false to lock
+ */
+static void set_ble_connectability(bool connectable)
+{
+    if (ble_connection_flag == 1)
+    {
+        return;
+    }
+
+    ble_supervisor.target = connectable ? BleConnectabilityTarget::UNLOCKED :
+                                          BleConnectabilityTarget::LOCKED;
+    ble_supervisor.target_dirty = 1;
+    if (ble_supervisor.state != BleSupervisorState::IDLE)
+    {
+        ble_supervisor.state       = BleSupervisorState::IDLE;
+        ble_supervisor.retry_count = 0;
+    }
+}
+
+/**
+ * @brief Lock BLE connectability and clear open pairing window state.
+ * Non-blocking: schedules lock for background FSM servicing.
+ */
+static void lock_ble_connectability()
+{
+    ble_pairing_window_active = 0;
+    set_ble_connectability(false);
+    printf("BLE Access: LOCKED\n");
+}
+
+/**
+ * @brief Blocking lock helper used during boot-time init only.
+ */
+static void lock_ble_connectability_blocking_init()
+{
+    ble_pairing_window_active        = 0;
+    const uint32_t LOCK_MAX_ATTEMPTS = 5;
+
+    for (uint32_t attempt = 0; attempt < LOCK_MAX_ATTEMPTS; attempt++)
+    {
+        if (ble_connection_flag == 1)
+        {
+            break;
+        }
+
+        if (ble_wake_flag == 0)
+        {
+            for (uint32_t wake_attempt = 0;
+                 wake_attempt < BLE_WAKE_MAX_ATTEMPTS;
+                 wake_attempt++)
+            {
+                ble_printf("AT\r\n");
+                w_hal_system_delay_ms(BLE_CMD_DELAY_MS);
+                if (ble_wake_flag == 1)
+                {
+                    break;
+                }
+            }
+        }
+
+        if (ble_wake_flag == 0)
+        {
+            w_hal_system_delay_ms(BLE_CMD_RESET_DELAY_MS);
+            continue;
+        }
+
+        ble_printf("AT+ADTY2\r\n");
+        w_hal_system_delay_ms(BLE_CMD_DELAY_MS);
+
+        ble_printf("AT+RESET\r\n");
+        ble_wake_flag = 0;
+        w_hal_system_delay_ms(BLE_CMD_RESET_DELAY_MS);
+
+        for (uint32_t wake_attempt = 0; wake_attempt < BLE_WAKE_MAX_ATTEMPTS;
+             wake_attempt++)
+        {
+            if (ble_wake_flag == 1)
+            {
+                break;
+            }
+            ble_printf("AT\r\n");
+            w_hal_system_delay_ms(BLE_CMD_DELAY_MS);
+        }
+
+        if (ble_wake_flag == 1)
+        {
+            break;
+        }
+    }
+}
+
+/**
+ * @brief Process requested pairing window from console core.
+ */
+static void process_pairing_window_request()
+{
+    if (ble_init_complete == 0) // ADD: ignore requests during init
+    {
+        shared_glbl.ble_pairing_window_request_pending = 0;
+        return;
+    }
+    if (shared_glbl.ble_pairing_window_request_pending == 0)
+    {
+        return;
+    }
+
+    uint32_t window_seconds = shared_glbl.ble_pairing_window_request_seconds;
+    shared_glbl.ble_pairing_window_request_pending = 0;
+
+    if (window_seconds == 0)
+    {
+        window_seconds = BLE_PAIR_WINDOW_DEFAULT_SECONDS;
+    }
+    else if (window_seconds > BLE_PAIR_WINDOW_MAX_SECONDS)
+    {
+        window_seconds = BLE_PAIR_WINDOW_MAX_SECONDS;
+    }
+
+    if (ble_connection_flag == 1)
+    {
+        ble_pairing_window_active = 0;
+        return;
+    }
+
+    // If a relock is pending from a prior disconnect event, this explicit
+    // open request should take precedence.
+    ble_lock_request_pending = 0;
+    set_ble_connectability(true);
+    if (ble_connection_flag == 1)
+    {
+        ble_pairing_window_active = 0;
+        return;
+    }
+
+    w_hal_rtc_time_st now;
+    w_hal_rtc_get_time(now);
+    ble_pairing_window_end_time = now;
+    ble_pairing_window_end_time += w_hal_rtc_time_delta_st(window_seconds, 0);
+    ble_pairing_window_active = 1;
+    printf("BLE Access: UNLOCKED (%u s)\n", window_seconds);
+}
+
+/**
+ * @brief Auto-lock BLE when pairing window timeout has elapsed.
+ */
+static void process_pairing_window_timeout()
+{
+    if ((ble_pairing_window_active == 0) || (ble_connection_flag == 1))
+    {
+        return;
+    }
+
+    w_hal_rtc_time_st now;
+    w_hal_rtc_get_time(now);
+    if (now >= ble_pairing_window_end_time)
+    {
+        lock_ble_connectability();
+    }
+}
+
+/**
  * @brief Initialize BLE communication
  */
 void ble_init()
 {
     reset_ble_cmd();
+    char          ble_advertised_name[MAX_BLE_ADVERTISED_NAME_LENGTH + 1] = "";
 
     // Initialize UART_0 for BLE communication and register the callback for
     // incoming characters
@@ -107,10 +512,113 @@ void ble_init()
     }
 
     // 2. Set device name once BLE module acknowledges handshake.
-    ble_printf("AT+NAMEWildsonic\r\n");
+    {
+        const char *p_name   = DeviceConfig::p_page->device_name;
+        const char *p_sn     = DeviceConfig::p_page->serial_number;
+        size_t      name_len = strlen(p_name);
+        size_t      sn_len   = strlen(p_sn);
+        bool        name_valid =
+            (name_len > 0) && (name_len <= MAX_DEVICE_NAME_LENGTH);
+        bool sn_valid = (sn_len > 0) && (sn_len <= MAX_SERIAL_NUMBER_LENGTH);
+
+        for (size_t i = 0; name_valid && (i < name_len); i++)
+        {
+            if (!isalnum(static_cast<unsigned char>(p_name[i])))
+            {
+                name_valid = false;
+            }
+        }
+
+        for (size_t i = 0; sn_valid && (i < sn_len); i++)
+        {
+            if (!isalnum(static_cast<unsigned char>(p_sn[i])))
+            {
+                sn_valid = false;
+            }
+        }
+
+        if (!name_valid)
+        {
+            p_name   = BLE_NAME_FALLBACK_NAME;
+            name_len = strlen(p_name);
+        }
+
+        if (!sn_valid)
+        {
+            p_sn   = BLE_NAME_FALLBACK_SN;
+            sn_len = strlen(p_sn);
+        }
+
+        if ((name_len == 0) && (sn_len == 0))
+        {
+            snprintf(ble_advertised_name,
+                     sizeof(ble_advertised_name),
+                     "%s%s-%s",
+                     BLE_NAME_PREFIX,
+                     BLE_NAME_FALLBACK_NAME,
+                     BLE_NAME_FALLBACK_SN);
+        }
+        else if (name_len == 0)
+        {
+            snprintf(ble_advertised_name,
+                     sizeof(ble_advertised_name),
+                     "%s%s-%s",
+                     BLE_NAME_PREFIX,
+                     BLE_NAME_FALLBACK_NAME,
+                     p_sn);
+        }
+        else if (sn_len == 0)
+        {
+            snprintf(ble_advertised_name,
+                     sizeof(ble_advertised_name),
+                     "%s%s-%s",
+                     BLE_NAME_PREFIX,
+                     p_name,
+                     BLE_NAME_FALLBACK_SN);
+        }
+        else
+        {
+            snprintf(ble_advertised_name,
+                     sizeof(ble_advertised_name),
+                     "%s%s-%s",
+                     BLE_NAME_PREFIX,
+                     p_name,
+                     p_sn);
+        }
+    }
+
+    if (strlen(ble_advertised_name) > MAX_BLE_ADVERTISED_NAME_LENGTH)
+    {
+        printf("BLE init: failed to build BLE name\n");
+        return;
+    }
+
+    if (ble_printf("AT+NAME%s\r\n", ble_advertised_name) < 0)
+    {
+        printf("BLE init: failed to send BLE name command\n");
+        return;
+    }
     w_hal_system_delay_ms(BLE_CMD_DELAY_MS);
 
-    // 3. Put device in sleep mode after configuration.
+    if (ble_printf("AT+RESET\r\n") < 0)
+    {
+        printf("BLE init: failed to send reset command\n");
+        return;
+    }
+    w_hal_system_delay_ms(BLE_CMD_RESET_DELAY_MS);
+
+    // After reset, force a fresh wake handshake before entering sleep.
+    ble_wake_flag = 0;
+    if (!wake_ble_module(BLE_INIT_MAX_ATTEMPTS))
+    {
+        printf(
+            "BLE init: no AT response after reset; skipping sleep command\n");
+        return;
+    }
+
+    // 3. Start in locked mode: visible, not connectable.
+    lock_ble_connectability_blocking_init();
+    // 4. Put device in sleep mode after configuration.
     uint32_t sleep_attempts = 0;
     while ((ble_wake_flag == 1) && (sleep_attempts < BLE_SLEEP_MAX_ATTEMPTS))
     {
@@ -125,6 +633,30 @@ void ble_init()
                "continuing in best-effort mode\n",
                sleep_attempts);
     }
+
+    // Add an extra settling delay before marking init complete, so any
+    // late OK+WAKE from the AT+RESET in lock_ble_connectability_blocking_init()
+    // already arrived and been absorbed before the TaskManager::run_loop()
+    // starts processing pairing window requests.
+    w_hal_system_delay_ms(BLE_CMD_RESET_DELAY_MS);
+
+    ble_init_complete = 1;
+}
+
+static bool wake_ble_module(uint32_t attempts)
+{
+    uint32_t handshake_attempts = 0;
+    while ((ble_wake_flag == 0) && (handshake_attempts < attempts))
+    {
+        if (ble_printf("AT\r\n") < 0)
+        {
+            return false;
+        }
+        w_hal_system_delay_ms(BLE_CMD_DELAY_MS);
+        handshake_attempts++;
+    }
+
+    return (ble_wake_flag == 1);
 }
 
 /**
@@ -134,14 +666,35 @@ void ble_init()
  */
 void update_ble_status()
 {
-    if (ble_connection_flag == 0)
+    const uint64_t now_ms      = get_ble_ms_tick();
+    const bool     event_ok    = (ble_evt_ok != 0);
+    const bool     event_wake  = (ble_evt_wake != 0);
+    const bool     event_sleep = (ble_evt_sleep != 0);
+    ble_evt_ok                 = 0;
+    ble_evt_wake               = 0;
+    ble_evt_sleep              = 0;
+
+    if ((ble_lock_request_pending == 1) && (ble_connection_flag == 0))
+    {
+        ble_lock_request_pending = 0;
+        lock_ble_connectability();
+    }
+
+    process_pairing_window_request();
+    process_pairing_window_timeout();
+
+    if ((ble_connection_flag == 0) && (ble_pairing_window_active == 0))
     {
         if (ble_wake_flag == 1)
         {
-            ble_printf("AT+SLEEP\r\n");
-            w_hal_system_delay_ms(BLE_CMD_DELAY_MS);
+            // If module wakes while it should be locked, force an ADTY2+RESET
+            // transaction and then sleep in the background FSM.
+            ble_supervisor.target       = BleConnectabilityTarget::LOCKED;
+            ble_supervisor.target_dirty = 1;
         }
     }
+
+    service_ble_supervisor(event_ok, event_wake, event_sleep, now_ms);
 }
 
 /**
@@ -200,6 +753,7 @@ static void get_device_info()
                shared_glbl.power_mgmt_info.voltage,
                shared_glbl.power_mgmt_info.current,
                shared_glbl.power_mgmt_info.remaining_capacity);
+    w_hal_system_delay_ms(100);
     ble_printf("FULLBATT %d, REMTIME %d, AVGPWR %d\r\n",
                shared_glbl.power_mgmt_info.full_charge_capacity,
                shared_glbl.power_mgmt_info.time_to_empty,
@@ -231,6 +785,7 @@ static void get_device_info()
     w_hal_system_delay_ms(100);
     ble_printf("TIMEZONE %c%02d:%02d\r\n", time_zone_sign, tz_hour, tz_min);
     w_hal_system_delay_ms(100);
+
     ble_printf("DATERANGE %04d/%02d/%02d-%04d/%02d/%02d\r\n",
                TIME_BASE_YEAR +
                    static_cast<uint32_t>(DeviceConfig::p_page->start_date.year),
@@ -314,6 +869,40 @@ static void get_device_info()
 }
 
 /**
+ * @brief Get Status information
+ */
+static void get_status_info()
+{
+    // Storage Status
+    ble_printf("SDUSED %lld, SDCAP %lld\r\n",
+               shared_glbl.storage_info.total_bytes_written,
+               shared_glbl.storage_info.total_sd_card_capacity);
+    w_hal_system_delay_ms(100);
+
+    // Power management status
+    ble_printf("VBATT %d, CBATT %d, REMBATT %d\r\n",
+               shared_glbl.power_mgmt_info.voltage,
+               shared_glbl.power_mgmt_info.current,
+               shared_glbl.power_mgmt_info.remaining_capacity);
+    w_hal_system_delay_ms(100);
+    ble_printf("FULLBATT %d, REMTIME %d, AVGPWR %d\r\n",
+               shared_glbl.power_mgmt_info.full_charge_capacity,
+               shared_glbl.power_mgmt_info.time_to_empty,
+               shared_glbl.power_mgmt_info.average_power);
+
+    w_hal_system_delay_ms(100);
+
+    // Environmental status
+    w_hal_dht_init();
+    w_hal_dht_get_env_info(shared_glbl.environment_info.temperature_celsius,
+                           shared_glbl.environment_info.relative_humidity);
+
+    ble_printf("TEMP %.2f, HUMID %.2f\r\n",
+               shared_glbl.environment_info.temperature_celsius,
+               shared_glbl.environment_info.relative_humidity);
+    w_hal_system_delay_ms(100);
+}
+/**
  * @brief Printf-style output for BLE UART
  * Formats a string like printf and sends it over BLE UART
  *
@@ -387,12 +976,22 @@ static void new_ble_character_handler(char c)
     else if ((c == '\r') || (ble_uart_char_cnt == MAX_UART_CMD_LEN - 1))
     {
         uart_ble_cmd[ble_uart_char_cnt] = '\0';
+        const bool is_ok_prefix         = (strncmp(uart_ble_cmd, "OK", 2) == 0);
+
+        // HM-10 returns several command-specific OK variants (e.g. OK+Set:0).
+        // Treat any "OK..." line as a generic command acknowledgment for the
+        // FSM.
+        if (is_ok_prefix)
+        {
+            ble_evt_ok = 1;
+        }
 
         if (strcmp(uart_ble_cmd, "OK") == 0)
         {
             LOG_MSG(TraceFile::BLE_COMM_CPP,
                     "Received OK response from BLE module\n");
             ble_wake_flag = 1;
+            ble_evt_ok    = 1;
         }
         else if ((strcmp(uart_ble_cmd, "OK+SLEEP") == 0))
         {
@@ -400,6 +999,7 @@ static void new_ble_character_handler(char c)
                     "Received OK+SLEEP response from BLE module, module is "
                     "entering sleep\n");
             ble_wake_flag = 0;
+            ble_evt_sleep = 1;
         }
         else if (strcmp(uart_ble_cmd, "OK+WAKE") == 0)
         {
@@ -407,19 +1007,26 @@ static void new_ble_character_handler(char c)
                     "Received OK+WAKE response from BLE module, module is "
                     "waking up\n");
             ble_wake_flag = 1;
+            ble_evt_wake  = 1;
         }
         else if (strcmp(uart_ble_cmd, "OK+LOST") == 0)
         {
             LOG_MSG(TraceFile::BLE_COMM_CPP,
                     "Received OK+LOST response from BLE module, module is "
                     "disconnected\n");
-            ble_connection_flag = 0;
+            ble_connection_flag                            = 0;
+            ble_pairing_window_active                      = 0;
+            ble_lock_request_pending                       = 1;
+            shared_glbl.ble_pairing_window_request_pending = 0;
         }
         else if (strcmp(uart_ble_cmd, "OK+CONN") == 0)
         {
             LOG_MSG(TraceFile::BLE_COMM_CPP,
                     "Received OK+CONN response from BLE module, module is "
                     "connected\n");
+            ble_connection_flag                            = 1;
+            ble_pairing_window_active                      = 0;
+            shared_glbl.ble_pairing_window_request_pending = 0;
         }
         else if (strcmp(uart_ble_cmd, "GET_DEV_INFO") == 0)
         {
@@ -427,6 +1034,15 @@ static void new_ble_character_handler(char c)
                     "Received GET_DEV_INFO command over BLE UART\n");
             w_hal_system_delay(2);
             get_device_info();
+            ble_connection_flag = 1;
+            ble_wake_flag       = 1;
+        }
+        else if (strcmp(uart_ble_cmd, "GET_STATUS_INFO") == 0)
+        {
+            LOG_MSG(TraceFile::BLE_COMM_CPP,
+                    "Received GET_STATUS command over BLE UART\n");
+            w_hal_system_delay(2);
+            get_status_info();
             ble_connection_flag = 1;
             ble_wake_flag       = 1;
         }

@@ -1,6 +1,7 @@
 abortable
 adc
 addr
+ADTY
 ai
 airtel
 api
@@ -16,6 +17,7 @@ binpack
 biquad
 bitwise
 ble
+BLEPAIR
 bool
 boolean
 bootloader
@@ -55,6 +57,7 @@ codec
 coeff
 comparator
 config
+connectability
 cpin
 cpu
 crc
@@ -100,6 +103,7 @@ fldr
 fmt
 fs
 FsFile
+FSM
 fsmem
 fthr
 func
@@ -200,6 +204,7 @@ qpi
 qspi
 quantized
 rect
+relock
 req
 riff
 riscv

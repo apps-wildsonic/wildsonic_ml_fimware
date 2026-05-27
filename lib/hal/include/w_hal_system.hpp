@@ -168,4 +168,12 @@ void          w_hal_system_get_device_info(char *  device_id,
  */
 void          w_hal_system_teardown();
 
+/**
+ * @brief Check if the LED status button is currently being held down
+ *        and has been held for at least the specified number of seconds.
+ *
+ * @param seconds minimum hold duration to check
+ * @return true if button is physically pressed AND held >= seconds
+ */
+bool          w_hal_system_is_button_held_for(uint32_t seconds);
 #endif // LIB_HAL_INCLUDE_W_HAL_SYSTEM_HPP

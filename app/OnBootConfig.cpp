@@ -32,6 +32,7 @@ enum class sd_device_config_cmd_t : uint32_t
     SLEEP,          // Sleep time
     DATERANGE,      // Recording date range
     TIMEOFDAY,      // Recording time of day
+    TIMEOFDAY_0,    // Recording time of day
     TIMEOFDAY_1,    // Recording time of day
     TIMEOFDAY_2,    // Recording time of day
     TIMEOFDAY_3,    // Recording time of day
@@ -41,7 +42,6 @@ enum class sd_device_config_cmd_t : uint32_t
     TIMEOFDAY_7,    // Recording time of day
     TIMEOFDAY_8,    // Recording time of day
     TIMEOFDAY_9,    // Recording time of day
-    TIMEOFDAY_10,   // Recording time of day
     DAYSOFWEEK,     // Recording days of week
     BTPS,           // Bits per sample
     NUMCH,          // Number of channels
@@ -70,6 +70,7 @@ const char *config_cmd_lookup_table[] = {
     "sleep_interval",         // SLEEP
     "date_range",             // DATERANGE
     "time_of_day",            // TIMEOFDAY
+    "time_of_day_0",          // TIMEOFDAY_0
     "time_of_day_1",          // TIMEOFDAY_1
     "time_of_day_2",          // TIMEOFDAY_2
     "time_of_day_3",          // TIMEOFDAY_3
@@ -79,7 +80,6 @@ const char *config_cmd_lookup_table[] = {
     "time_of_day_7",          // TIMEOFDAY_7
     "time_of_day_8",          // TIMEOFDAY_8
     "time_of_day_9",          // TIMEOFDAY_9
-    "time_of_day_10",         // TIMEOFDAY_10
     "days_of_week",           // DAYSOFWEEK
     "bits_per_sample",        // BTPS
     "number_of_channels",     // NUMCH
@@ -395,10 +395,11 @@ static void create_config_status_file()
             }
             case sd_device_config_cmd_t::TIMEOFDAY:
             {
-                // TIMEOFDAY and TIMEOFDAY_1 are the same. No need to print
+                // TIMEOFDAY and TIMEOFDAY_0 are the same. No need to print
                 // TIMEOFDAY again
                 break;
             }
+            case sd_device_config_cmd_t::TIMEOFDAY_0:
             case sd_device_config_cmd_t::TIMEOFDAY_1:
             case sd_device_config_cmd_t::TIMEOFDAY_2:
             case sd_device_config_cmd_t::TIMEOFDAY_3:
@@ -408,13 +409,12 @@ static void create_config_status_file()
             case sd_device_config_cmd_t::TIMEOFDAY_7:
             case sd_device_config_cmd_t::TIMEOFDAY_8:
             case sd_device_config_cmd_t::TIMEOFDAY_9:
-            case sd_device_config_cmd_t::TIMEOFDAY_10:
             {
-                // TIMEOFDAY and TIMEOFDAY_1 are the same. No need to print
+                // TIMEOFDAY and TIMEOFDAY_0 are the same. No need to print
                 // TIMEOFDAY again
                 const int index =
                     cmd_id -
-                    static_cast<int>(sd_device_config_cmd_t::TIMEOFDAY_1);
+                    static_cast<int>(sd_device_config_cmd_t::TIMEOFDAY_0);
 
                 if (!DeviceConfig::is_valid_time_of_day_range(
                         DeviceConfig::p_page->time_of_day_range[index]))
@@ -723,6 +723,7 @@ static uint32_t extract_command(const char *p_command,
                 break;
             }
 
+            case sd_device_config_cmd_t::TIMEOFDAY_0:
             case sd_device_config_cmd_t::TIMEOFDAY_1:
             case sd_device_config_cmd_t::TIMEOFDAY_2:
             case sd_device_config_cmd_t::TIMEOFDAY_3:
@@ -732,14 +733,13 @@ static uint32_t extract_command(const char *p_command,
             case sd_device_config_cmd_t::TIMEOFDAY_7:
             case sd_device_config_cmd_t::TIMEOFDAY_8:
             case sd_device_config_cmd_t::TIMEOFDAY_9:
-            case sd_device_config_cmd_t::TIMEOFDAY_10:
             {
                 snprintf(
                     p_out_buffer,
                     buffer_length,
                     "TIMEOFDAY %d ",
                     static_cast<int>(cmd_id) -
-                        static_cast<int>(sd_device_config_cmd_t::TIMEOFDAY_1));
+                        static_cast<int>(sd_device_config_cmd_t::TIMEOFDAY_0));
                 break;
             }
 

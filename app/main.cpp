@@ -232,6 +232,8 @@ static void initialize()
     shared_glbl.storage_info.seconds_recorded_since_boot = 0;
     DeviceConfig::p_page->latitude_e7  = INVALID_LOCATION_COORDINATE;
     DeviceConfig::p_page->longitude_e7 = INVALID_LOCATION_COORDINATE;
+    shared_glbl.ble_pairing_window_request_pending = 0;
+    shared_glbl.ble_pairing_window_request_seconds = 0;
     memset(shared_glbl.core_init_done, 0, sizeof(shared_glbl.core_init_done));
     memset(shared_glbl.core_tasks_done, 0, sizeof(shared_glbl.core_tasks_done));
     memset(shared_glbl.core_shut_done, 0, sizeof(shared_glbl.core_shut_done));

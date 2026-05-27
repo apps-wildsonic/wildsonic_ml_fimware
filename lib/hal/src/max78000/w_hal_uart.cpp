@@ -53,7 +53,6 @@ const mxc_gpio_cfg_t gpio_cfg_uart2_flow         = gpio_cfg_uart2_flow_disable;
 
 #endif
 
-// #define USE_DMA
 #define BLE_UART_CHANNEL 0
 
 /**

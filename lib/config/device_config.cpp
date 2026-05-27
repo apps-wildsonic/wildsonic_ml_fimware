@@ -385,9 +385,7 @@ void DeviceConfig::initialize_config_defaults()
 
     // No serial number, password, or device key until it is assigned during
     // manufacturing.
-    strncpy(p_page->serial_number,
-            "000000000000000",
-            sizeof(p_page->serial_number));
+    strncpy(p_page->serial_number, "0", sizeof(p_page->serial_number));
 
     strncpy(p_page->device_password, "", sizeof(p_page->device_password));
     strncpy(p_page->sms_key, "", sizeof(p_page->sms_key));

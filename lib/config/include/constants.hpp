@@ -103,8 +103,11 @@ static constexpr uint32_t MAX_SERVER_POST_ROUTE_LENGTH  = 64; // Max server post
 static constexpr uint32_t MAX_SMS_KEYWORD_LENGTH        = 16; // Max SMS keyword
                                                               // length
 
-static constexpr uint32_t MAX_SERIAL_NUMBER_LENGTH      = 16; // Max serial
-                                                              // number length
+static constexpr uint32_t MAX_SERIAL_NUMBER_LENGTH      = 2; // Max serial
+                                                             // number length
+
+static constexpr uint32_t MAX_DEVICE_NAME_LENGTH        = 6; // Max device name
+                                                             // length
 
 static constexpr uint32_t MAX_PASSWORD_LENGTH           = 64; // Max password
                                                               // length
@@ -126,13 +129,17 @@ static constexpr uint32_t LOW_BATTERY_RESTORE_VOLTAGE = 2900; // Voltage in mV
 static constexpr uint32_t DEFAULT_NUMBER_OF_BATTERY_CELLS = 5; // number of
                                                                // battery cells
 
-static constexpr uint32_t NUM_OF_DAYS_OF_WEEK = 7; // Number of days of week
-
 static constexpr int32_t  INVALID_LOCATION_COORDINATE = INT32_MIN; // Invalid
                                                                    // location
                                                                    // marker
 static constexpr int32_t  LOCATION_COORDINATE_SCALE   = 10000000;  // Degrees *
                                                                    // 1e7
                                                                    // scale
+
+static constexpr uint32_t BLE_PAIR_WINDOW_DEFAULT_SECONDS =
+    30; // Default BLE
+        // pairing window
+        // duration in
+        // seconds
 
 #endif // LIB_CONFIG_CONSTANTS_HPP

@@ -35,6 +35,9 @@ void AdminTask::initialize()
         shared_glbl.power_mgmt_info.voltage / 1000;
     shared_glbl.power_mgmt_info.temperature = 25;
 #endif
+#if __CORE__ == BLE_CORE
+    m_ble_pair_triggered_this_hold = false;
+#endif
 }
 
 /**
@@ -64,11 +67,32 @@ TaskErrorCode AdminTask::run()
     {
         w_hal_system_led_wake();
     }
-#endif // __CORE__ == CORE_0
 
+#endif // __CORE__ == CORE_0
 #if __CORE__ == BLE_CORE
+    // --- 5-second button hold: trigger BLE pairing window ---
+    if (w_hal_system_is_button_held_for(5))
+    {
+        if (!m_ble_pair_triggered_this_hold)
+        {
+            m_ble_pair_triggered_this_hold = true;
+            shared_glbl.ble_pairing_window_request_seconds =
+                BLE_PAIR_WINDOW_DEFAULT_SECONDS; // 30 seconds
+            shared_glbl.ble_pairing_window_request_pending = 1;
+            LOG_MSG(TraceFile::ADMIN_TASK_CPP,
+                    "5s button hold detected: BLE pairing window requested\n");
+        }
+    }
+    else
+    {
+        // Button released or not held long enough — reset the latch
+        // No partial request should linger if button was released early
+        // (request is only valid if the full hold completed)
+        m_ble_pair_triggered_this_hold = false;
+    }
+
     update_ble_status();
-#endif // __CORE__==BLE_CORE
+#endif // __CORE__ == BLE_CORE
 
 #if __CORE__ == PM_CORE
     w_hal_pm_handler();

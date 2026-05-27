@@ -52,6 +52,9 @@ class AdminTask :
                                                               // low battery
                                                               // readings
 #endif
+#if __CORE__ == BLE_CORE
+    bool m_ble_pair_triggered_this_hold;
+#endif
 };
 
 #endif // _ADMIN_TASK_HPP

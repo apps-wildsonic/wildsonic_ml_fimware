@@ -27,18 +27,20 @@
 #include <stdlib.h>
 #include <string.h>
 
-static const uint32_t MAX_UART_CMD_LEN = 80;
-static const double   LATITUDE_LIMIT   = 90.0;
-static const double   LONGITUDE_LIMIT  = 180.0;
-static const double   ZERO_OFFSET      = 0.0;
-static const double   ROUND_OFFSET     = 0.5;
+static const uint32_t MAX_UART_CMD_LEN            = 80;
+static const double   LATITUDE_LIMIT              = 90.0;
+static const double   LONGITUDE_LIMIT             = 180.0;
+static const double   ZERO_OFFSET                 = 0.0;
+static const double   ROUND_OFFSET                = 0.5;
+static const uint32_t BLE_PAIR_WINDOW_MAX_SECONDS = 600;
 
-using date_st                          = DeviceConfig::date_st;
+using date_st                                     = DeviceConfig::date_st;
 
 enum class console_config_cmd_t : uint32_t
 {
     HELP, // Help function to understand console configuration
     SERIAL_NUMBER,
+    DEVICE_NAME,
     PASSWORD,
     SMS_KEYWORD,
     SMS_KEY,
@@ -78,6 +80,7 @@ enum class console_config_cmd_t : uint32_t
     NUM_BAT,            // Setting number of battery cells used
     SEND_STATUS,        // Sends status now
     AUDIO,              // Audio recording parameters
+    BLEPAIR,            // Open BLE pairing/connect window
     WILDLY,             // Ignore this command
     VERSION,            // Provides version info
     ENVIRONMENT_STATUS, // Provides current environment status like temperature
@@ -94,6 +97,7 @@ enum class console_config_cmd_t : uint32_t
 const char *console_cmd_lookup_table[] = {
     "HELP",       // HELP
     "SN",         // SERIAL_NUMBER
+    "DNAME",      // DEVICE_NAME
     "PW",         // PASSWORD
     "SMSKW",      // SMS_KEYWORD
     "SMSKEY",     // SMS_KEY
@@ -133,6 +137,7 @@ const char *console_cmd_lookup_table[] = {
     "NBAT",       // NUM_BAT
     "SENDSTS",    // SEND_STATUS
     "AUDIO",      // AUDIO
+    "BLEPAIR",    // BLEPAIR
     "Wildly",     // WILDLY
     "VERSION",    // VERSION
     "ENVSTS",     // ENVIRONMENT_STATUS
@@ -143,6 +148,7 @@ const char *console_cmd_lookup_table[] = {
 const char *console_cmd_description_table[] = {
     "Display list of commands",                      // HELP
     "Set serial number",                             // SERIAL_NUMBER
+    "Set device name for BLE advertising",           // DEVICE_NAME
     "Set device password for server authentication", // PASSWORD
     "Set sms keyword for manufacturing",             // SMS_KEYWORD
     "Set sms key for manufacturing",                 // SMS_KEY
@@ -187,6 +193,7 @@ const char *console_cmd_description_table[] = {
     "Setting number of battery cells used",               // NUM_BAT
     "Sends Status to the server now",                     // SEND_STATUS
     "Audio recording parameters",                         // AUDIO
+    "Open BLE connect window in seconds (default 30)",    // BLEPAIR
     "Ignore this command",                                // WILDLY
     "Provides the version information",                   // VERSION
     "Provides current environment status like temperature and humidity", // ENVIRONMENT_STATUS
@@ -440,11 +447,72 @@ static void set_value(const char * p_args,
  */
 static void set_serial_number(const char *p_args, const size_t args_length)
 {
+    if (args_length == 0)
+    {
+        printf("\nValue is set to %s\n", DeviceConfig::p_page->serial_number);
+        return;
+    }
+
+    if (args_length > MAX_SERIAL_NUMBER_LENGTH)
+    {
+        printf("\nInvalid value %s\n", p_args);
+        printf("\nValue is set to %s\n", DeviceConfig::p_page->serial_number);
+        return;
+    }
+
+    for (size_t i = 0; i < args_length; i++)
+    {
+        if (!isalnum(static_cast<unsigned char>(p_args[i])))
+        {
+            printf("\nInvalid value %s\n", p_args);
+            printf("\nValue is set to %s\n",
+                   DeviceConfig::p_page->serial_number);
+            return;
+        }
+    }
+
     set_value(p_args,
               args_length,
               DeviceConfig::p_page->serial_number,
               sizeof(DeviceConfig::p_page->serial_number),
-              "[A-Za-z0-9]+");
+              "[0-9]+");
+}
+
+/**@brief Set the Device Name for BLE advertising
+ *
+ * @param p_args arguments to the command
+ * @param args_length number of characters in the arguments
+ */
+static void set_device_name(const char *p_args, const size_t args_length)
+{
+    if (args_length == 0)
+    {
+        printf("\nValue is set to %s\n", DeviceConfig::p_page->device_name);
+        return;
+    }
+
+    if (args_length > MAX_DEVICE_NAME_LENGTH)
+    {
+        printf("\nInvalid value %s\n", p_args);
+        printf("\nValue is set to %s\n", DeviceConfig::p_page->device_name);
+        return;
+    }
+
+    for (size_t i = 0; i < args_length; i++)
+    {
+        if (!isalnum(static_cast<unsigned char>(p_args[i])))
+        {
+            printf("\nInvalid value %s\n", p_args);
+            printf("\nValue is set to %s\n", DeviceConfig::p_page->device_name);
+            return;
+        }
+    }
+
+    set_value(p_args,
+              args_length,
+              DeviceConfig::p_page->device_name,
+              sizeof(DeviceConfig::p_page->device_name),
+              "[A-Za-z]+");
 }
 
 /**
@@ -2361,6 +2429,68 @@ static void get_environment_status()
            shared_glbl.environment_info.relative_humidity);
 }
 
+#if BLE_CORE != INVALID_CORE_NUM
+/**
+ * @brief Request BLE pairing/connect window
+ *
+ * @param p_args arguments to the command
+ * @param args_length number of characters in the arguments
+ */
+static void set_ble_pairing_window(const char *p_args, const size_t args_length)
+{
+    uint32_t window_seconds = BLE_PAIR_WINDOW_DEFAULT_SECONDS;
+
+    if ((p_args != nullptr) && (args_length > 0))
+    {
+        if (args_length >= MAX_UART_CMD_LEN)
+        {
+            printf("\nInvalid value. Use: BLEPAIR [seconds]\n");
+            return;
+        }
+
+        char parse_buffer[MAX_UART_CMD_LEN];
+        memcpy(parse_buffer, p_args, args_length);
+        parse_buffer[args_length] = '\0';
+
+        char *cursor              = parse_buffer;
+        while (isspace(*cursor))
+        {
+            cursor++;
+        }
+
+        if (*cursor == '\0')
+        {
+            printf("\nInvalid value. Use: BLEPAIR [seconds]\n");
+            return;
+        }
+
+        char *end_ptr = nullptr;
+        long  parsed  = strtol(cursor, &end_ptr, 10);
+
+        while ((end_ptr != nullptr) && isspace(*end_ptr))
+        {
+            end_ptr++;
+        }
+
+        if ((end_ptr == cursor) || (end_ptr == nullptr) || (*end_ptr != '\0') ||
+            (parsed <= 0) ||
+            (parsed > static_cast<long>(BLE_PAIR_WINDOW_MAX_SECONDS)))
+        {
+            printf("\nInvalid value. Use: BLEPAIR [1-%u]\n",
+                   BLE_PAIR_WINDOW_MAX_SECONDS);
+            return;
+        }
+
+        window_seconds = static_cast<uint32_t>(parsed);
+    }
+
+    shared_glbl.ble_pairing_window_request_seconds = window_seconds;
+    shared_glbl.ble_pairing_window_request_pending = 1;
+
+    printf("\nBLE pairing window requested for %u seconds\n", window_seconds);
+}
+#endif // BLE_CORE != INVALID_CORE_NUM
+
 /**
  * @brief Parse location coordinates from a string.
  *
@@ -2606,6 +2736,10 @@ void new_console_command_handler(const char *p_cmd, uint32_t length)
             set_serial_number(p_args, args_length);
             break;
 
+        case console_config_cmd_t::DEVICE_NAME:
+            set_device_name(p_args, args_length);
+            break;
+
         case console_config_cmd_t::PASSWORD:
             set_device_password(p_args, args_length);
             break;
@@ -2732,6 +2866,12 @@ void new_console_command_handler(const char *p_cmd, uint32_t length)
         // Command to get battery status information
         case console_config_cmd_t::STORAGE_FILLED:
             get_sd_card_storage_status();
+            break;
+#endif
+
+#if BLE_CORE != INVALID_CORE_NUM
+        case console_config_cmd_t::BLEPAIR:
+            set_ble_pairing_window(p_args, args_length);
             break;
 #endif
 
