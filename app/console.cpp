@@ -82,6 +82,7 @@ enum class console_config_cmd_t : uint32_t
                         // and humidity
     LOCATION,           // Set/Get latitude and longitude
     DEFAULT,            // Set default configuration
+    RTC_RESET,          // Reset RTC time
     NUM_CMDS            // Number of Commands
 };
 
@@ -135,7 +136,8 @@ const char *console_cmd_lookup_table[] = {
     "VERSION",    // VERSION
     "ENVSTS",     // ENVIRONMENT_STATUS
     "LOC",        // LOCATION
-    "DEFAULT"     // DEFAULT
+    "DEFAULT",    // DEFAULT
+    "RTCRST"      // RTC_RESET
 };
 
 const char *console_cmd_description_table[] = {
@@ -190,6 +192,7 @@ const char *console_cmd_description_table[] = {
     "Provides current environment status like temperature and humidity", // ENVIRONMENT_STATUS
     "Set/Get location (format \"LOC <latitude> <longitude>\")", // LOCATION
     "Sets Default configurations",                              // DEFAULT
+    "Reset RTC time to 2025-01-01 00:00:00 UTC"                 // RTC_RESET
 };
 
 // Ensure the length of the string table matches the enum
@@ -2563,6 +2566,38 @@ static void set_default_config()
     printf("\nDefault device configurations are set\n");
 }
 
+#if RTC_CORE != INVALID_CORE_NUM
+/**
+ * @brief Reset the RTC time to 2025-01-01 00:00:00 UTC
+ */
+static void reset_rtc_time()
+{
+    tm reset_tm;
+    // Set the tm structure to 2025-01-01 00:00:00 UTC
+    memset(&reset_tm, 0, sizeof(reset_tm));
+    reset_tm.tm_year = 2025 - static_cast<int>(TIME_BASE_YEAR);
+    reset_tm.tm_mon  = 1 - static_cast<int>(TIME_BASE_MONTH);
+    reset_tm.tm_mday = 1;
+
+    w_hal_rtc_time_st reset_time;
+    reset_time.time_seconds     = w_hal_rtc_timegm(&reset_tm);
+    reset_time.time_nanoseconds = 0;
+
+    wHalErrorCode error         = w_hal_rtc_set_time(reset_time);
+
+    if (error == wHalErrorCode::NO_ERROR)
+    {
+        DeviceConfig::p_page->program_time = reset_time.time_seconds;
+        printf("\nRTC reset to 2025-01-01 00:00:00 UTC\n");
+        printf("\nSend APPLY command and reboot for changes to take effect\n");
+    }
+    else
+    {
+        printf("\nRTC reset failed with error %d\n", static_cast<int>(error));
+    }
+}
+#endif // RTC_CORE != INVALID_CORE_NUM
+
 /**
  * @brief Handling of full command string
  *
@@ -2805,7 +2840,12 @@ void new_console_command_handler(const char *p_cmd, uint32_t length)
         case console_config_cmd_t::DEFAULT:
             set_default_config();
             break;
-
+#if RTC_CORE != INVALID_CORE_NUM
+        // Command to reset RTC time to 2025-01-01 00:00:00 UTC
+        case console_config_cmd_t::RTC_RESET:
+            reset_rtc_time();
+            break;
+#endif
         // Ignore this command
         case console_config_cmd_t::WILDLY:
             break;
