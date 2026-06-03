@@ -2,7 +2,6 @@ abortable
 adc
 addr
 ai
-aic
 airtel
 api
 apn
@@ -146,7 +145,6 @@ LEDs
 loopback
 lpf
 lrclk
-lsb
 lte
 lteq
 mcc
@@ -246,7 +244,6 @@ tcp
 teardown
 Teensy
 timeofday
-TLV
 tm
 tmobile
 todo
