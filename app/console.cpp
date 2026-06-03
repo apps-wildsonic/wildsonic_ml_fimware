@@ -16,6 +16,10 @@
 #include "w_hal_system.hpp"
 #include "w_hal_uart.hpp"
 
+#include "mxc_delay.h"
+#include "w_hal_i2c.hpp"
+#include "w_hal_smbus.hpp"
+
 #include "re.h"
 
 #include <algorithm>
@@ -82,6 +86,7 @@ enum class console_config_cmd_t : uint32_t
                         // and humidity
     LOCATION,           // Set/Get latitude and longitude
     DEFAULT,            // Set default configuration
+    I2C,                // I2C development command
     RTC_RESET,          // Reset RTC time
     NUM_CMDS            // Number of Commands
 };
@@ -137,6 +142,7 @@ const char *console_cmd_lookup_table[] = {
     "ENVSTS",     // ENVIRONMENT_STATUS
     "LOC",        // LOCATION
     "DEFAULT",    // DEFAULT
+    "I2C"         // I2C
     "RTCRST"      // RTC_RESET
 };
 
@@ -192,6 +198,7 @@ const char *console_cmd_description_table[] = {
     "Provides current environment status like temperature and humidity", // ENVIRONMENT_STATUS
     "Set/Get location (format \"LOC <latitude> <longitude>\")", // LOCATION
     "Sets Default configurations",                              // DEFAULT
+    "I2C debugging scan, read/write command",                   // I2C
     "Reset RTC time to 2025-01-01 00:00:00 UTC"                 // RTC_RESET
 };
 
@@ -2599,6 +2606,793 @@ static void reset_rtc_time()
 #endif // RTC_CORE != INVALID_CORE_NUM
 
 /**
+ * @brief Wait for I2C command completion
+ *
+ * @param channel I2C channel
+ * @param read true when waiting for read completion
+ * @return true if command completed
+ */
+static bool wait_i2c_cmd_complete(uint8_t channel, bool read)
+{
+    wHalErrorCode complete_error = read ? wHalErrorCode::I2C_READ_COMPLETE :
+                                          wHalErrorCode::I2C_WRITE_COMPLETE;
+    wHalErrorCode error;
+    uint32_t      retry = 0;
+
+    do
+    {
+        error = w_hal_i2c_check_status(channel);
+
+        // If the hardware has successfully finished the command, then break out
+        // of the loop
+        if (error == complete_error)
+        {
+            break;
+        }
+
+        // If we are still in progress (or if the hardware is briefly BUSY
+        // setting up), wait for the designated retry period before checking
+        // again
+        if (retry < I2C_CMD_MAX_RETRY)
+        {
+            MXC_Delay(MXC_DELAY_MSEC(I2C_CMD_RETRY_MS));
+        }
+
+        retry++;
+    } while (retry <= I2C_CMD_MAX_RETRY);
+
+    if (error != complete_error)
+    {
+        printf("\nI2C command failed, status:%d\n", static_cast<int>(error));
+        return false;
+    }
+
+    error = w_hal_i2c_clear_completion_status(channel);
+    if (error != wHalErrorCode::NO_ERROR)
+    {
+        printf("\nI2C completion clear failed, status:%d\n",
+               static_cast<int>(error));
+        return false;
+    }
+
+    return true;
+}
+
+/**
+ * @brief Read register from I2C command device
+ *
+ * @param p_device device info
+ * @param reg_address register address
+ * @param value read value
+ * @return true if read was successful
+ */
+static bool read_i2c_cmd_register(const i2c_cmd_device_info_t *p_device,
+                                  uint32_t                     reg_address,
+                                  uint32_t &                   value)
+{
+    wHalErrorCode error;
+    value = 0; // always initialize before accumulation
+
+    if (p_device->access == i2c_cmd_access_t::SMBUS_WORD)
+    {
+        error = w_hal_smbus_read_word_data(p_device->bus,
+                                           p_device->address,
+                                           static_cast<uint16_t>(reg_address));
+        if ((error != wHalErrorCode::I2C_READ_COMPLETE) &&
+            (error != wHalErrorCode::I2C_READ_IN_PROGRESS))
+        {
+            printf("\nI2C read failed to start, status:%d\n",
+                   static_cast<int>(error));
+            return false;
+        }
+
+        if (!wait_i2c_cmd_complete(p_device->bus, true))
+        {
+            return false;
+        }
+
+        value = w_hal_smbus_get_read_result(p_device->bus);
+        return true;
+    }
+
+    uint8_t reg_bytes[I2C_CMD_MAX_BYTES]  = {0};
+    uint8_t data_bytes[I2C_CMD_MAX_BYTES] = {0};
+
+    for (uint32_t index = 0; index < p_device->reg_address_size_bytes; index++)
+    {
+        reg_bytes[index] = static_cast<uint8_t>(
+            reg_address >>
+            (CHAR_BIT * (p_device->reg_address_size_bytes - 1 - index)));
+    }
+
+    error = w_hal_i2c_write_read_data(p_device->bus,
+                                      reg_bytes,
+                                      p_device->reg_address_size_bytes,
+                                      data_bytes,
+                                      p_device->reg_data_size_bytes,
+                                      false,
+                                      p_device->address,
+                                      true);
+    if ((error != wHalErrorCode::I2C_READ_COMPLETE) &&
+        (error != wHalErrorCode::I2C_READ_IN_PROGRESS))
+    {
+        printf("\nI2C read failed to start, status:%d\n",
+               static_cast<int>(error));
+        return false;
+    }
+
+    if (!wait_i2c_cmd_complete(p_device->bus, true))
+    {
+        return false;
+    }
+
+    for (uint32_t index = 0; index < p_device->reg_data_size_bytes; index++)
+    {
+        value |= static_cast<uint32_t>(data_bytes[index])
+                 << (CHAR_BIT * (p_device->reg_data_size_bytes - 1 - index));
+    }
+    return true;
+}
+
+/**
+ * @brief Write register to I2C command device
+ *
+ * @param p_device device info
+ * @param reg_address register address
+ * @param value value to write
+ * @return true if write was successful
+ */
+static bool write_i2c_cmd_register(const i2c_cmd_device_info_t *p_device,
+                                   uint32_t                     reg_address,
+                                   uint32_t                     value)
+{
+    wHalErrorCode error;
+
+    if (!p_device->write_allowed)
+    {
+        printf("\nWrite is disabled for %s\n", p_device->p_name);
+        return false;
+    }
+
+    // Read before write if required by the device
+    if (p_device->read_before_write)
+    {
+        uint32_t read_value = 0;
+        if (!read_i2c_cmd_register(p_device, reg_address, read_value))
+        {
+            return false;
+        }
+    }
+
+    if (p_device->access == i2c_cmd_access_t::SMBUS_WORD)
+    {
+        error = w_hal_smbus_write_word_data(p_device->bus,
+                                            p_device->address,
+                                            static_cast<uint16_t>(reg_address),
+                                            value);
+        if ((error != wHalErrorCode::I2C_WRITE_COMPLETE) &&
+            (error != wHalErrorCode::I2C_WRITE_IN_PROGRESS))
+        {
+            printf("\nI2C write failed to start, status:%d\n",
+                   static_cast<int>(error));
+            return false;
+        }
+
+        return wait_i2c_cmd_complete(p_device->bus, false);
+    }
+
+    // Build write buffer: register address bytes followed by data bytes
+    uint8_t write_bytes[I2C_CMD_MAX_BYTES + I2C_CMD_MAX_BYTES] = {0};
+
+    for (uint32_t index = 0; index < p_device->reg_address_size_bytes; index++)
+    {
+        write_bytes[index] = static_cast<uint8_t>(
+            reg_address >>
+            (CHAR_BIT * (p_device->reg_address_size_bytes - 1 - index)));
+    }
+
+    for (uint32_t index = 0; index < p_device->reg_data_size_bytes; index++)
+    {
+        write_bytes[p_device->reg_address_size_bytes + index] =
+            static_cast<uint8_t>(
+                value >>
+                (CHAR_BIT * (p_device->reg_data_size_bytes - 1 - index)));
+    }
+
+    error = w_hal_i2c_write_data(
+        p_device->bus,
+        write_bytes,
+        static_cast<uint32_t>(p_device->reg_address_size_bytes +
+                              p_device->reg_data_size_bytes),
+        false,
+        p_device->address,
+        true);
+
+    if ((error != wHalErrorCode::I2C_WRITE_COMPLETE) &&
+        (error != wHalErrorCode::I2C_WRITE_IN_PROGRESS))
+    {
+        printf("\nI2C write failed to start, status:%d\n",
+               static_cast<int>(error));
+        return false;
+    }
+
+    return wait_i2c_cmd_complete(p_device->bus, false);
+}
+
+/**
+ * @brief Set the register page for devices with paged register maps
+ *
+ * @param p_device device info
+ * @param page page number to set
+ * @return true if page was set successfully
+ */
+static bool set_i2c_cmd_page(const i2c_cmd_device_info_t *p_device,
+                             uint8_t                      page)
+{
+    // Page selection register is always register 0x00
+    // Only needed for devices with more than one page
+    if (p_device->page_count <= 1)
+    {
+        return true;
+    }
+
+    uint8_t       write_bytes[2] = {0x00, page}; // reg 0x00 = page select
+
+    wHalErrorCode error          = w_hal_i2c_write_data(p_device->bus,
+                                               write_bytes,
+                                               sizeof(write_bytes),
+                                               false,
+                                               p_device->address,
+                                               true);
+    if ((error != wHalErrorCode::I2C_WRITE_COMPLETE) &&
+        (error != wHalErrorCode::I2C_WRITE_IN_PROGRESS))
+    {
+        printf("\nI2C page select failed, status:%d\n",
+               static_cast<int>(error));
+        return false;
+    }
+
+    return wait_i2c_cmd_complete(p_device->bus, false);
+}
+
+/**
+ * @brief Find the known device name for i2c address
+ *
+ * @param bus I2C bus
+ * @param address I2C address
+ * @return device name if known, otherwise unknown
+ */
+static const char *get_i2c_device_name(uint8_t bus, uint16_t address)
+{
+    for (uint32_t index = 0;
+         index < (sizeof(i2c_device_info) / sizeof(i2c_device_info[0]));
+         index++)
+    {
+        if ((i2c_device_info[index].bus == bus) &&
+            (i2c_device_info[index].address == address))
+        {
+            return i2c_device_info[index].p_name;
+        }
+    }
+
+    return "Unknown device";
+}
+
+/**
+ * @brief Scan one i2c bus for devices and print their addresses
+ *
+ * @param p_bus_info pointer to the i2c bus information structure
+ * @return number of devices found on the bus
+ */
+static uint32_t scan_i2c_bus(const i2c_bus_info_t *p_bus_info)
+{
+    uint32_t      counter = 0;
+    const int     bus     = MXC_I2C_GET_IDX(p_bus_info->p_i2c_regs);
+
+    // Check if bus is idle before scanning
+    wHalErrorCode error   = w_hal_i2c_check_status(static_cast<uint8_t>(bus));
+    if (error != wHalErrorCode::I2C_NO_ACTIVE_OPERATION)
+    {
+        printf("\nI2C bus %d busy, status:%d\n", bus, static_cast<int>(error));
+        return 0;
+    }
+
+    // check if the bus needs to be initialized before scanning
+    static const uint8_t MASTER_MODE = 1;
+    if (p_bus_info->init_bus)
+    {
+        int err = MXC_I2C_Init(p_bus_info->p_i2c_regs, MASTER_MODE, 0);
+        if (err != E_NO_ERROR)
+        {
+            printf("--I2C bus %d (I2C%d) Master Initialization failed, "
+                   "error:%d--\n",
+                   bus,
+                   bus,
+                   err);
+            return 0;
+        }
+
+        printf("\n--I2C bus %d (I2C%d) Master Initialization Complete--\n",
+               bus,
+               bus);
+    }
+
+    printf("Scanning I2C bus %d (I2C%d; %s)\n",
+           bus,
+           bus,
+           p_bus_info->p_pin_info);
+
+    // Set frequency for scanning
+    MXC_I2C_SetFrequency(p_bus_info->p_i2c_regs, I2C_SCAN_FREQUENCY);
+    mxc_i2c_req_t reqMaster;
+    reqMaster.i2c      = p_bus_info->p_i2c_regs;
+    reqMaster.addr     = 0;
+    reqMaster.tx_buf   = NULL;
+    reqMaster.tx_len   = 0;
+    reqMaster.rx_buf   = NULL;
+    reqMaster.rx_len   = 0;
+    reqMaster.restart  = 0;
+    reqMaster.callback = NULL;
+
+    for (uint8_t addr = 8; addr < 120; addr++)
+    {
+        reqMaster.addr = addr;
+        if (MXC_I2C_MasterTransaction(&reqMaster) == 0)
+        {
+            printf("\n  0x%02X (%3d) - %s\n",
+                   addr,
+                   addr,
+                   get_i2c_device_name(static_cast<uint8_t>(bus), addr));
+            counter++;
+        }
+        MXC_Delay(MXC_DELAY_MSEC(10));
+    }
+
+    printf("\nI2C bus %d (I2C%d) Scan finished. %u devices found\n",
+           bus,
+           bus,
+           static_cast<unsigned int>(counter));
+
+    return counter;
+}
+
+/**
+ * @brief Function to scan I2C busses and print detected device addresses
+ */
+static void scan_i2c_busses()
+{
+    uint32_t total_counter = 0;
+    printf("\n\n******** I2C SLAVE ADDRESS SCANNER *********\n");
+    printf("\nThis command finds the addresses of any I2C Slave devices "
+           "connected to I2C1 and I2C2.\n");
+
+    for (uint32_t index = 0; index < I2C_BUS_COUNT; index++)
+    {
+        total_counter += scan_i2c_bus(&i2c_scan_bus_info[index]);
+    }
+    printf("\n******** END OF I2C SCAN *********\n");
+    printf("\nTotal %u devices found in the system\n",
+           static_cast<unsigned int>(total_counter));
+}
+
+/**
+ * @brief Print I2C command usage
+ */
+static void print_i2c_cmd_usage()
+{
+    printf("\nUsage:\n");
+    printf(" I2C SCAN\n");
+    printf(" I2C READ <DEVICE> <REGISTER> [PAGE]\n");
+    printf(" I2C WRITE <DEVICE> <REGISTER> [PAGE] <DATA>\n");
+    printf("\nDevices:");
+    uint32_t limit =
+        sizeof(i2c_cmd_device_info) / sizeof(i2c_cmd_device_info[0]);
+    for (uint32_t index = 0; index < limit; index++)
+    {
+        printf(" %s", i2c_cmd_device_info[index].p_alias);
+    }
+    printf("\n");
+}
+
+/**
+ * @brief Find I2C command device
+ *
+ * @param p_alias device alias
+ * @return device info if found, otherwise nullptr
+ */
+static const i2c_cmd_device_info_t *find_i2c_cmd_device(const char *p_alias)
+{
+    size_t alias_len = strlen(p_alias);
+    for (uint32_t i = 0;
+         i < sizeof(i2c_cmd_device_info) / sizeof(i2c_cmd_device_info[0]);
+         i++)
+    {
+        if ((strlen(i2c_cmd_device_info[i].p_alias) == alias_len) &&
+            (strncmp(i2c_cmd_device_info[i].p_alias, p_alias, alias_len) == 0))
+        {
+            return &i2c_cmd_device_info[i];
+        }
+    }
+    return nullptr;
+}
+
+/**
+ * @brief Find I2C command page
+ *
+ * @param p_alias page alias
+ * @return page info if found, otherwise nullptr
+ */
+static const i2c_cmd_page_info_t *find_i2c_cmd_page(const char *p_alias)
+{
+    size_t alias_len = strlen(p_alias);
+    for (uint32_t i = 0;
+         i < sizeof(i2c_cmd_page_info) / sizeof(i2c_cmd_page_info[0]);
+         i++)
+    {
+        if ((strlen(i2c_cmd_page_info[i].p_name) == alias_len) &&
+            (strncmp(i2c_cmd_page_info[i].p_name, p_alias, alias_len) == 0))
+        {
+            return &i2c_cmd_page_info[i];
+        }
+    }
+    return nullptr;
+}
+
+/**
+ * @brief Handle I2C development command
+ *
+ * @param p_args arguments to the command
+ * @param args_length number of characters in the arguments
+ */
+static void handle_i2c_command(const char *p_args, const size_t args_length)
+{
+    if (p_args == nullptr || args_length == 0 ||
+        args_length >= MAX_UART_CMD_LEN)
+    {
+        print_i2c_cmd_usage();
+        return;
+    }
+
+    // Uppercase entire args for case-insensitive matching
+    char args_upper[MAX_UART_CMD_LEN];
+    for (size_t i = 0; i < args_length; i++)
+    {
+        args_upper[i] = toupper(static_cast<unsigned char>(p_args[i]));
+    }
+    args_upper[args_length] = '\0';
+
+    int match_len           = 0;
+
+    // ---------------------------------------------------------------
+    // Match: SCAN
+    // ---------------------------------------------------------------
+    if (re_match("SCAN", args_upper, args_length, &match_len) == 0 &&
+        static_cast<size_t>(match_len) == args_length)
+    {
+        scan_i2c_busses();
+        return;
+    }
+
+    // ---------------------------------------------------------------
+    // Match: READ <DEVICE> <REGISTER> [PAGE]
+    // PAGE is optional - default is PAGE0 if not specified
+    // Examples:
+    //   I2C READ SGTL 0x1C
+    //   I2C READ SGTL 0x1C PAGE1
+    //   I2C READ RTC 5
+    // ---------------------------------------------------------------
+    match_len     = 0;
+    int match_idx = re_match("READ [A-Z0-9]+ [A-Z0-9X]+",
+                             args_upper,
+                             args_length,
+                             &match_len);
+    if (match_idx == 0)
+    {
+        // Skip "READ "
+        uint32_t offset    = 5;
+
+        // Extract device name
+        uint32_t dev_start = offset;
+        while (offset < args_length && !isspace(args_upper[offset]))
+            offset++;
+        uint32_t dev_len = offset - dev_start;
+
+        // Skip space before register address
+        while (offset < args_length && isspace(args_upper[offset]))
+            offset++;
+        uint32_t reg_start    = offset;
+
+        // Copy device name into buffer
+        char     dev_name[16] = {0};
+        strncpy(dev_name,
+                &args_upper[dev_start],
+                (dev_len < sizeof(dev_name)) ? dev_len : sizeof(dev_name) - 1);
+
+        // Look up device in table
+        const i2c_cmd_device_info_t *p_device = find_i2c_cmd_device(dev_name);
+        if (p_device == nullptr)
+        {
+            printf("\nUnknown I2C device: %s\n", dev_name);
+            print_i2c_cmd_usage();
+            return;
+        }
+
+        // Parse register address - supports decimal (5) and hex (0x1C)
+        char *   end_ptr = nullptr;
+        uint32_t reg_address =
+            static_cast<uint32_t>(strtoul(&args_upper[reg_start], &end_ptr, 0));
+
+        if (end_ptr == &args_upper[reg_start])
+        {
+            printf("\nInvalid register address\n");
+            return;
+        }
+
+        // Validate register address fits within the device's address width
+        const uint32_t reg_addr_max =
+            (p_device->reg_address_size_bytes >= 4) ?
+                0xFFFFFFFFu :
+                ((1u << (8u * p_device->reg_address_size_bytes)) - 1u);
+        if (reg_address > reg_addr_max)
+        {
+            printf("\nRegister address 0x%X out of range for %s "
+                   "(max 0x%0*X for %u-byte address)\n",
+                   static_cast<unsigned int>(reg_address),
+                   p_device->p_name,
+                   p_device->reg_address_size_bytes * 2,
+                   static_cast<unsigned int>(reg_addr_max),
+                   p_device->reg_address_size_bytes);
+            return;
+        }
+
+        // Advance offset past the register token
+        offset = static_cast<uint32_t>(end_ptr - args_upper);
+
+        // Skip space after register
+        while (offset < args_length && isspace(args_upper[offset]))
+            offset++;
+
+        // Default page is 0 - used if no PAGE argument is given
+        uint8_t page = 0;
+
+        // Optional PAGE argument
+        if (offset < args_length)
+        {
+            uint32_t page_start = offset;
+            while (offset < args_length && !isspace(args_upper[offset]))
+                offset++;
+            uint32_t page_len     = offset - page_start;
+
+            char     page_name[8] = {0};
+            strncpy(page_name,
+                    &args_upper[page_start],
+                    (page_len < sizeof(page_name)) ? page_len :
+                                                     sizeof(page_name) - 1);
+
+            // Look up page name in table
+            const i2c_cmd_page_info_t *p_page = find_i2c_cmd_page(page_name);
+            if (p_page == nullptr)
+            {
+                printf("\nUnknown page: %s\n", page_name);
+                return;
+            }
+            page = p_page->page;
+        }
+
+        // Reject any trailing garbage after valid arguments
+        while (offset < args_length && isspace(args_upper[offset]))
+            offset++;
+        if (offset < args_length)
+        {
+            printf("\nUnexpected trailing arguments\n");
+            print_i2c_cmd_usage();
+            return;
+        }
+
+        // setting page register to read from the correct page for devices with
+        // paged register maps
+        if (!set_i2c_cmd_page(p_device, page))
+        {
+            return;
+        }
+
+        uint32_t value = 0;
+        if (!read_i2c_cmd_register(p_device, reg_address, value))
+        {
+            return;
+        }
+
+        printf("\n%s register 0x%0*X page %d = 0x%0*X\n",
+               p_device->p_name,
+               p_device->reg_address_size_bytes * 2, // 1 byte = 2 hex chars
+               static_cast<unsigned int>(reg_address),
+               page,
+               p_device->reg_data_size_bytes * 2, // 1 byte = 2 hex chars
+               static_cast<unsigned int>(value));
+        return;
+    }
+
+    // ---------------------------------------------------------------
+    // Match: WRITE <DEVICE> <REGISTER> <DATA>
+    //        WRITE <DEVICE> <REGISTER> <PAGE> <DATA>
+    // PAGE is optional - default is PAGE0 if not specified
+    // Examples:
+    //   I2C WRITE SGTL 0x1C 0xFF
+    //   I2C WRITE SGTL 0x1C PAGE1 0xFF
+    //   I2C WRITE RTC 5 10
+    // ---------------------------------------------------------------
+    match_len = 0;
+    match_idx = re_match("WRITE [A-Z0-9]+ [A-Z0-9X]+ [A-Z0-9X]+",
+                         args_upper,
+                         args_length,
+                         &match_len);
+    if (match_idx == 0)
+    {
+        // Skip "WRITE "
+        uint32_t offset    = 6;
+
+        // Extract device name
+        uint32_t dev_start = offset;
+        while (offset < args_length && !isspace(args_upper[offset]))
+            offset++;
+        uint32_t dev_len = offset - dev_start;
+
+        // Skip space before register address
+        while (offset < args_length && isspace(args_upper[offset]))
+            offset++;
+        uint32_t reg_start    = offset;
+
+        // Copy device name into buffer
+        char     dev_name[16] = {0};
+        strncpy(dev_name,
+                &args_upper[dev_start],
+                (dev_len < sizeof(dev_name)) ? dev_len : sizeof(dev_name) - 1);
+
+        // Look up device in table
+        const i2c_cmd_device_info_t *p_device = find_i2c_cmd_device(dev_name);
+        if (p_device == nullptr)
+        {
+            printf("\nUnknown I2C device: %s\n", dev_name);
+            print_i2c_cmd_usage();
+            return;
+        }
+
+        // Parse register address - supports decimal (5) and hex (0x1C)
+        char *   end_ptr = nullptr;
+        uint32_t reg_address =
+            static_cast<uint32_t>(strtoul(&args_upper[reg_start], &end_ptr, 0));
+
+        if (end_ptr == &args_upper[reg_start])
+        {
+            printf("\nInvalid register address\n");
+            return;
+        }
+
+        // Validate register address fits within the device's address width
+        const uint32_t reg_addr_max =
+            (p_device->reg_address_size_bytes >= 4) ?
+                0xFFFFFFFFu :
+                ((1u << (8u * p_device->reg_address_size_bytes)) - 1u);
+        if (reg_address > reg_addr_max)
+        {
+            printf("\nRegister address 0x%X out of range for %s "
+                   "(max 0x%0*X for %u-byte address)\n",
+                   static_cast<unsigned int>(reg_address),
+                   p_device->p_name,
+                   p_device->reg_address_size_bytes * 2,
+                   static_cast<unsigned int>(reg_addr_max),
+                   p_device->reg_address_size_bytes);
+            return;
+        }
+
+        // Advance offset past the register token
+        offset = static_cast<uint32_t>(end_ptr - args_upper);
+
+        // Skip space after register
+        while (offset < args_length && isspace(args_upper[offset]))
+            offset++;
+
+        // Default page is 0 - check if next token is a PAGE name or data value
+        uint8_t  page       = 0;
+        uint32_t data_start = offset;
+
+        // Peek at next token to decide if it is a PAGE or data
+        uint32_t peek_start = offset;
+        while (offset < args_length && !isspace(args_upper[offset]))
+            offset++;
+        uint32_t peek_len      = offset - peek_start;
+
+        char     peek_token[8] = {0};
+        strncpy(peek_token,
+                &args_upper[peek_start],
+                (peek_len < sizeof(peek_token)) ? peek_len :
+                                                  sizeof(peek_token) - 1);
+
+        // Try to match peek token against known page names
+        const i2c_cmd_page_info_t *p_page = find_i2c_cmd_page(peek_token);
+        if (p_page != nullptr)
+        {
+            // Token is a valid page name - consume it and move to data
+            page = p_page->page;
+
+            // Skip space after page name
+            while (offset < args_length && isspace(args_upper[offset]))
+                offset++;
+            data_start = offset;
+        }
+        else
+        {
+            // Token is not a page name - treat it as the data value
+            data_start = peek_start;
+            offset     = peek_start;
+        }
+
+        // Parse write data - supports decimal and hex
+        uint32_t value = static_cast<uint32_t>(
+            strtoul(&args_upper[data_start], &end_ptr, 0));
+
+        if (end_ptr == &args_upper[data_start])
+        {
+            printf("\nInvalid write data\n");
+            return;
+        }
+
+        // Validate write data fits within the device's data width
+        const uint32_t data_max =
+            (p_device->reg_data_size_bytes >= 4) ?
+                0xFFFFFFFFu :
+                ((1u << (8u * p_device->reg_data_size_bytes)) - 1u);
+        if (value > data_max)
+        {
+            printf("\nWrite data 0x%X out of range for %s "
+                   "(max 0x%0*X for %u-byte data)\n",
+                   static_cast<unsigned int>(value),
+                   p_device->p_name,
+                   p_device->reg_data_size_bytes * 2,
+                   static_cast<unsigned int>(data_max),
+                   p_device->reg_data_size_bytes);
+            return;
+        }
+
+        // Advance offset past data token
+        offset = static_cast<uint32_t>(end_ptr - args_upper);
+
+        // Reject any trailing garbage after valid arguments
+        while (offset < args_length && isspace(args_upper[offset]))
+            offset++;
+        if (offset < args_length)
+        {
+            printf("\nUnexpected trailing arguments\n");
+            print_i2c_cmd_usage();
+            return;
+        }
+
+        // setting page register to write to the correct page for devices with
+        // paged register maps
+        if (!set_i2c_cmd_page(p_device, page))
+        {
+            return;
+        }
+
+        if (!write_i2c_cmd_register(p_device, reg_address, value))
+        {
+            return;
+        }
+
+        printf("\n%s register 0x%0*X page %d written with 0x%0*X\n",
+               p_device->p_name,
+               p_device->reg_address_size_bytes * 2,
+               static_cast<unsigned int>(reg_address),
+               page,
+               p_device->reg_data_size_bytes * 2,
+               static_cast<unsigned int>(value));
+        return;
+    }
+
+    print_i2c_cmd_usage();
+}
+
+/**
  * @brief Handling of full command string
  *
  * @param p_cmd command string
@@ -2840,6 +3634,11 @@ void new_console_command_handler(const char *p_cmd, uint32_t length)
         case console_config_cmd_t::DEFAULT:
             set_default_config();
             break;
+
+        case console_config_cmd_t::I2C:
+            handle_i2c_command(p_args, args_length);
+            break;
+
 #if RTC_CORE != INVALID_CORE_NUM
         // Command to reset RTC time to 2025-01-01 00:00:00 UTC
         case console_config_cmd_t::RTC_RESET:
