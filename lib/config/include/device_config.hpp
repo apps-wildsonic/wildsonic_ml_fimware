@@ -148,7 +148,7 @@ class DeviceConfig
         // Example: 12.3456789 -> 123456789
         int32_t              latitude_e7;
         int32_t              longitude_e7;
-        uint32_t             reserved1[8];
+        uint32_t             reserved1[6];
         uint32_t             checksum;
     };
 

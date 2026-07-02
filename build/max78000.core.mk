@@ -50,6 +50,10 @@ PROJ_CFLAGS+=-DPM_CORE=$(PM_CORE) -DRTC_CORE=$(RTC_CORE)
 PROJ_CFLAGS+=-DSTORAGE_CORE=$(STORAGE_CORE)
 PROJ_CFLAGS+=-DBLE_CORE=$(BLE_CORE)
 
+ifeq "$(BLE_FW)" "BLE_CORE_CUSTOM"
+PROJ_CFLAGS+=-DBLE_CORE_CUSTOM
+endif
+
 # Create Target name variables
 TARGET_UC:=$(shell echo $(TARGET) | tr a-z A-Z)
 TARGET_LC:=$(shell echo $(TARGET) | tr A-Z a-z)

@@ -94,15 +94,17 @@ static BleSupervisor ble_supervisor =
  *
  * @param c is the character returned from terminal
  */
-static void     new_ble_character_handler(char c);
+static void new_ble_character_handler(char c);
 
 /**
  * @brief Get device information
  */
-static void     get_device_info();
-static void     set_ble_connectability(bool connectable);
-static void     lock_ble_connectability();
-static void     lock_ble_connectability_blocking_init();
+static void get_device_info();
+static void set_ble_connectability(bool connectable);
+static void lock_ble_connectability();
+#if !defined(BLE_CORE_CUSTOM)
+static void lock_ble_connectability_blocking_init();
+#endif // !defined(BLE_CORE_CUSTOM)
 static void     process_pairing_window_request();
 static void     process_pairing_window_timeout();
 static uint64_t get_ble_ms_tick();
@@ -120,6 +122,7 @@ static void     service_ble_supervisor(bool     event_ok,
  * @return number of characters sent (or 0 on error)
  */
 static int      ble_printf(const char *format, ...);
+#if !defined(BLE_CORE_CUSTOM)
 /**
  * @brief Wake BLE module by sending "AT" and waiting for an "OK" response.
  *
@@ -127,13 +130,14 @@ static int      ble_printf(const char *format, ...);
  * @return true if module wakes
  * @return false on timeout
  */
-static bool     wake_ble_module(uint32_t attempts);
+static bool wake_ble_module(uint32_t attempts);
+#endif // !defined(BLE_CORE_CUSTOM)
 
 /**
  * @brief Reset procedure for console commands: clear counter and command buffer
  *
  */
-static void     reset_ble_cmd()
+static void reset_ble_cmd()
 {
     ble_uart_char_cnt = 0;
     ble_uart_cmd_len  = 0;
@@ -347,6 +351,7 @@ static void lock_ble_connectability()
     printf("BLE Access: LOCKED\n");
 }
 
+#if !defined(BLE_CORE_CUSTOM)
 /**
  * @brief Blocking lock helper used during boot-time init only.
  */
@@ -407,6 +412,7 @@ static void lock_ble_connectability_blocking_init()
         }
     }
 }
+#endif // !defined(BLE_CORE_CUSTOM)
 
 /**
  * @brief Process requested pairing window from console core.
@@ -483,12 +489,15 @@ static void process_pairing_window_timeout()
 void ble_init()
 {
     reset_ble_cmd();
-    char          ble_advertised_name[MAX_BLE_ADVERTISED_NAME_LENGTH + 1] = "";
 
     // Initialize UART_0 for BLE communication and register the callback for
     // incoming characters
     wHalErrorCode error = w_hal_uart_ble_init(new_ble_character_handler);
     SYSTEM_ASSERT_EQUAL(error, wHalErrorCode::NO_ERROR);
+
+#if !defined(BLE_CORE_CUSTOM)
+    // Stock HM10 only: full AT handshake, name set, ADTY2, SLEEP
+    char ble_advertised_name[MAX_BLE_ADVERTISED_NAME_LENGTH + 1] = "";
 
     // 1. First wake up if it is in sleep by sending "AT" and wait for "OK".
     //    Do not block forever, use bounded retries.
@@ -639,10 +648,12 @@ void ble_init()
     // already arrived and been absorbed before the TaskManager::run_loop()
     // starts processing pairing window requests.
     w_hal_system_delay_ms(BLE_CMD_RESET_DELAY_MS);
+#endif // !defined(BLE_CORE_CUSTOM)
 
     ble_init_complete = 1;
 }
 
+#if !defined(BLE_CORE_CUSTOM)
 static bool wake_ble_module(uint32_t attempts)
 {
     uint32_t handshake_attempts = 0;
@@ -658,6 +669,7 @@ static bool wake_ble_module(uint32_t attempts)
 
     return (ble_wake_flag == 1);
 }
+#endif // !defined(BLE_CORE_CUSTOM)
 
 /**
  * @brief Update BLE status
@@ -666,6 +678,9 @@ static bool wake_ble_module(uint32_t attempts)
  */
 void update_ble_status()
 {
+#if defined(BLE_CORE_CUSTOM)
+    return;
+#endif
     const uint64_t now_ms      = get_ble_ms_tick();
     const bool     event_ok    = (ble_evt_ok != 0);
     const bool     event_wake  = (ble_evt_wake != 0);
@@ -947,6 +962,12 @@ static int ble_printf(const char *format, ...)
  */
 static void new_ble_character_handler(char c)
 {
+#if defined(BLE_CORE_CUSTOM)
+    if (c == '\n')
+    {
+        return;
+    }
+#endif
     // Backspace clears the last entered character
     if (c == '\b')
     {
@@ -1051,6 +1072,13 @@ static void new_ble_character_handler(char c)
             printf("%s\n", uart_ble_cmd);
             new_console_command_handler(uart_ble_cmd, ble_uart_char_cnt);
         }
+#if defined(BLE_CORE_CUSTOM)
+        else
+        {
+            printf("%s\n", uart_ble_cmd);
+            new_console_command_handler(uart_ble_cmd, ble_uart_char_cnt);
+        }
+#endif
         // Reset character count and buffer
         reset_ble_cmd();
     }

@@ -2429,7 +2429,7 @@ static void get_environment_status()
            shared_glbl.environment_info.relative_humidity);
 }
 
-#if BLE_CORE != INVALID_CORE_NUM
+#if (BLE_CORE != INVALID_CORE_NUM) && !defined(BLE_CORE_CUSTOM)
 /**
  * @brief Request BLE pairing/connect window
  *
@@ -2869,7 +2869,7 @@ void new_console_command_handler(const char *p_cmd, uint32_t length)
             break;
 #endif
 
-#if BLE_CORE != INVALID_CORE_NUM
+#if (BLE_CORE != INVALID_CORE_NUM) && !defined(BLE_CORE_CUSTOM)
         case console_config_cmd_t::BLEPAIR:
             set_ble_pairing_window(p_args, args_length);
             break;

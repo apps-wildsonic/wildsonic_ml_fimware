@@ -103,7 +103,7 @@ static constexpr uint32_t MAX_SERVER_POST_ROUTE_LENGTH  = 64; // Max server post
 static constexpr uint32_t MAX_SMS_KEYWORD_LENGTH        = 16; // Max SMS keyword
                                                               // length
 
-static constexpr uint32_t MAX_SERIAL_NUMBER_LENGTH      = 2; // Max serial
+static constexpr uint32_t MAX_SERIAL_NUMBER_LENGTH      = 3; // Max serial
                                                              // number length
 
 static constexpr uint32_t MAX_DEVICE_NAME_LENGTH        = 6; // Max device name

@@ -193,6 +193,12 @@ make -j TARGET=MAX78000 BOARD=FTHR_RevA
 
 # Build FW for MAX78000 FTHR Board using on-board I2S microphone
 make -j TARGET=MAX78000 BOARD=FTHR_RevA I2S_PERIPHERAL=sph0645
+
+# Build FW for WildSonic Board with BLE CORE CUSTOM CC2541 FW Support
+make -j TARGET=MAX78000 COMM_CORE=-1 BLE_FW=BLE_CORE_CUSTOM
+
+# Build FW for WildSonic Board without BLE CORE
+make -j TARGET=MAX78000 COMM_CORE=-1 BLE_CORE=-1
 ```
 
 On WSL2, since you checked out the project folder somewhere in C: drive. You can navigate to that folder via the mounted /mnt/c/ drive in the WSL2 terminal.

@@ -70,8 +70,12 @@ TaskErrorCode AdminTask::run()
 
 #endif // __CORE__ == CORE_0
 #if __CORE__ == BLE_CORE
+#if !defined(BLE_CORE_CUSTOM)
+    // Stock HM10 only: MAX78000 button controls BLE pairing window.
+    // Custom HM10 handles its own button ISR on P1.3 internally.
+    uint8_t const MAX_PRESS_DURATION = 5; // seconds
     // --- 5-second button hold: trigger BLE pairing window ---
-    if (w_hal_system_is_button_held_for(5))
+    if (w_hal_system_is_button_held_for(MAX_PRESS_DURATION))
     {
         if (!m_ble_pair_triggered_this_hold)
         {
@@ -90,6 +94,7 @@ TaskErrorCode AdminTask::run()
         // (request is only valid if the full hold completed)
         m_ble_pair_triggered_this_hold = false;
     }
+#endif // !defined(BLE_CORE_CUSTOM)
 
     update_ble_status();
 #endif // __CORE__ == BLE_CORE
