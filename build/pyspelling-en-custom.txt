@@ -3,6 +3,7 @@ adc
 addr
 ADTY
 ai
+aic
 airtel
 api
 apn
@@ -89,6 +90,7 @@ ecno
 efs
 egprs
 EI
+endian
 enum
 enqueue
 env
@@ -150,6 +152,7 @@ LEDs
 loopback
 lpf
 lrclk
+lsb
 lte
 lteq
 mcc
@@ -251,6 +254,7 @@ tcp
 teardown
 Teensy
 timeofday
+TLV
 tm
 tmobile
 todo

@@ -48,6 +48,12 @@ void TaskManager::run_loop()
 
     while (true)
     {
+#if __CORE__ == RTC_CORE
+        // To apply the new RTC time set by console command.
+        wHalErrorCode rtc_error = w_hal_rtc_post_init();
+        SYSTEM_ASSERT_EQUAL(rtc_error, wHalErrorCode::NO_ERROR);
+#endif
+
         if (w_hal_rtc_get_time() - last_time >= 1)
         {
             last_time = w_hal_rtc_get_time();

@@ -517,6 +517,8 @@ void ble_init()
         printf("BLE init: no AT response after %u attempts; continuing without "
                "BLE initialization\n",
                handshake_attempts);
+        ble_init_complete =
+            1; // Mark init complete to avoid blocking pairing window requests
         return;
     }
 
@@ -1035,6 +1037,7 @@ static void new_ble_character_handler(char c)
             LOG_MSG(TraceFile::BLE_COMM_CPP,
                     "Received OK+LOST response from BLE module, module is "
                     "disconnected\n");
+            ble_wake_flag                                  = 0;
             ble_connection_flag                            = 0;
             ble_pairing_window_active                      = 0;
             ble_lock_request_pending                       = 1;
