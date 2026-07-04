@@ -31,6 +31,18 @@ class DeviceConfig
         DAY,
         HOUR,
     };
+    /**
+     * @brief Sun recording mode
+     */
+    enum sun_recording_mode_t : uint8_t
+    {
+        SUN_MODE_DISABLED = 0,
+        SUN_MODE_SUNRISE,
+        SUN_MODE_SUNSET,
+        SUN_MODE_SUNRISE_AND_SUNSET,
+        SUN_MODE_SUNRISE_TO_SUNSET,
+        SUN_MODE_SUNSET_TO_SUNRISE,
+    };
 
     /**
      * @brief Transmission mode
@@ -148,7 +160,17 @@ class DeviceConfig
         // Example: 12.3456789 -> 123456789
         int32_t              latitude_e7;
         int32_t              longitude_e7;
-        uint32_t             reserved1[6];
+
+        sun_recording_mode_t sun_recording_mode;
+        uint8_t              sunrise_sunset_rounding;
+        uint8_t              sunrise_interval_before;
+        uint8_t              sunset_interval_after;
+        uint8_t              sunset_interval_before;
+        uint8_t              sunrise_interval_after;
+
+        uint8_t              sun_rsvd[2];
+        uint32_t             reserved1[4];
+
         uint32_t             checksum;
     };
 
@@ -214,6 +236,10 @@ class DeviceConfig
     // Check if time of day range is valid
     static bool
     is_valid_time_of_day_range(const time_of_day_range_st &time_of_day_range);
+
+    // Sort time of day ranges in order and push invalid ranges to the back
+    static void sort_time_of_day_ranges(time_of_day_range_st *p_ranges,
+                                        uint32_t              num_ranges);
 
     // Get start and end time of day in string format
     static void

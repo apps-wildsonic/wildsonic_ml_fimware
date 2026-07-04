@@ -102,6 +102,14 @@ class AudioTask :
         // for recording
         uint8_t day_of_week_mask; // Day of week mask
                                   // for recording
+        // Sun Mode Parameters
+        DeviceConfig::sun_recording_mode_t
+                sun_recording_mode;          // Sun recording mode
+        uint8_t sunrise_interval_before_min; // Sunrise interval before
+        uint8_t sunrise_interval_after_min;  // Sunrise interval after
+        uint8_t sunset_interval_before_min;  // Sunset interval before
+        uint8_t sunset_interval_after_min;   // Sunset interval after
+        uint8_t sunrise_sunset_rounding_min; // Sunrise sunset rounding
     };
 
     /**
@@ -138,6 +146,14 @@ class AudioTask :
         uint16_t          size;      // size of buffer
         w_hal_rtc_time_st time;      // time when buffer was filled
     };
+
+    // Sunrise/Sunset dynamic scheduling
+    time_t   m_last_sun_calc_day;    // Local midnight of last day sun windows
+                                     // that were computed
+    time_t   m_pending_sun_calc_day; // Local midnight of current local day for
+                                     // pending sun window update
+    bool     m_sun_range_update_pending; // Flag indicating sun range update is
+                                         // pending
 
     // Increment ocm pointer
     uint32_t increment_ocm_pointer(uint32_t pointer);
@@ -180,59 +196,83 @@ class AudioTask :
 
     // Calculate the number of samples to record and the number of seconds to
     // sleep before recording.
-    void calculate_next_record_length(const w_hal_rtc_time_st &current_time,
-                                      uint64_t &               num_samples,
-                                      w_hal_rtc_time_st &      start_time);
+    void     calculate_next_record_length(const w_hal_rtc_time_st &current_time,
+                                          uint64_t &               num_samples,
+                                          w_hal_rtc_time_st &      start_time);
 
     // Decrement active count for buffer
-    void decrement_active_count(buffer_id_t buffer_id);
+    void     decrement_active_count(buffer_id_t buffer_id);
 
     // Send storage request to Storage Task
-    void send_storage_request(const w_hal_rtc_time_st &time,
-                              buffer_id_t              buffer_id,
-                              uint32_t                 size,
-                              bool                     flush);
+    void     send_storage_request(const w_hal_rtc_time_st &time,
+                                  buffer_id_t              buffer_id,
+                                  uint32_t                 size,
+                                  bool                     flush);
 
     // Send comm request to Comm Task
-    void send_comm_request(const w_hal_rtc_time_st &time,
-                           buffer_id_t              buffer_id,
-                           uint32_t                 size,
-                           uint32_t                 remaining_buffers);
+    void     send_comm_request(const w_hal_rtc_time_st &time,
+                               buffer_id_t              buffer_id,
+                               uint32_t                 size,
+                               uint32_t                 remaining_buffers);
 
-    void check_buffer_slowdown();
+    void     check_buffer_slowdown();
 
     // Send high priority comm request to Comm Task
-    void send_hp_comm_request(MsgStatus error);
+    void     send_hp_comm_request(MsgStatus error);
 
     // Handle response from Comm Task
-    bool handle_comm_hp_response();
+    bool     handle_comm_hp_response();
 
     // Handle response from Detect Task
-    bool handle_detect_response();
+    bool     handle_detect_response();
 
     // Handle response from Storage Task
-    bool handle_storage_response();
+    bool     handle_storage_response();
 
     // Handle response from Comm Task
-    bool handle_comm_response();
+    bool     handle_comm_response();
 
     // Handle response from OCM Task
-    bool handle_ocm_response();
+    bool     handle_ocm_response();
 
     // Handle all incoming responses from other tasks
-    void handle_responses(bool &hadResponse, bool &waitingForResponse);
+    void     handle_responses(bool &hadResponse, bool &waitingForResponse);
 
     // Allocate buffers for HAL
-    void allocate_buffers_to_hal();
+    void     allocate_buffers_to_hal();
 
     // Receive filled buffers from HAL
-    void receive_filled_buffers_from_hal();
+    void     receive_filled_buffers_from_hal();
 
     // Process write requests to OCM
-    void process_ocm_write_requests();
+    void     process_ocm_write_requests();
 
     // Process write requests to OCM
-    void process_detect_requests();
+    void     process_detect_requests();
+
+    // Calculate the next record interval based on sun time of day ranges
+    uint32_t compute_sun_ranges(uint32_t event_second,
+                                uint32_t before_sec,
+                                uint32_t after_sec,
+                                DeviceConfig::time_of_day_range_st *out_ranges);
+    // Compute sun time of day ranges
+    void     compute_sun_time_of_day_ranges(time_t local_midnight);
+
+    // Get local midnight for a local timestamp.
+    time_t   get_local_midnight(time_t local_time) const;
+
+    // Queue sun range update if the local day changed.
+    void request_sun_range_update(const w_hal_rtc_time_st &current_time_local);
+
+    // Apply pending sun range update.
+    bool apply_pending_sun_range_update();
+
+    // Poll once per run for local-day sun range updates.
+    void service_sun_range_update();
+
+    // Determine if sleep pause should be skipped across a cross-day sun split.
+    bool
+    skip_sleep_pause(const w_hal_rtc_time_st &active_start_time_local) const;
 
     // Acquire audio samples from I2S
     bool process_audio_samples();

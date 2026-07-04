@@ -1,4 +1,5 @@
 #ifndef _CONSOLE_HPP
+#define _CONSOLE_HPP
 
 #include "i2c.h"
 #include <stdint.h>

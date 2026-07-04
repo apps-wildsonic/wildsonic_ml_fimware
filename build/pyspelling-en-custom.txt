@@ -8,9 +8,11 @@ airtel
 api
 apn
 arbt
+acos
 arg
 args
 ascii
+asin
 att
 batt
 ber
@@ -42,6 +44,7 @@ CGPADDR
 cgreg
 ciev
 ciregu
+calc
 clck
 clkdiv
 cmd
@@ -77,6 +80,7 @@ dac
 dap
 daterange
 datetime
+DD
 daysofweek
 db
 dequeue
@@ -94,6 +98,7 @@ endian
 enum
 enqueue
 env
+EoT
 eps
 expr
 fc
@@ -102,7 +107,10 @@ fifo
 filesystem
 fixme
 fldr
+Flandern
+Fliegel
 fmt
+fmod
 fs
 FsFile
 FSM
@@ -112,6 +120,7 @@ func
 fw
 GEQ
 globals
+gmtime
 gpio
 gprs
 gsm
@@ -142,7 +151,10 @@ ipr
 ipv
 isr
 issi
+ist
 jio
+J2000
+julian
 lbat
 lcutoff
 led
@@ -181,12 +193,15 @@ MTWRFSU
 mxc
 namespace
 nbat
+NOAA
 nullptr
 num
 numch
+nutation
 ocm
 osctrim
 param
+params
 pcm
 pdn
 pdp
@@ -207,6 +222,7 @@ qpi
 qspi
 quantized
 rect
+recomputation
 relock
 req
 riff
@@ -219,6 +235,7 @@ rssi
 rtc
 rtcwkday
 rts
+rsvd
 rx
 rxqual
 runtime
@@ -247,6 +264,13 @@ subfolder
 submodules
 substring
 subtype
+SUNMODE
+SUNRISEAFT
+SUNRISEBEF
+SUNROUND
+SUNSETAFT
+SUNSETBEF
+sundial
 sys
 systemtime
 TBD
@@ -284,6 +308,8 @@ urc
 url
 usn
 ussd
+ut
+utc
 utemp
 uubip
 uuhttpcr

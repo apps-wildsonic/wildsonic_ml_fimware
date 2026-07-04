@@ -816,6 +816,54 @@ static void get_device_info()
                DeviceConfig::p_page->end_date.day);
     w_hal_system_delay_ms(100);
 
+    if (DeviceConfig::p_page->sun_recording_mode !=
+        DeviceConfig::SUN_MODE_DISABLED)
+    {
+        if (DeviceConfig::p_page->sun_recording_mode ==
+            DeviceConfig::SUN_MODE_SUNRISE)
+        {
+            ble_printf("SUNMODE Sunrise\r\n");
+        }
+        else if (DeviceConfig::p_page->sun_recording_mode ==
+                 DeviceConfig::SUN_MODE_SUNSET)
+        {
+            ble_printf("SUNMODE Sunset\r\n");
+        }
+        else if (DeviceConfig::p_page->sun_recording_mode ==
+                 DeviceConfig::SUN_MODE_SUNRISE_AND_SUNSET)
+        {
+            ble_printf("SUNMODE Sunrise and Sunset\r\n");
+        }
+        else if (DeviceConfig::p_page->sun_recording_mode ==
+                 DeviceConfig::SUN_MODE_SUNRISE_TO_SUNSET)
+        {
+            ble_printf("SUNMODE Sunrise to Sunset\r\n");
+        }
+        else if (DeviceConfig::p_page->sun_recording_mode ==
+                 DeviceConfig::SUN_MODE_SUNSET_TO_SUNRISE)
+        {
+            ble_printf("SUNMODE Sunset to Sunrise\r\n");
+        }
+        w_hal_system_delay_ms(100);
+        ble_printf("SUNRISEAFT %d\r\n",
+                   DeviceConfig::p_page->sunrise_interval_after);
+        w_hal_system_delay_ms(100);
+        ble_printf("SUNSETBEF %d\r\n",
+                   DeviceConfig::p_page->sunset_interval_before);
+        w_hal_system_delay_ms(100);
+        ble_printf("SUNSETAFT %d\r\n",
+                   DeviceConfig::p_page->sunset_interval_after);
+        w_hal_system_delay_ms(100);
+        ble_printf("SUNROUND %d\r\n",
+                   DeviceConfig::p_page->sunrise_sunset_rounding);
+        w_hal_system_delay_ms(100);
+    }
+    else
+    {
+        ble_printf("SUNMODE Disabled\r\n");
+        w_hal_system_delay_ms(100);
+    }
+
     for (uint32_t index = 0; index < MAX_SCHEDULE_TIME_OF_DAY_RANGES; index++)
     {
         const DeviceConfig::time_of_day_range_st &time_of_day_range =

@@ -230,6 +230,7 @@ static void initialize()
     shared_glbl.power_mgmt_info.time_to_empty            = INT32_MIN;
     shared_glbl.shared_assert_info.asserted              = false;
     shared_glbl.storage_info.seconds_recorded_since_boot = 0;
+    shared_glbl.update_config_status_flag                = false;
     DeviceConfig::p_page->latitude_e7  = INVALID_LOCATION_COORDINATE;
     DeviceConfig::p_page->longitude_e7 = INVALID_LOCATION_COORDINATE;
     shared_glbl.ble_pairing_window_request_pending = 0;

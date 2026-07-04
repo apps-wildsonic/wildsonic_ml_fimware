@@ -3,6 +3,7 @@
 
 #include "FifoQueue.hpp"
 #include "Messages.hpp"
+#include "OnBootConfig.hpp"
 #include "Task.hpp"
 #include "WAVFile.hpp"
 #include "constants.hpp"

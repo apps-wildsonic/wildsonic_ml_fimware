@@ -4,6 +4,7 @@
 #include "constants.hpp"
 #include "device_config.hpp"
 #include "shared.hpp"
+#include "solar_calculator.hpp"
 #include "version.hpp"
 
 #if AUDIO_CORE != INVALID_CORE_NUM
@@ -31,14 +32,17 @@
 #include <stdlib.h>
 #include <string.h>
 
-static const uint32_t MAX_UART_CMD_LEN            = 80;
-static const double   LATITUDE_LIMIT              = 90.0;
-static const double   LONGITUDE_LIMIT             = 180.0;
-static const double   ZERO_OFFSET                 = 0.0;
-static const double   ROUND_OFFSET                = 0.5;
-static const uint32_t BLE_PAIR_WINDOW_MAX_SECONDS = 600;
+static const uint32_t   MAX_UART_CMD_LEN            = 80;
 
-using date_st                                     = DeviceConfig::date_st;
+// Geographic validation limits
+static constexpr double LATITUDE_LIMIT              = 90.0;
+static constexpr double LONGITUDE_LIMIT             = 180.0;
+// Coordinate scaling
+static constexpr double ZERO_OFFSET                 = 0.0;
+static constexpr double ROUND_OFFSET                = 0.5;
+static const uint32_t   BLE_PAIR_WINDOW_MAX_SECONDS = 600;
+
+using date_st                                       = DeviceConfig::date_st;
 
 enum class console_config_cmd_t : uint32_t
 {
@@ -90,10 +94,18 @@ enum class console_config_cmd_t : uint32_t
     ENVIRONMENT_STATUS, // Provides current environment status like temperature
                         // and humidity
     LOCATION,           // Set/Get latitude and longitude
-    DEFAULT,            // Set default configuration
-    I2C,                // I2C development command
-    RTC_RESET,          // Reset RTC time
-    NUM_CMDS            // Number of Commands
+    SUN,                // Compute Sunrise and Sunset
+                        // time based on location and date
+    SUN_RECORDING_MODE, // Set sun recording mode
+    SUNRISE_INTERVAL_BEFORE, // Set sunrise interval before
+    SUNRISE_INTERVAL_AFTER,  // Set sunrise interval after
+    SUNSET_INTERVAL_BEFORE,  // Set sunset interval before
+    SUNSET_INTERVAL_AFTER,   // Set sunset interval after
+    SUNRISE_SUNSET_ROUNDING, // Set sunrise sunset rounding
+    DEFAULT,                 // Set default configuration
+    I2C,                     // I2C development command
+    RTC_RESET,               // Reset RTC time
+    NUM_CMDS                 // Number of Commands
 };
 
 /**
@@ -148,6 +160,13 @@ const char *console_cmd_lookup_table[] = {
     "VERSION",    // VERSION
     "ENVSTS",     // ENVIRONMENT_STATUS
     "LOC",        // LOCATION
+    "SUN",        // SUN
+    "SUNMODE",    // SUN_RECORDING_MODE
+    "SUNRISEBEF", // SUNRISE_INTERVAL_BEFORE
+    "SUNRISEAFT", // SUNRISE_INTERVAL_AFTER
+    "SUNSETBEF",  // SUNSET_INTERVAL_BEFORE
+    "SUNSETAFT",  // SUNSET_INTERVAL_AFTER
+    "SUNROUND",   // SUNRISE_SUNSET_ROUNDING
     "DEFAULT",    // DEFAULT
     "I2C",        // I2C
     "RTCRST"      // RTC_RESET
@@ -206,9 +225,16 @@ const char *console_cmd_description_table[] = {
     "Provides the version information",                   // VERSION
     "Provides current environment status like temperature and humidity", // ENVIRONMENT_STATUS
     "Set/Get location (format \"LOC <latitude> <longitude>\")", // LOCATION
-    "Sets Default configurations",                              // DEFAULT
-    "I2C debugging scan, read/write command",                   // I2C
-    "Reset RTC time to 2025-01-01 00:00:00 UTC"                 // RTC_RESET
+    "View Sunrise/Sunset times for a specific date",            // SUN
+    "Set sun recording mode (format SUNMODE <mode>)", // SUN_RECORDING_MODE
+    "Set sunrise interval before (format SUNRISEBEF <minutes>)", // SUNRISE_INTERVAL_BEFORE
+    "Set sunrise interval after (format SUNRISEAFT <minutes>)", // SUNRISE_INTERVAL_AFTER
+    "Set sunset interval before (format SUNSETBEF <minutes>)", // SUNSET_INTERVAL_BEFORE
+    "Set sunset interval after (format SUNSETAFT <minutes>)", // SUNSET_INTERVAL_AFTER
+    "Set sunrise sunset rounding (format SUNROUND <minutes>)", // SUNRISE_SUNSET_ROUNDING
+    "Sets Default configurations",                             // DEFAULT
+    "I2C debugging scan, read/write command",                  // I2C
+    "Reset RTC time to 2025-01-01 00:00:00 UTC"                // RTC_RESET
 };
 
 // Ensure the length of the string table matches the enum
@@ -393,6 +419,28 @@ static void set_value(const char *p_args, const size_t args_length, T &value)
     {
         printf("\nSend APPLY command and reboot for changes to take effect\n");
     }
+}
+
+/**
+ * @brief Set unsigned value - rejects negative inputs
+ * identical to set_value but rejects negative numbers
+ *
+ * @tparam T int, float, double, etc
+ * @param p_args arguments to the command
+ * @param args_length number of characters in the arguments
+ * @param value value to set
+ */
+template <typename T>
+static void
+set_unsigned_value(const char *p_args, const size_t args_length, T &value)
+{
+    if ((args_length > 0) && (p_args[0] == '-'))
+    {
+        printf("\nInvalid value: negative values are not allowed\n");
+        printf("\nValue is set to %d\n", value);
+        return;
+    }
+    set_value(p_args, args_length, value);
 }
 
 /**
@@ -1843,68 +1891,6 @@ static void set_begin_end_date(const char *p_args, const size_t args_length)
 }
 
 /**
- * @brief Sort and consolidate time of day ranges
- *
- * @param p_ranges the time of day ranges
- * @param num_ranges the number of ranges
- */
-static void
-sort_time_of_day_ranges(DeviceConfig::time_of_day_range_st *p_ranges,
-                        uint32_t                            num_ranges)
-{
-    for (uint32_t i = 0; i < num_ranges; i++)
-    {
-        for (uint32_t j = i + 1; j < num_ranges; j++)
-        {
-            bool valid_i =
-                DeviceConfig::is_valid_time_of_day_range(p_ranges[i]);
-            bool valid_j =
-                DeviceConfig::is_valid_time_of_day_range(p_ranges[j]);
-            bool swap = false;
-
-            if (valid_i && valid_j)
-            {
-                // If the ranges overlap, then merge them.
-                // Otherwise, sort them.
-
-                if ((p_ranges[i].start_second <= p_ranges[j].end_second) &&
-                    (p_ranges[i].end_second >= p_ranges[j].start_second))
-                {
-                    // Merge the ranges
-                    p_ranges[i].start_second =
-                        std::min(p_ranges[i].start_second,
-                                 p_ranges[j].start_second);
-                    p_ranges[i].end_second   = std::max(p_ranges[i].end_second,
-                                                      p_ranges[j].end_second);
-
-                    // Invalidate the second range
-                    p_ranges[j].start_second = 0;
-                    p_ranges[j].end_second   = SECS_PER_DAY;
-                }
-                else if (p_ranges[i].start_second > p_ranges[j].start_second)
-                {
-                    swap = true;
-                }
-            }
-            else if (valid_j)
-            {
-                // Push invalid ranges to the end and bring valid ranges to
-                // the front.
-                swap = true;
-            }
-
-            if (swap)
-            {
-                // Swap the ranges
-                DeviceConfig::time_of_day_range_st temp = p_ranges[i];
-                p_ranges[i]                             = p_ranges[j];
-                p_ranges[j]                             = temp;
-            }
-        }
-    }
-}
-
-/**
  * @brief Set the recording time of day
  *
  * @param p_args arguments to the command
@@ -2047,8 +2033,9 @@ static void set_begin_end_time(const char *p_args, const size_t args_length)
         }
         DeviceConfig::p_page->time_of_day_range[time_of_day_index] =
             new_time_of_day_range;
-        sort_time_of_day_ranges(DeviceConfig::p_page->time_of_day_range,
-                                MAX_SCHEDULE_TIME_OF_DAY_RANGES);
+        DeviceConfig::sort_time_of_day_ranges(
+            DeviceConfig::p_page->time_of_day_range,
+            MAX_SCHEDULE_TIME_OF_DAY_RANGES);
 
         if (!DeviceConfig::param_validate(true))
         {
@@ -2124,7 +2111,8 @@ static void set_recording_days_of_week(const char * p_args,
         if (((args_length == 1) && (p_args[0] == 'X')) ||
             ((args_length == 2) && (p_args[0] == '"') && (p_args[1] == '"')))
         {
-            new_value = 0;
+            new_value = DeviceConfig::FULL_WEEK_MASK;
+            printf("\nDays of week: X is set to all days (MTWRFSU)\n");
         }
         else
         {
@@ -2654,6 +2642,198 @@ static void set_location_info(const char *p_args, const size_t args_length)
 }
 
 /**
+ * @brief Set sunrise and sunset based recording
+ *
+ * @param p_args arguments to the command
+ * @param args_length  number of characters in the arguments
+ */
+static void set_sunrise_sunset_info(const char * p_args,
+                                    const size_t args_length)
+{
+    // check if location is set before doing any parsing or calculations
+    if ((DeviceConfig::p_page->latitude_e7 == INVALID_LOCATION_COORDINATE) ||
+        (DeviceConfig::p_page->longitude_e7 == INVALID_LOCATION_COORDINATE))
+    {
+        printf("\nLocation is not set. Use: LOC <latitude> <longitude>\n");
+        return;
+    }
+
+    constexpr double MIDDAY_FRACTIONAL_UT = 0.0;
+    int              year                 = 0;
+    int              month                = 0;
+    int              day                  = 0;
+
+    if ((p_args == nullptr) || (args_length == 0))
+    {
+        time_t current_time =
+            w_hal_rtc_get_time() + DeviceConfig::p_page->time_zone_offset;
+        tm tm_struct;
+        gmtime_r(&current_time, &tm_struct);
+
+        year  = static_cast<int>(TIME_BASE_YEAR) + tm_struct.tm_year;
+        month = static_cast<int>(TIME_BASE_MONTH) + tm_struct.tm_mon;
+        day   = tm_struct.tm_mday;
+    }
+    else
+    {
+        const char datetime_suffix[] = " 00:00:00 +0000";
+        char       datetime_buffer[MAX_UART_CMD_LEN];
+
+        if ((args_length + sizeof(datetime_suffix)) > sizeof(datetime_buffer))
+        {
+            printf("\nInvalid date. Use: SUN [YYYY/MM/DD]\n");
+            return;
+        }
+
+        int ret_val = snprintf(datetime_buffer,
+                               sizeof(datetime_buffer),
+                               "%.*s%s",
+                               static_cast<int>(args_length),
+                               p_args,
+                               datetime_suffix);
+
+        if (ret_val <= 0)
+        {
+            printf("\nInvalid date. Use: SUN [YYYY/MM/DD]\n");
+            return;
+        }
+
+        time_t parsed_time;
+        int    parsed_time_zone_offset;
+        if (!extract_time_from_datetime_string(datetime_buffer,
+                                               strlen(datetime_buffer),
+                                               parsed_time,
+                                               parsed_time_zone_offset))
+        {
+            printf("\nInvalid date. Use: SUN [YYYY/MM/DD]\n");
+            return;
+        }
+
+        tm tm_struct;
+        gmtime_r(&parsed_time, &tm_struct);
+
+        year  = static_cast<int>(TIME_BASE_YEAR) + tm_struct.tm_year;
+        month = static_cast<int>(TIME_BASE_MONTH) + tm_struct.tm_mon;
+        day   = tm_struct.tm_mday;
+    }
+
+    const double julian_date =
+        SunCalculator::compute_julian_date(year,
+                                           month,
+                                           day,
+                                           MIDDAY_FRACTIONAL_UT);
+    const double latitude =
+        static_cast<double>(DeviceConfig::p_page->latitude_e7) /
+        LOCATION_COORDINATE_SCALE;
+    const double longitude =
+        static_cast<double>(DeviceConfig::p_page->longitude_e7) /
+        LOCATION_COORDINATE_SCALE;
+    uint32_t sunrise_second = 0;
+    uint32_t sunset_second  = 0;
+    if (!SunCalculator::compute_sunrise_sunset_seconds(
+            julian_date,
+            latitude,
+            longitude,
+            DeviceConfig::p_page->time_zone_offset,
+            sunrise_second,
+            sunset_second))
+    {
+        printf("\nSunrise/sunset is not available for this date and "
+               "location\n");
+        return;
+    }
+
+    printf("\nSun date: %04d/%02d/%02d\n", year, month, day);
+    printf("Julian date: %.2f\n", julian_date);
+    printf("Sunrise time: %02d:%02d:%02d\n",
+           sunrise_second / SECS_PER_HR,
+           (sunrise_second / SECS_PER_MIN) % MINS_PER_HR,
+           sunrise_second % SECS_PER_MIN);
+    printf("Sunset time: %02d:%02d:%02d\n",
+           sunset_second / SECS_PER_HR,
+           (sunset_second / SECS_PER_MIN) % MINS_PER_HR,
+           sunset_second % SECS_PER_MIN);
+}
+
+/**
+ * @brief Set sun recording mode
+ * @param p_args arguments to the command
+ * @param args_length  number of characters in the arguments
+ */
+static void set_sun_recording_mode(const char *p_args, const size_t args_length)
+{
+    if (args_length == 0)
+    {
+        // Print current mode
+        switch (DeviceConfig::p_page->sun_recording_mode)
+        {
+            case DeviceConfig::SUN_MODE_SUNRISE:
+                printf("\nSun recording mode: Sunrise\n");
+                break;
+            case DeviceConfig::SUN_MODE_SUNSET:
+                printf("\nSun recording mode: Sunset\n");
+                break;
+            case DeviceConfig::SUN_MODE_SUNRISE_AND_SUNSET:
+                printf("\nSun recording mode: Sunrise and Sunset\n");
+                break;
+            case DeviceConfig::SUN_MODE_SUNRISE_TO_SUNSET:
+                printf("\nSun recording mode: Sunrise to Sunset\n");
+                break;
+            case DeviceConfig::SUN_MODE_SUNSET_TO_SUNRISE:
+                printf("\nSun recording mode: Sunset to Sunrise\n");
+                break;
+            default:
+                printf("\nSun recording mode: Disabled\n");
+                break;
+        }
+        return;
+    }
+
+    struct
+    {
+        const char *                       label;
+        DeviceConfig::sun_recording_mode_t mode;
+    } sun_mode_table[] = {
+        {"Sunrise and Sunset", DeviceConfig::SUN_MODE_SUNRISE_AND_SUNSET},
+        {"Sunrise to Sunset", DeviceConfig::SUN_MODE_SUNRISE_TO_SUNSET},
+        {"Sunset to Sunrise", DeviceConfig::SUN_MODE_SUNSET_TO_SUNRISE},
+        {"Sunrise", DeviceConfig::SUN_MODE_SUNRISE},
+        {"Sunset", DeviceConfig::SUN_MODE_SUNSET},
+        {"Disabled", DeviceConfig::SUN_MODE_DISABLED},
+    };
+
+    for (const auto &entry : sun_mode_table)
+    {
+        const size_t label_len = strlen(entry.label);
+        if ((args_length == label_len) &&
+            (strncmp(p_args, entry.label, label_len) == 0))
+        {
+            DeviceConfig::p_page->sun_recording_mode = entry.mode;
+            printf("\nSun recording mode set to: %s\n", entry.label);
+            printf(
+                "\nSend APPLY command and reboot for changes to take effect\n");
+
+            // After setting the mode, if disabled clear all interval fields
+            // in flash so stale values from a previous mode do not persist
+            if (DeviceConfig::p_page->sun_recording_mode ==
+                DeviceConfig::SUN_MODE_DISABLED)
+            {
+                DeviceConfig::p_page->sunrise_interval_before = 0;
+                DeviceConfig::p_page->sunrise_interval_after  = 0;
+                DeviceConfig::p_page->sunset_interval_before  = 0;
+                DeviceConfig::p_page->sunset_interval_after   = 0;
+                DeviceConfig::p_page->sunrise_sunset_rounding = 0;
+            }
+            return;
+        }
+    }
+
+    printf("\nInvalid sun recording mode: %.*s\n", (int)args_length, p_args);
+    printf("Valid modes: Sunrise, Sunset, Sunrise and Sunset, "
+           "Sunrise to Sunset, Sunset to Sunrise, Disabled\n");
+}
+
+/**
  * @brief Set the default device configuration
  */
 static void set_default_config()
@@ -2696,9 +2876,16 @@ static void set_default_config()
     DeviceConfig::p_page->num_battery_cells_used =
         DEFAULT_NUMBER_OF_BATTERY_CELLS;
 
-    DeviceConfig::p_page->latitude_e7  = INVALID_LOCATION_COORDINATE;
-    DeviceConfig::p_page->longitude_e7 = INVALID_LOCATION_COORDINATE;
-    DeviceConfig::p_page->flags.dw     = 0;
+    DeviceConfig::p_page->latitude_e7        = INVALID_LOCATION_COORDINATE;
+    DeviceConfig::p_page->longitude_e7       = INVALID_LOCATION_COORDINATE;
+    DeviceConfig::p_page->flags.dw           = 0;
+
+    DeviceConfig::p_page->sun_recording_mode = DeviceConfig::SUN_MODE_DISABLED;
+    DeviceConfig::p_page->sunrise_interval_before = 0;
+    DeviceConfig::p_page->sunrise_interval_after  = 0;
+    DeviceConfig::p_page->sunset_interval_before  = 0;
+    DeviceConfig::p_page->sunset_interval_after   = 0;
+    DeviceConfig::p_page->sunrise_sunset_rounding = 0;
 
     DeviceConfig::param_validate(true);
 
@@ -3799,6 +3986,44 @@ void new_console_command_handler(const char *p_cmd, uint32_t length)
             set_location_info(p_args, args_length);
             break;
 
+        // Command to set sunrise/sunset based recording information
+        case console_config_cmd_t::SUN:
+            set_sunrise_sunset_info(p_args, args_length);
+            break;
+
+        case console_config_cmd_t::SUN_RECORDING_MODE:
+            set_sun_recording_mode(p_args, args_length);
+            break;
+
+        case console_config_cmd_t::SUNRISE_INTERVAL_BEFORE:
+            set_unsigned_value(p_args,
+                               args_length,
+                               DeviceConfig::p_page->sunrise_interval_before);
+            break;
+
+        case console_config_cmd_t::SUNRISE_INTERVAL_AFTER:
+            set_unsigned_value(p_args,
+                               args_length,
+                               DeviceConfig::p_page->sunrise_interval_after);
+            break;
+
+        case console_config_cmd_t::SUNSET_INTERVAL_BEFORE:
+            set_unsigned_value(p_args,
+                               args_length,
+                               DeviceConfig::p_page->sunset_interval_before);
+            break;
+
+        case console_config_cmd_t::SUNSET_INTERVAL_AFTER:
+            set_unsigned_value(p_args,
+                               args_length,
+                               DeviceConfig::p_page->sunset_interval_after);
+            break;
+
+        case console_config_cmd_t::SUNRISE_SUNSET_ROUNDING:
+            set_unsigned_value(p_args,
+                               args_length,
+                               DeviceConfig::p_page->sunrise_sunset_rounding);
+            break;
         // Command to set default configuration
         case console_config_cmd_t::DEFAULT:
             set_default_config();
