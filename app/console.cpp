@@ -6,6 +6,9 @@
 #include "shared.hpp"
 #include "solar_calculator.hpp"
 #include "version.hpp"
+#if PM_CORE == CONSOLE_CORE
+#include "w_hal_pm.hpp"
+#endif
 
 #if AUDIO_CORE != INVALID_CORE_NUM
 #include "w_hal_i2s.hpp"
@@ -86,6 +89,7 @@ enum class console_config_cmd_t : uint32_t
     STORAGE_FILLED,     // Provides number of bytes filled in SD card
     LOW_BAT,            // Low battery_indicating voltage
     NUM_BAT,            // Setting number of battery cells used
+    FULL_CAP,           // Program fuel gauge full charge capacity
     SEND_STATUS,        // Sends status now
     AUDIO,              // Audio recording parameters
     BLEPAIR,            // Open BLE pairing/connect window
@@ -153,6 +157,7 @@ const char *console_cmd_lookup_table[] = {
     "STOR",       // STORAGE_FILLED
     "LBAT",       // LOW_BAT
     "NBAT",       // NUM_BAT
+    "FULLCAP",    // FULL_CAP
     "SENDSTS",    // SEND_STATUS
     "AUDIO",      // AUDIO
     "BLEPAIR",    // BLEPAIR
@@ -218,6 +223,7 @@ const char *console_cmd_description_table[] = {
     "Provides number of bytes filled in SD card",         // STORAGE_FILLED
     "Low battery indicating voltage (in mV)",             // LOW_BAT
     "Setting number of battery cells used",               // NUM_BAT
+    "Program fuel gauge full charge capacity in mAh",     // FULL_CAP
     "Sends Status to the server now",                     // SEND_STATUS
     "Audio recording parameters",                         // AUDIO
     "Open BLE connect window in seconds (default 30)",    // BLEPAIR
@@ -1288,6 +1294,51 @@ static void set_number_of_cells_used(const char * p_args,
               args_length,
               DeviceConfig::p_page->num_battery_cells_used);
 }
+
+#if PM_CORE != INVALID_CORE_NUM
+/**
+ * @brief Program the fuel gauge full charge capacity.
+ *
+ * @param p_args arguments to the command
+ * @param args_length number of characters in the arguments
+ */
+static void set_fuel_gauge_full_charge_capacity(const char * p_args,
+                                                const size_t args_length)
+{
+    int match_length = 0;
+    int match_index  = re_match("\\d+", p_args, args_length, &match_length);
+    const uint32_t MAXIMUM_PROGRAMMABLE_FULL_CHARGE_CAPACITY_MAH = 32767;
+
+    if ((match_index != 0) ||
+        (static_cast<size_t>(match_length) != args_length))
+    {
+        printf("\nUsage: FULLCAP <mAh>\n");
+        return;
+    }
+
+    uint32_t full_charge_capacity_mah = static_cast<uint32_t>(atoi(p_args));
+    if ((full_charge_capacity_mah == 0) ||
+        (full_charge_capacity_mah >
+         MAXIMUM_PROGRAMMABLE_FULL_CHARGE_CAPACITY_MAH))
+    {
+        printf("\nInvalid full charge capacity %s\n", p_args);
+        return;
+    }
+
+    wHalErrorCode error = w_hal_pm_set_fuel_gauge_full_charge_capacity(
+        static_cast<uint16_t>(full_charge_capacity_mah));
+    if (error == wHalErrorCode::NO_ERROR)
+    {
+        printf("\nFuel gauge full charge capacity set to %u mAh\n",
+               static_cast<unsigned int>(full_charge_capacity_mah));
+    }
+    else
+    {
+        printf("\nFuel gauge full charge capacity programming failed: %d\n",
+               static_cast<int>(error));
+    }
+}
+#endif // PM_CORE != INVALID_CORE_NUM
 
 /**
  * @brief Convert a string of length n to an integer
@@ -3927,6 +3978,13 @@ void new_console_command_handler(const char *p_cmd, uint32_t length)
         case console_config_cmd_t::NUM_BAT:
             set_number_of_cells_used(p_args, args_length);
             break;
+
+#if PM_CORE != INVALID_CORE_NUM
+        // Command to program fuel gauge full charge capacity
+        case console_config_cmd_t::FULL_CAP:
+            set_fuel_gauge_full_charge_capacity(p_args, args_length);
+            break;
+#endif
 
         // Command to read or set system time
         case console_config_cmd_t::DATETIME:

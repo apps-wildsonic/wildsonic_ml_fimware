@@ -2,6 +2,7 @@
 
 #include "shared.hpp"
 #include "w_hal_error_code.hpp"
+#include "w_hal_i2c.hpp"
 #include "w_hal_rtc.hpp"
 #include "w_hal_smbus.hpp"
 #include "w_hal_system.hpp"
@@ -110,16 +111,38 @@ enum class BQ25700A_REG_ADDRESS : uint8_t
  */
 enum class BQ34110_CMD : uint8_t
 {
-    VOLTAGE              = 0x08,
-    CURRENT              = 0x0C,
-    REMAINING_CAPACITY   = 0x10,
-    FULL_CHARGE_CAPACITY = 0x12,
-    AVERAGE_CURRENT      = 0x14,
-    TIME_TO_EMPTY        = 0x16,
-    AVERAGE_POWER        = 0x24,
-    INTERNAL_TEMPERATURE = 0x28,
+    CONTROL                     = 0x00,
+    VOLTAGE                     = 0x08,
+    CURRENT                     = 0x0C,
+    REMAINING_CAPACITY          = 0x10,
+    FULL_CHARGE_CAPACITY        = 0x12,
+    AVERAGE_CURRENT             = 0x14,
+    TIME_TO_EMPTY               = 0x16,
+    AVERAGE_POWER               = 0x24,
+    INTERNAL_TEMPERATURE        = 0x28,
+    OPERATION_STATUS            = 0x3A,
+    FULL_CHARGE_CAPACITY_DIRECT = 0x12,
+    DESIGN_CAPACITY             = 0x3C,
 };
 #endif
+
+#if FUEL_GAUGE_EN
+static constexpr uint8_t  BQ34110_MAC_CONTROL                     = 0x3E;
+static constexpr uint8_t  BQ34110_MAC_DATA                        = 0x40;
+static constexpr uint8_t  BQ34110_MAC_DATA_SUM                    = 0x60;
+static constexpr uint8_t  BQ34110_MAC_DATA_LEN                    = 0x61;
+static constexpr uint8_t  BQ34110_MAC_BLOCK_LENGTH                = 32;
+static constexpr uint8_t  BQ34110_MAC_RESPONSE_TRAILER_LENGTH     = 2;
+static constexpr uint16_t BQ34110_MAC_SUBCMD_RESET                = 0x0041;
+static constexpr uint16_t BQ34110_DF_LEARNED_FULL_CHARGE_CAPACITY = 0x40C0;
+static constexpr uint32_t BQ34110_DF_TRANSFER_DELAY_MS            = 2;
+static constexpr uint32_t BQ34110_DF_COMMIT_DELAY_MS              = 100;
+static constexpr uint32_t BQ34110_RESET_SETTLE_DELAY_MS           = 2000;
+static constexpr uint32_t BQ34110_RESET_RETRY_COUNT               = 5;
+static constexpr uint8_t  BQ34110_MAC_OVERHEAD_LENGTH             = 4;
+#endif
+
+static constexpr uint32_t BITS_PER_BYTE = 8;
 
 #if PMIC_EN
 /**
@@ -465,6 +488,397 @@ static void w_hal_pm_get_fuel_gauge_result()
     {
         pm_state.handler_state = pm_handler_state_t::READ_FUEL_GAUGE_DATA;
     }
+}
+#endif
+
+#if FUEL_GAUGE_EN
+/**
+ * @brief Start a read of fuel gauge data based on the sequencing index
+ *
+ * @param p_data buffer to store data to be written
+ * @param length length of buffer to be written
+ * @return true if read is done, false if read is in progress
+ */
+static wHalErrorCode w_hal_pm_i2c_write_blocking(const uint8_t *p_data,
+                                                 uint32_t       length)
+{
+    wHalErrorCode error = w_hal_i2c_write_data(FUEL_GAUGE_I2C_CHANNEL,
+                                               p_data,
+                                               length,
+                                               false,
+                                               BQ34110PWR_SLAVE_ADDRESS,
+                                               true);
+
+    if (error == wHalErrorCode::I2C_WRITE_COMPLETE)
+    {
+        w_hal_i2c_clear_completion_status(FUEL_GAUGE_I2C_CHANNEL);
+        return wHalErrorCode::NO_ERROR;
+    }
+
+    return error;
+}
+
+/**
+ * @brief Start a blocking write read transaction to read fuel gauge data
+ *
+ * @param p_write_data data to write
+ * @param write_length length of data to write
+ * @param p_read_data buffer to store read data
+ * @param read_length length of data to read
+ * @return wHalErrorCode::NO_ERROR if read is done,
+ * wHalErrorCode::I2C_READ_IN_PROGRESS if read is in progress, other error code
+ * otherwise
+ */
+static wHalErrorCode
+w_hal_pm_i2c_write_read_blocking(const uint8_t *p_write_data,
+                                 uint32_t       write_length,
+                                 uint8_t *      p_read_data,
+                                 uint32_t       read_length)
+{
+    wHalErrorCode error = w_hal_i2c_write_read_data(FUEL_GAUGE_I2C_CHANNEL,
+                                                    p_write_data,
+                                                    write_length,
+                                                    p_read_data,
+                                                    read_length,
+                                                    false,
+                                                    BQ34110PWR_SLAVE_ADDRESS,
+                                                    true);
+
+    if (error == wHalErrorCode::I2C_READ_COMPLETE)
+    {
+        w_hal_i2c_clear_completion_status(FUEL_GAUGE_I2C_CHANNEL);
+        return wHalErrorCode::NO_ERROR;
+    }
+
+    return error;
+}
+
+/**
+ * @brief Recover fuel gauge I2C by issuing teardown and init
+ */
+static void w_hal_pm_recover_fuel_gauge_i2c()
+{
+    wHalErrorCode error = w_hal_i2c_teardown(FUEL_GAUGE_I2C_CHANNEL);
+    SYSTEM_ASSERT_EQUAL(error, wHalErrorCode::NO_ERROR);
+
+    error = w_hal_i2c_init(FUEL_GAUGE_I2C_CHANNEL,
+                           whal_i2c_mode::MASTER,
+                           I2C_FREQUENCY);
+    SYSTEM_ASSERT_EQUAL(error, wHalErrorCode::NO_ERROR);
+}
+
+/**
+ * @brief Read bytes from fuel gauge starting at a register
+ *
+ * @param start_register register to start read
+ * @param p_read_data buffer to store read data
+ * @param read_length length of data to read
+ * @return wHalErrorCode::NO_ERROR if read is done, other error code otherwise
+ */
+static wHalErrorCode w_hal_pm_read_fuel_gauge_bytes(uint8_t  start_register,
+                                                    uint8_t *p_read_data,
+                                                    uint32_t read_length)
+{
+    return w_hal_pm_i2c_write_read_blocking(&start_register,
+                                            sizeof(start_register),
+                                            p_read_data,
+                                            read_length);
+}
+
+/**
+ * @brief Read a word from fuel gauge starting at a register
+ *
+ * @param command register to read
+ * @param value [out] value read if read is done, unchanged otherwise
+ * @return wHalErrorCode::NO_ERROR if read is done, other error code otherwise
+ */
+static wHalErrorCode w_hal_pm_read_fuel_gauge_word(uint8_t   command,
+                                                   uint16_t &value)
+{
+    uint8_t       read_data[2];
+    wHalErrorCode error = w_hal_pm_i2c_write_read_blocking(&command,
+                                                           sizeof(command),
+                                                           read_data,
+                                                           sizeof(read_data));
+
+    if (error != wHalErrorCode::NO_ERROR)
+    {
+        return error;
+    }
+
+    value = static_cast<uint16_t>(read_data[0]) |
+            (static_cast<uint16_t>(read_data[1]) << BITS_PER_BYTE);
+    return wHalErrorCode::NO_ERROR;
+}
+
+/**
+ * @brief Read a double word from fuel gauge starting at a register
+ *
+ * @param df_address address of the double word to read
+ * @param value [out] value read if read is done, unchanged otherwise
+ * @return wHalErrorCode::NO_ERROR if read is done, other error code otherwise
+ */
+static wHalErrorCode w_hal_pm_read_fuel_gauge_df_word(uint16_t  df_address,
+                                                      uint16_t &value)
+{
+    const uint8_t mac_control_payload[] = {
+        BQ34110_MAC_CONTROL,
+        static_cast<uint8_t>(df_address),
+        static_cast<uint8_t>(df_address >> BITS_PER_BYTE)};
+    wHalErrorCode error =
+        w_hal_pm_i2c_write_blocking(mac_control_payload,
+                                    sizeof(mac_control_payload));
+    if (error != wHalErrorCode::NO_ERROR)
+    {
+        return error;
+    }
+    w_hal_system_delay_ms(BQ34110_DF_TRANSFER_DELAY_MS);
+
+    uint8_t control_echo[2];
+    error = w_hal_pm_read_fuel_gauge_bytes(BQ34110_MAC_CONTROL,
+                                           control_echo,
+                                           sizeof(control_echo));
+    if (error != wHalErrorCode::NO_ERROR)
+    {
+        return error;
+    }
+    w_hal_system_delay_ms(BQ34110_DF_TRANSFER_DELAY_MS);
+
+    if ((control_echo[0] != static_cast<uint8_t>(df_address)) ||
+        (control_echo[1] != static_cast<uint8_t>(df_address >> BITS_PER_BYTE)))
+    {
+        return wHalErrorCode::I2C_READ_FAILED;
+    }
+
+    uint8_t mac_data[BQ34110_MAC_BLOCK_LENGTH];
+    error = w_hal_pm_read_fuel_gauge_bytes(BQ34110_MAC_DATA,
+                                           mac_data,
+                                           sizeof(mac_data));
+    if (error != wHalErrorCode::NO_ERROR)
+    {
+        return error;
+    }
+    w_hal_system_delay_ms(BQ34110_DF_TRANSFER_DELAY_MS);
+
+    uint8_t mac_meta[BQ34110_MAC_RESPONSE_TRAILER_LENGTH];
+    error = w_hal_pm_read_fuel_gauge_bytes(BQ34110_MAC_DATA_SUM,
+                                           mac_meta,
+                                           sizeof(mac_meta));
+    if (error != wHalErrorCode::NO_ERROR)
+    {
+        return error;
+    }
+    w_hal_system_delay_ms(BQ34110_DF_TRANSFER_DELAY_MS);
+
+    const uint8_t mac_checksum = mac_meta[0];
+    const uint8_t mac_length   = mac_meta[1];
+    if ((mac_length < BQ34110_MAC_OVERHEAD_LENGTH) ||
+        (static_cast<uint32_t>(mac_length - BQ34110_MAC_OVERHEAD_LENGTH) >
+         BQ34110_MAC_BLOCK_LENGTH))
+    {
+        return wHalErrorCode::I2C_READ_FAILED;
+    }
+
+    const uint8_t data_length =
+        static_cast<uint8_t>(mac_length - BQ34110_MAC_OVERHEAD_LENGTH);
+    if (data_length < sizeof(uint16_t))
+    {
+        return wHalErrorCode::I2C_READ_FAILED;
+    }
+
+    uint8_t checksum =
+        static_cast<uint8_t>(static_cast<uint8_t>(df_address) +
+                             static_cast<uint8_t>(df_address >> BITS_PER_BYTE));
+    for (uint32_t index = 0; index < data_length; index++)
+    {
+        checksum = static_cast<uint8_t>(checksum + mac_data[index]);
+    }
+
+    checksum = static_cast<uint8_t>(~checksum);
+    if (checksum != mac_checksum)
+    {
+        return wHalErrorCode::I2C_READ_FAILED;
+    }
+
+    value = static_cast<uint16_t>(mac_data[0] << BITS_PER_BYTE) |
+            static_cast<uint16_t>(mac_data[1]);
+    return wHalErrorCode::NO_ERROR;
+}
+
+/**
+ * @brief Write a double word to fuel gauge starting at a register
+ *
+ * @param df_address address of the double word to write
+ * @param value value to write
+ * @return wHalErrorCode::NO_ERROR if write is done, other error code otherwise
+ */
+static wHalErrorCode w_hal_pm_write_fuel_gauge_df_word(uint16_t df_address,
+                                                       uint16_t value)
+{
+    // write DF address (little-endian) and payload bytes
+    // contiguously starting at ManufacturerAccessControl (0x3E).
+    const uint8_t write_df_payload[] = {
+        BQ34110_MAC_CONTROL,
+        static_cast<uint8_t>(df_address),
+        static_cast<uint8_t>(df_address >> BITS_PER_BYTE),
+        static_cast<uint8_t>(value >> BITS_PER_BYTE),
+        static_cast<uint8_t>(value)};
+    wHalErrorCode error =
+        w_hal_pm_i2c_write_blocking(write_df_payload, sizeof(write_df_payload));
+    if (error != wHalErrorCode::NO_ERROR)
+    {
+        return error;
+    }
+    w_hal_system_delay_ms(BQ34110_DF_TRANSFER_DELAY_MS);
+
+    const uint8_t checksum = static_cast<uint8_t>(
+        ~(static_cast<uint8_t>(write_df_payload[1] + write_df_payload[2] +
+                               write_df_payload[3] + write_df_payload[4])));
+    static constexpr uint8_t df_write_payload_size =
+        4; // 2-byte address + 2-byte value
+    static constexpr uint8_t mac_data_length = df_write_payload_size + 2;
+
+    const uint8_t checksum_write[]           = {BQ34110_MAC_DATA_SUM, checksum};
+    error = w_hal_pm_i2c_write_blocking(checksum_write, sizeof(checksum_write));
+    if (error != wHalErrorCode::NO_ERROR)
+    {
+        return error;
+    }
+    w_hal_system_delay_ms(BQ34110_DF_TRANSFER_DELAY_MS);
+
+    const uint8_t length_write[] = {BQ34110_MAC_DATA_LEN, mac_data_length};
+    error = w_hal_pm_i2c_write_blocking(length_write, sizeof(length_write));
+    if (error != wHalErrorCode::NO_ERROR)
+    {
+        return error;
+    }
+    w_hal_system_delay_ms(BQ34110_DF_TRANSFER_DELAY_MS);
+
+    return wHalErrorCode::NO_ERROR;
+}
+
+/**
+ * @brief Issue fuel gauge reset command
+ *
+ * @return wHalErrorCode::NO_ERROR if reset is done, other error code otherwise
+ */
+static wHalErrorCode w_hal_pm_fuel_gauge_reset()
+{
+    const uint8_t reset_subcommand[] = {
+        BQ34110_MAC_CONTROL,
+        static_cast<uint8_t>(BQ34110_MAC_SUBCMD_RESET),
+        static_cast<uint8_t>(BQ34110_MAC_SUBCMD_RESET >> BITS_PER_BYTE)};
+    return w_hal_pm_i2c_write_blocking(reset_subcommand,
+                                       sizeof(reset_subcommand));
+}
+
+/**
+ * @brief Set fuel gauge full charge capacity by writing learned full charge
+ * capacity DF and issuing reset
+ *
+ * @param full_charge_capacity_mah full charge capacity in mAh to set
+ * @return wHalErrorCode::NO_ERROR if update is successful, other error code
+ * otherwise
+ */
+wHalErrorCode
+w_hal_pm_set_fuel_gauge_full_charge_capacity(uint16_t full_charge_capacity_mah)
+{
+    uint16_t      full_charge_capacity_before    = 0;
+    uint16_t      full_charge_capacity_after     = 0;
+    uint16_t      df_full_charge_capacity_before = 0;
+    uint16_t      df_full_charge_capacity_after  = 0;
+    wHalErrorCode before_error = w_hal_pm_read_fuel_gauge_word(
+        static_cast<uint8_t>(BQ34110_CMD::FULL_CHARGE_CAPACITY_DIRECT),
+        full_charge_capacity_before);
+    wHalErrorCode df_before_error = w_hal_pm_read_fuel_gauge_df_word(
+        BQ34110_DF_LEARNED_FULL_CHARGE_CAPACITY,
+        df_full_charge_capacity_before);
+    wHalErrorCode error = w_hal_pm_write_fuel_gauge_df_word(
+        BQ34110_DF_LEARNED_FULL_CHARGE_CAPACITY,
+        full_charge_capacity_mah);
+    if (error == wHalErrorCode::NO_ERROR)
+    {
+        w_hal_system_delay_ms(BQ34110_DF_COMMIT_DELAY_MS);
+    }
+    wHalErrorCode df_after_error = w_hal_pm_read_fuel_gauge_df_word(
+        BQ34110_DF_LEARNED_FULL_CHARGE_CAPACITY,
+        df_full_charge_capacity_after);
+    wHalErrorCode reset_error = wHalErrorCode::NO_ERROR;
+
+    if (error == wHalErrorCode::NO_ERROR)
+    {
+        w_hal_system_delay_ms(BQ34110_DF_COMMIT_DELAY_MS);
+        for (uint32_t retry_index = 0; retry_index < BQ34110_RESET_RETRY_COUNT;
+             retry_index++)
+        {
+            reset_error = w_hal_pm_fuel_gauge_reset();
+            if (reset_error == wHalErrorCode::NO_ERROR)
+            {
+                break;
+            }
+
+            w_hal_pm_recover_fuel_gauge_i2c();
+            w_hal_system_delay_ms(BQ34110_DF_COMMIT_DELAY_MS);
+        }
+    }
+
+    if ((df_after_error != wHalErrorCode::NO_ERROR) ||
+        ((reset_error != wHalErrorCode::NO_ERROR) &&
+         (reset_error != wHalErrorCode::BUSY)))
+    {
+        w_hal_pm_recover_fuel_gauge_i2c();
+    }
+
+    if (reset_error == wHalErrorCode::NO_ERROR)
+    {
+        w_hal_system_delay_ms(BQ34110_RESET_SETTLE_DELAY_MS);
+        w_hal_pm_recover_fuel_gauge_i2c();
+    }
+
+    wHalErrorCode after_error = w_hal_pm_read_fuel_gauge_word(
+        static_cast<uint8_t>(BQ34110_CMD::FULL_CHARGE_CAPACITY_DIRECT),
+        full_charge_capacity_after);
+
+    LOG_MSG_WITH_ARGS(TraceFile::W_HAL_PM_CPP,
+                      "BQ34110 FCC update: Runtime FCC before=%u mAh "
+                      "(err=%d)\n, Data Flash FCC before=%u mAh (err=%d)\n, "
+                      "Target FCC=%u mAh, Write err=%d\n, Data Flash FCC "
+                      "after=%u mAh (err=%d)\n, Reset err=%d\n, Runtime FCC "
+                      "after=%u mAh (err=%d)\n",
+                      full_charge_capacity_before,
+                      before_error,
+                      df_full_charge_capacity_before,
+                      df_before_error,
+                      full_charge_capacity_mah,
+                      error,
+                      df_full_charge_capacity_after,
+                      df_after_error,
+                      reset_error,
+                      full_charge_capacity_after,
+                      after_error);
+
+    if (error != wHalErrorCode::NO_ERROR)
+    {
+        return error;
+    }
+    if (df_after_error != wHalErrorCode::NO_ERROR)
+    {
+        return df_after_error;
+    }
+    if (reset_error != wHalErrorCode::NO_ERROR)
+    {
+        return reset_error;
+    }
+    if (after_error != wHalErrorCode::NO_ERROR)
+    {
+        return after_error;
+    }
+    if (full_charge_capacity_after != full_charge_capacity_mah)
+    {
+        return wHalErrorCode::I2C_WRITE_FAILED;
+    }
+
+    return wHalErrorCode::NO_ERROR;
 }
 #endif
 
