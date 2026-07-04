@@ -3142,6 +3142,16 @@ static void handle_i2c_command(const char *p_args, const size_t args_length)
             return;
         }
 
+        // Block direct access to Fuel Gauge to avoid collision with background
+        // PM task
+        if (strcmp(p_device->p_alias, "BQ34110") == 0)
+        {
+            printf("\nAccess to Fuel Gauge registers is blocked because it is "
+                   "polled in the background.\n");
+            printf("Please use the BATT command to read battery status.\n");
+            return;
+        }
+
         // Parse register address - supports decimal (5) and hex (0x1C)
         char *   end_ptr = nullptr;
         uint32_t reg_address =
@@ -3280,6 +3290,16 @@ static void handle_i2c_command(const char *p_args, const size_t args_length)
         {
             printf("\nUnknown I2C device: %s\n", dev_name);
             print_i2c_cmd_usage();
+            return;
+        }
+
+        // Block direct access to Fuel Gauge to avoid collision with background
+        // PM task
+        if (strcmp(p_device->p_alias, "BQ34110") == 0)
+        {
+            printf("\nAccess to Fuel Gauge registers is blocked because it is "
+                   "polled in the background.\n");
+            printf("Please use the BATT command to read battery status.\n");
             return;
         }
 
