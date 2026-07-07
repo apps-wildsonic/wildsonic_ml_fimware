@@ -29,6 +29,7 @@ enum class TraceFile
     W_HAL_SYSTEM_CPP,
     W_HAL_UART_CPP,
     W_HAL_I2S_SGTL_CPP,
+    W_HAL_I2S_TLV_CPP,
     W_HAL_I2S_MXC_CPP,
     W_HAL_I2S_SPH_CPP,
     W_HAL_FLASH_CPP,

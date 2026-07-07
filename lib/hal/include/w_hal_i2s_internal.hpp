@@ -5,7 +5,11 @@
 #include <stdint.h>
 
 // Reference m-clock from crystal
-constexpr uint32_t CODEC_MCLOCK = 12288000;
+#if (defined(TLV320AIC3204))
+constexpr uint32_t CODEC_MCLOCK = 24000000; //(24000000 for TLV320AIC)
+#else
+constexpr uint32_t CODEC_MCLOCK = 12288000; //(12288000 for sgtl5000)
+#endif
 
 /**
  * @brief I2S peripheral input source
@@ -14,6 +18,9 @@ enum class i2s_peripheral_input_source_t : uint8_t
 {
     LINE_IN = 0, // Line-in pins
     MIC     = 1, // Microphone input pins
+    LINE1   = 2, // LINE1 (IN1_L / IN1_R)
+    LINE2   = 3, // LINE2 (IN2_L / IN2_R)
+    LINE3   = 4, // LINE3 (IN3_L / IN3_R)
 };
 
 /**
