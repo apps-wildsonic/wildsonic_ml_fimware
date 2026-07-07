@@ -745,7 +745,10 @@ wHalErrorCode w_hal_i2s_init(DeviceConfig::config_page_st &device_config)
 
     i2s_peripheral_input_source_t input_source;
 #if defined(BOARD_WS_Rev1) && (BOARD_REVISION >= 5)
-    input_source = i2s_peripheral_input_source_t::MIC;
+    input_source =
+        i2s_peripheral_input_source_t::MIC; // only for TLV320AIC: Change with
+                                            // respect to the input
+                                            // options(LINE1, Line2, Line3)
 #else
     input_source          = i2s_peripheral_input_source_t::LINE_IN;
 #endif
