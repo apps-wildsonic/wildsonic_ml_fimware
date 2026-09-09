@@ -23,6 +23,7 @@ static const size_t   MAX_BLE_ADVERTISED_NAME_LENGTH = 12;
 static const char     BLE_NAME_PREFIX[]              = "WS:";
 static const char     BLE_NAME_FALLBACK_NAME[]       = "XXX";
 static const char     BLE_NAME_FALLBACK_SN[]         = "00";
+static const char     BLE_PAIRING_PASSWORD[]         = "123456";
 static const uint32_t BLE_INIT_MAX_ATTEMPTS =
     10; // maximum AT handshake retries
 static const uint32_t BLE_SLEEP_MAX_ATTEMPTS = 10;  // maximum sleep retries
@@ -190,10 +191,7 @@ static void service_ble_supervisor(bool     event_ok,
             }
             else
             {
-                ble_printf((ble_supervisor.target ==
-                            BleConnectabilityTarget::UNLOCKED) ?
-                               "AT+ADTY0\r\n" :
-                               "AT+ADTY2\r\n");
+                ble_printf("AT+ADTY0\r\n");
                 ble_supervisor.state       = BleSupervisorState::WAIT_ADTY_ACK;
                 ble_supervisor.deadline_ms = now_ms + BLE_CMD_TIMEOUT_MS;
             }
@@ -202,10 +200,7 @@ static void service_ble_supervisor(bool     event_ok,
         case BleSupervisorState::WAIT_WAKE:
             if ((ble_wake_flag == 1) || event_ok || event_wake)
             {
-                ble_printf((ble_supervisor.target ==
-                            BleConnectabilityTarget::UNLOCKED) ?
-                               "AT+ADTY0\r\n" :
-                               "AT+ADTY2\r\n");
+                ble_printf("AT+ADTY0\r\n");
                 ble_supervisor.state       = BleSupervisorState::WAIT_ADTY_ACK;
                 ble_supervisor.retry_count = 0;
                 ble_supervisor.deadline_ms = now_ms + BLE_CMD_TIMEOUT_MS;
@@ -240,10 +235,7 @@ static void service_ble_supervisor(bool     event_ok,
                 if (ble_supervisor.retry_count < BLE_WAKE_MAX_ATTEMPTS)
                 {
                     ble_supervisor.retry_count++;
-                    ble_printf((ble_supervisor.target ==
-                                BleConnectabilityTarget::UNLOCKED) ?
-                                   "AT+ADTY0\r\n" :
-                                   "AT+ADTY2\r\n");
+                    ble_printf("AT+ADTY0\r\n");
                     ble_supervisor.deadline_ms = now_ms + BLE_CMD_TIMEOUT_MS;
                 }
                 else
@@ -388,7 +380,7 @@ static void lock_ble_connectability_blocking_init()
             continue;
         }
 
-        ble_printf("AT+ADTY2\r\n");
+        ble_printf("AT+ADTY0\r\n");
         w_hal_system_delay_ms(BLE_CMD_DELAY_MS);
 
         ble_printf("AT+RESET\r\n");
@@ -607,6 +599,20 @@ void ble_init()
     if (ble_printf("AT+NAME%s\r\n", ble_advertised_name) < 0)
     {
         printf("BLE init: failed to send BLE name command\n");
+        return;
+    }
+    w_hal_system_delay_ms(BLE_CMD_DELAY_MS);
+
+    if (ble_printf("AT+TYPE3\r\n") < 0)
+    {
+        printf("BLE init: failed to send BLE type3 command\n");
+        return;
+    }
+    w_hal_system_delay_ms(BLE_CMD_DELAY_MS);
+
+    if (ble_printf("AT+PASS%s\r\n", BLE_PAIRING_PASSWORD) < 0)
+    {
+        printf("BLE init: failed to send BLE password command\n");
         return;
     }
     w_hal_system_delay_ms(BLE_CMD_DELAY_MS);
@@ -1104,19 +1110,40 @@ static void new_ble_character_handler(char c)
         {
             LOG_MSG(TraceFile::BLE_COMM_CPP,
                     "Received GET_DEV_INFO command over BLE UART\n");
+            reset_ble_cmd();
             w_hal_system_delay(2);
             get_device_info();
-            ble_connection_flag = 1;
-            ble_wake_flag       = 1;
+            w_hal_uart_ble_drain_fifo(); // FIFO drain: bytes that arrived from
+                                         // HM-10 during the blocking
+                                         // get_device_info() call
+            if (strncmp(uart_ble_cmd, "OK+LOST", 7) == 0)
+            {
+                ble_wake_flag                                  = 0;
+                ble_connection_flag                            = 0;
+                ble_pairing_window_active                      = 0;
+                ble_lock_request_pending                       = 1;
+                shared_glbl.ble_pairing_window_request_pending = 0;
+                reset_ble_cmd();
+            }
         }
         else if (strcmp(uart_ble_cmd, "GET_STATUS_INFO") == 0)
         {
             LOG_MSG(TraceFile::BLE_COMM_CPP,
                     "Received GET_STATUS command over BLE UART\n");
+            reset_ble_cmd();
             w_hal_system_delay(2);
             get_status_info();
-            ble_connection_flag = 1;
-            ble_wake_flag       = 1;
+            w_hal_uart_ble_drain_fifo(); // Same FIFO drain + safety check as
+                                         // GET_DEV_INFO
+            if (strncmp(uart_ble_cmd, "OK+LOST", 7) == 0)
+            {
+                ble_wake_flag                                  = 0;
+                ble_connection_flag                            = 0;
+                ble_pairing_window_active                      = 0;
+                ble_lock_request_pending                       = 1;
+                shared_glbl.ble_pairing_window_request_pending = 0;
+                reset_ble_cmd();
+            }
         }
         else if (ble_connection_flag == 1)
         {

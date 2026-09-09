@@ -342,6 +342,38 @@ wHalErrorCode w_hal_uart_ble_write_blocking(const uint8_t *p_data,
 }
 
 /**
+ * @brief Drain the BLE UART RX FIFO by calling the registered callback for
+ *        each byte currently in the hardware FIFO.
+ *
+ * During a long blocking operation inside the ISR (e.g. get_device_info),
+ * new bytes from HM-10 (like OK+LOST\r\n) accumulate in the hardware RX FIFO
+ * but cannot be processed because the ISR is occupied. Calling this function
+ * immediately after the blocking operation drains those bytes through the same
+ * callback path as the normal ISR, so OK+LOST is handled right away.
+ */
+void w_hal_uart_ble_drain_fifo()
+{
+    mxc_uart_regs_t *p_uart = MXC_UART_GET_UART(BLE_UART_CHANNEL);
+    int              retval = 0;
+
+    while (true)
+    {
+        retval = MXC_UART_ReadCharacterRaw(p_uart);
+        if (retval >= 0)
+        {
+            if (uart_ble_cb_function != nullptr)
+            {
+                uart_ble_cb_function(static_cast<char>(retval));
+            }
+        }
+        else
+        {
+            break;
+        }
+    }
+}
+
+/**
  * @brief Set the voltage to be used for the UART channel
  *
  * @param channel UART channel, must be less than max channels

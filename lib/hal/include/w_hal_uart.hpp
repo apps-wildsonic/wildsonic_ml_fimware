@@ -71,6 +71,17 @@ wHalErrorCode w_hal_uart_ble_init(whal_uart_new_character_cb callback);
  */
 wHalErrorCode w_hal_uart_ble_write_blocking(const uint8_t *p_data,
                                             uint32_t       length);
+
+/**
+ * @brief Drain the BLE UART RX FIFO by calling the registered callback for
+ *        each byte currently in the hardware FIFO.
+ *
+ * Call this after a long blocking operation performed inside the ISR context
+ * (e.g. get_device_info) so that bytes that arrived in the FIFO during the
+ * blocking period (e.g. OK+LOST) are processed immediately without waiting
+ * for the next ISR invocation.
+ */
+void          w_hal_uart_ble_drain_fifo();
 #endif // __CORE__==BLE_CORE
 
 /**
