@@ -182,19 +182,51 @@ wHalErrorCode w_hal_ocm_init_peripheral(uint32_t data_bit_rate)
         spi_sram_freq = data_bit_rate * 4;
     }
 
-    // Initialize SPI interface as standard spi
-    // If quad mode is desired, switch to it only after
-    // sending reset and switch commands in single full-duplex
-    // mode
-    wHalErrorCode error        = w_hal_spi_init(SPI_CHANNEL,
-                                         whal_spi_mode::FOUR_WIRE_FULL_DUPLEX,
-                                         whal_master_slave_select::MASTER,
-                                         whal_voltage_select::VOLTAGE_3V3,
-                                         spi_sram_freq,
-                                         num_slaves);
+    wHalErrorCode error;
 
-    // At least one clock pulse of CE# HIGH is needed before beginning any
-    // operations. Do dummy cycles over SPI
+    /* If quad mode is configured, the external memory might still be in QPI
+     * mode from before a warm MCU reset. Send EXIT_QPI_MODE in quad mode to
+     * return it to SPI mode. */
+    if (spi_mode == whal_spi_mode::QUAD_HALF_DUPLEX)
+    {
+        error = w_hal_spi_init(SPI_CHANNEL,
+                               whal_spi_mode::QUAD_HALF_DUPLEX,
+                               whal_master_slave_select::MASTER,
+                               whal_voltage_select::VOLTAGE_3V3,
+                               spi_sram_freq,
+                               num_slaves);
+        SYSTEM_ASSERT_EQUAL(error, wHalErrorCode::FLASH_INITIALIZATION_FAILED);
+
+        /* At least one clock pulse of CE# HIGH is needed before beginning any
+         * operations. Do dummy cycles over SPI */
+        ocm_tracker.command_mem[0] = 0xFF;
+        w_hal_ocm_init_dummy_cycles(SPI_CHANNEL, ocm_tracker.command_mem, 1);
+
+        w_hal_ocm_cs(true);
+
+        // Send command sequence for mode change to exit QPI mode
+        ocm_tracker.command_mem[0] =
+            static_cast<uint8_t>(sram_opcode_t::EXIT_QPI_MODE);
+        w_hal_ocm_init_send_data(SPI_CHANNEL, ocm_tracker.command_mem, 1);
+
+        w_hal_ocm_cs(false);
+
+        w_hal_system_delay_us(50);
+    }
+
+    /* Initialize SPI interface as standard spi if quad mode is desired, switch
+     * to it only after sending reset and switch commands in single full-duplex
+     * mode */
+    error = w_hal_spi_init(SPI_CHANNEL,
+                           whal_spi_mode::FOUR_WIRE_FULL_DUPLEX,
+                           whal_master_slave_select::MASTER,
+                           whal_voltage_select::VOLTAGE_3V3,
+                           spi_sram_freq,
+                           num_slaves);
+    SYSTEM_ASSERT_EQUAL(error, wHalErrorCode::FLASH_INITIALIZATION_FAILED);
+
+    /* At least one clock pulse of CE# HIGH is needed before beginning any
+     * operations. Do dummy cycles over SPI */
     ocm_tracker.command_mem[0] = 0xFF;
     w_hal_ocm_init_dummy_cycles(SPI_CHANNEL, ocm_tracker.command_mem, 1);
 
