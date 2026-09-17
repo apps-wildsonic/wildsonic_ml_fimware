@@ -95,7 +95,7 @@ TaskErrorCode AdminTask::run()
         m_ble_pair_triggered_this_hold = false;
     }
 #endif // !defined(BLE_CORE_CUSTOM)
-
+    process_ble_pending_commands();
     update_ble_status();
 #endif // __CORE__ == BLE_CORE
 
@@ -189,7 +189,6 @@ TaskErrorCode AdminTask::run()
                 shared_glbl.power_mgmt_info.average_power,
                 shared_glbl.power_mgmt_info.temperature);
         }
-
         m_last_power_info_logged_time = current_time;
 
         // Clearing the first run loop flag

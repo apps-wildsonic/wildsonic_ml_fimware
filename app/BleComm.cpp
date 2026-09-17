@@ -30,6 +30,10 @@ static const uint32_t BLE_SLEEP_MAX_ATTEMPTS = 10;  // maximum sleep retries
 static const uint32_t BLE_CMD_DELAY_MS       = 100; // delay between AT commands
 static const uint32_t BLE_CMD_RESET_DELAY_MS =
     500; // delay after reset command to allow BLE module to reboot
+#if !defined(BLE_RESPONSE_DELAY_MS)
+static const uint32_t BLE_RESPONSE_DELAY_MS =
+    100; // delay between response lines (pacing for module FIFO)
+#endif
 static const uint32_t    BLE_WAKE_MAX_ATTEMPTS       = 5;
 static const uint32_t    BLE_PAIR_WINDOW_MAX_SECONDS = 600;
 static const uint32_t    BLE_CMD_TIMEOUT_MS          = 150;
@@ -60,6 +64,8 @@ static volatile uint8_t  ble_evt_wake  = 0;
 static volatile uint8_t  ble_evt_sleep = 0;
 static uint16_t ble_uart_char_cnt = 0; // Counter for tracking command length
 static uint16_t ble_uart_cmd_len  = 0; // Variable to track command length
+static volatile uint8_t ble_get_device_info_pending = 0;
+static volatile uint8_t ble_get_status_info_pending = 0;
 
 enum class BleSupervisorState : uint8_t
 {
@@ -101,6 +107,7 @@ static void new_ble_character_handler(char c);
  * @brief Get device information
  */
 static void get_device_info();
+static void get_status_info();
 static void set_ble_connectability(bool connectable);
 static void lock_ble_connectability();
 #if !defined(BLE_CORE_CUSTOM)
@@ -721,6 +728,57 @@ void update_ble_status()
 }
 
 /**
+ * @brief Process pending BLE commands outside UART callback
+ */
+void process_ble_pending_commands()
+{
+    if (ble_get_device_info_pending == 1)
+    {
+        ble_get_device_info_pending = 0;
+
+        w_hal_system_delay_ms(
+            10); // Brief delay after the app device info request to allow BLE
+                 // UART RX processing to settle before sending the device_info
+                 // response.
+        get_device_info();
+
+        w_hal_uart_ble_drain_fifo();
+
+        if (strncmp(uart_ble_cmd, "OK+LOST", 7) == 0)
+        {
+            ble_wake_flag                                  = 0;
+            ble_connection_flag                            = 0;
+            ble_pairing_window_active                      = 0;
+            ble_lock_request_pending                       = 1;
+            shared_glbl.ble_pairing_window_request_pending = 0;
+            reset_ble_cmd();
+        }
+    }
+
+    if (ble_get_status_info_pending == 1)
+    {
+        ble_get_status_info_pending = 0;
+
+        w_hal_system_delay_ms(
+            10); // Brief delay after the app status request to allow BLE UART
+                 // RX processing to settle before sending the status response.
+        get_status_info();
+
+        w_hal_uart_ble_drain_fifo();
+
+        if (strncmp(uart_ble_cmd, "OK+LOST", 7) == 0)
+        {
+            ble_wake_flag                                  = 0;
+            ble_connection_flag                            = 0;
+            ble_pairing_window_active                      = 0;
+            ble_lock_request_pending                       = 1;
+            shared_glbl.ble_pairing_window_request_pending = 0;
+            reset_ble_cmd();
+        }
+    }
+}
+
+/**
  * @brief Get device information
  */
 static void get_device_info()
@@ -738,53 +796,53 @@ static void get_device_info()
 
     // Audio config status
     ble_printf("SAMF %d\r\n", DeviceConfig::p_page->sampling_rate);
-    w_hal_system_delay_ms(100);
+    w_hal_system_delay_ms(BLE_RESPONSE_DELAY_MS);
     ble_printf("BTPS %d\r\n", DeviceConfig::p_page->audio_sampling_width);
-    w_hal_system_delay_ms(100);
+    w_hal_system_delay_ms(BLE_RESPONSE_DELAY_MS);
     ble_printf("NUMCH %d\r\n", DeviceConfig::p_page->num_audio_channels);
-    w_hal_system_delay_ms(100);
+    w_hal_system_delay_ms(BLE_RESPONSE_DELAY_MS);
     ble_printf("GAIN %d\r\n", DeviceConfig::p_page->mic_gain_times_ten);
-    w_hal_system_delay_ms(100);
+    w_hal_system_delay_ms(BLE_RESPONSE_DELAY_MS);
     ble_printf("LCUTOFF %d\r\n", DeviceConfig::p_page->lower_cutoff_frequency);
-    w_hal_system_delay_ms(100);
+    w_hal_system_delay_ms(BLE_RESPONSE_DELAY_MS);
     ble_printf("UCUTOFF %d\r\n", DeviceConfig::p_page->upper_cutoff_frequency);
-    w_hal_system_delay_ms(100);
+    w_hal_system_delay_ms(BLE_RESPONSE_DELAY_MS);
     ble_printf("RECT %d\r\n", DeviceConfig::p_page->recording_length);
-    w_hal_system_delay_ms(100);
+    w_hal_system_delay_ms(BLE_RESPONSE_DELAY_MS);
     ble_printf("SLEEP %d\r\n", DeviceConfig::p_page->sleep_pause_interval);
-    w_hal_system_delay_ms(100);
+    w_hal_system_delay_ms(BLE_RESPONSE_DELAY_MS);
 
     // Version info
     ble_printf("VER %s, SHA %s, DT %s\r\n",
                fw_version,
                git_sha,
                build_datetime);
-    w_hal_system_delay_ms(100);
+    w_hal_system_delay_ms(BLE_RESPONSE_DELAY_MS);
 
     // Storage Status
     ble_printf("SDUSED %lld, SDCAP %lld\r\n",
                shared_glbl.storage_info.total_bytes_written,
                shared_glbl.storage_info.total_sd_card_capacity);
-    w_hal_system_delay_ms(100);
+    w_hal_system_delay_ms(BLE_RESPONSE_DELAY_MS);
     DeviceConfig::get_folder_structure(folder_structure,
                                        sizeof(folder_structure));
     ble_printf("FLDR %s\r\n", folder_structure);
-    w_hal_system_delay_ms(100);
+    w_hal_system_delay_ms(BLE_RESPONSE_DELAY_MS);
 
     // Power management status
     ble_printf("VBATT %d, CBATT %d, REMBATT %d\r\n",
                shared_glbl.power_mgmt_info.voltage,
                shared_glbl.power_mgmt_info.current,
                shared_glbl.power_mgmt_info.remaining_capacity);
-    w_hal_system_delay_ms(100);
+    w_hal_system_delay_ms(BLE_RESPONSE_DELAY_MS);
     ble_printf("FULLBATT %d, REMTIME %d, AVGPWR %d\r\n",
                shared_glbl.power_mgmt_info.full_charge_capacity,
                shared_glbl.power_mgmt_info.time_to_empty,
                shared_glbl.power_mgmt_info.average_power);
 
-    w_hal_system_delay_ms(100);
+    w_hal_system_delay_ms(BLE_RESPONSE_DELAY_MS);
     ble_printf("NBAT %d\r\n", DeviceConfig::p_page->num_battery_cells_used);
-    w_hal_system_delay_ms(100);
+    w_hal_system_delay_ms(BLE_RESPONSE_DELAY_MS);
 
     // Time and schedule status
     gmtime_r(&new_current_time, &tm_struct);
@@ -805,9 +863,9 @@ static void get_device_info()
                time_zone_sign,
                tz_hour,
                tz_min);
-    w_hal_system_delay_ms(100);
+    w_hal_system_delay_ms(BLE_RESPONSE_DELAY_MS);
     ble_printf("TIMEZONE %c%02d:%02d\r\n", time_zone_sign, tz_hour, tz_min);
-    w_hal_system_delay_ms(100);
+    w_hal_system_delay_ms(BLE_RESPONSE_DELAY_MS);
 
     ble_printf("DATERANGE %04d/%02d/%02d-%04d/%02d/%02d\r\n",
                TIME_BASE_YEAR +
@@ -820,7 +878,7 @@ static void get_device_info()
                TIME_BASE_MONTH +
                    static_cast<uint32_t>(DeviceConfig::p_page->end_date.month),
                DeviceConfig::p_page->end_date.day);
-    w_hal_system_delay_ms(100);
+    w_hal_system_delay_ms(BLE_RESPONSE_DELAY_MS);
 
     if (DeviceConfig::p_page->sun_recording_mode !=
         DeviceConfig::SUN_MODE_DISABLED)
@@ -850,24 +908,24 @@ static void get_device_info()
         {
             ble_printf("SUNMODE Sunset to Sunrise\r\n");
         }
-        w_hal_system_delay_ms(100);
+        w_hal_system_delay_ms(BLE_RESPONSE_DELAY_MS);
         ble_printf("SUNRISEAFT %d\r\n",
                    DeviceConfig::p_page->sunrise_interval_after);
-        w_hal_system_delay_ms(100);
+        w_hal_system_delay_ms(BLE_RESPONSE_DELAY_MS);
         ble_printf("SUNSETBEF %d\r\n",
                    DeviceConfig::p_page->sunset_interval_before);
-        w_hal_system_delay_ms(100);
+        w_hal_system_delay_ms(BLE_RESPONSE_DELAY_MS);
         ble_printf("SUNSETAFT %d\r\n",
                    DeviceConfig::p_page->sunset_interval_after);
-        w_hal_system_delay_ms(100);
+        w_hal_system_delay_ms(BLE_RESPONSE_DELAY_MS);
         ble_printf("SUNROUND %d\r\n",
                    DeviceConfig::p_page->sunrise_sunset_rounding);
-        w_hal_system_delay_ms(100);
+        w_hal_system_delay_ms(BLE_RESPONSE_DELAY_MS);
     }
     else
     {
         ble_printf("SUNMODE Disabled\r\n");
-        w_hal_system_delay_ms(100);
+        w_hal_system_delay_ms(BLE_RESPONSE_DELAY_MS);
     }
 
     for (uint32_t index = 0; index < MAX_SCHEDULE_TIME_OF_DAY_RANGES; index++)
@@ -884,7 +942,7 @@ static void get_device_info()
                    time_of_day_range.end_second / SECS_PER_HR,
                    (time_of_day_range.end_second / SECS_PER_MIN) % MINS_PER_HR,
                    time_of_day_range.end_second % SECS_PER_MIN);
-        w_hal_system_delay_ms(100);
+        w_hal_system_delay_ms(BLE_RESPONSE_DELAY_MS);
     }
 
     uint8_t str_index           = 0;
@@ -926,7 +984,7 @@ static void get_device_info()
     }
     days_of_week_str[str_index] = '\0';
     ble_printf("DAYSOFWEEK %s\r\n", days_of_week_str);
-    w_hal_system_delay_ms(100);
+    w_hal_system_delay_ms(BLE_RESPONSE_DELAY_MS);
 
     // Environmental status
     w_hal_dht_init();
@@ -936,7 +994,7 @@ static void get_device_info()
     ble_printf("TEMP %.2f, HUMID %.2f\r\n",
                shared_glbl.environment_info.temperature_celsius,
                shared_glbl.environment_info.relative_humidity);
-    w_hal_system_delay_ms(100);
+    w_hal_system_delay_ms(BLE_RESPONSE_DELAY_MS);
 }
 
 /**
@@ -948,20 +1006,20 @@ static void get_status_info()
     ble_printf("SDUSED %lld, SDCAP %lld\r\n",
                shared_glbl.storage_info.total_bytes_written,
                shared_glbl.storage_info.total_sd_card_capacity);
-    w_hal_system_delay_ms(100);
+    w_hal_system_delay_ms(BLE_RESPONSE_DELAY_MS);
 
     // Power management status
     ble_printf("VBATT %d, CBATT %d, REMBATT %d\r\n",
                shared_glbl.power_mgmt_info.voltage,
                shared_glbl.power_mgmt_info.current,
                shared_glbl.power_mgmt_info.remaining_capacity);
-    w_hal_system_delay_ms(100);
+    w_hal_system_delay_ms(BLE_RESPONSE_DELAY_MS);
     ble_printf("FULLBATT %d, REMTIME %d, AVGPWR %d\r\n",
                shared_glbl.power_mgmt_info.full_charge_capacity,
                shared_glbl.power_mgmt_info.time_to_empty,
                shared_glbl.power_mgmt_info.average_power);
 
-    w_hal_system_delay_ms(100);
+    w_hal_system_delay_ms(BLE_RESPONSE_DELAY_MS);
 
     // Environmental status
     w_hal_dht_init();
@@ -971,7 +1029,7 @@ static void get_status_info()
     ble_printf("TEMP %.2f, HUMID %.2f\r\n",
                shared_glbl.environment_info.temperature_celsius,
                shared_glbl.environment_info.relative_humidity);
-    w_hal_system_delay_ms(100);
+    w_hal_system_delay_ms(BLE_RESPONSE_DELAY_MS);
 }
 /**
  * @brief Printf-style output for BLE UART
@@ -1110,50 +1168,25 @@ static void new_ble_character_handler(char c)
         {
             LOG_MSG(TraceFile::BLE_COMM_CPP,
                     "Received GET_DEV_INFO command over BLE UART\n");
-            reset_ble_cmd();
-            w_hal_system_delay(2);
-            get_device_info();
-            w_hal_uart_ble_drain_fifo(); // FIFO drain: bytes that arrived from
-                                         // HM-10 during the blocking
-                                         // get_device_info() call
-            if (strncmp(uart_ble_cmd, "OK+LOST", 7) == 0)
-            {
-                ble_wake_flag                                  = 0;
-                ble_connection_flag                            = 0;
-                ble_pairing_window_active                      = 0;
-                ble_lock_request_pending                       = 1;
-                shared_glbl.ble_pairing_window_request_pending = 0;
-                reset_ble_cmd();
-            }
+            ble_get_device_info_pending = 1;
+            ble_connection_flag         = 1;
+            ble_wake_flag               = 1;
         }
         else if (strcmp(uart_ble_cmd, "GET_STATUS_INFO") == 0)
         {
             LOG_MSG(TraceFile::BLE_COMM_CPP,
                     "Received GET_STATUS command over BLE UART\n");
-            reset_ble_cmd();
-            w_hal_system_delay(2);
-            get_status_info();
-            w_hal_uart_ble_drain_fifo(); // Same FIFO drain + safety check as
-                                         // GET_DEV_INFO
-            if (strncmp(uart_ble_cmd, "OK+LOST", 7) == 0)
-            {
-                ble_wake_flag                                  = 0;
-                ble_connection_flag                            = 0;
-                ble_pairing_window_active                      = 0;
-                ble_lock_request_pending                       = 1;
-                shared_glbl.ble_pairing_window_request_pending = 0;
-                reset_ble_cmd();
-            }
+            ble_get_status_info_pending = 1;
+            ble_connection_flag         = 1;
+            ble_wake_flag               = 1;
         }
         else if (ble_connection_flag == 1)
         {
-            printf("%s\n", uart_ble_cmd);
             new_console_command_handler(uart_ble_cmd, ble_uart_char_cnt);
         }
 #if defined(BLE_CORE_CUSTOM)
         else
         {
-            printf("%s\n", uart_ble_cmd);
             new_console_command_handler(uart_ble_cmd, ble_uart_char_cnt);
         }
 #endif

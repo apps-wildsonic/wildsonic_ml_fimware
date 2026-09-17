@@ -14,5 +14,5 @@ void ble_init();
  * sleep
  */
 void update_ble_status();
-
+void process_ble_pending_commands();
 #endif // _BLE_COMM_HPP
