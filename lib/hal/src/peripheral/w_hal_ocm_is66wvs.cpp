@@ -195,7 +195,7 @@ wHalErrorCode w_hal_ocm_init_peripheral(uint32_t data_bit_rate)
                                whal_voltage_select::VOLTAGE_3V3,
                                spi_sram_freq,
                                num_slaves);
-        SYSTEM_ASSERT_EQUAL(error, wHalErrorCode::FLASH_INITIALIZATION_FAILED);
+        SYSTEM_ASSERT_EQUAL(error, wHalErrorCode::NO_ERROR);
 
         /* At least one clock pulse of CE# HIGH is needed before beginning any
          * operations. Do dummy cycles over SPI */
@@ -223,10 +223,10 @@ wHalErrorCode w_hal_ocm_init_peripheral(uint32_t data_bit_rate)
                            whal_voltage_select::VOLTAGE_3V3,
                            spi_sram_freq,
                            num_slaves);
-    SYSTEM_ASSERT_EQUAL(error, wHalErrorCode::FLASH_INITIALIZATION_FAILED);
+    SYSTEM_ASSERT_EQUAL(error, wHalErrorCode::NO_ERROR);
 
-    /* At least one clock pulse of CE# HIGH is needed before beginning any
-     * operations. Do dummy cycles over SPI */
+    // At least one clock pulse of CE# HIGH is needed before beginning any
+    // operations. Do dummy cycles over SPI
     ocm_tracker.command_mem[0] = 0xFF;
     w_hal_ocm_init_dummy_cycles(SPI_CHANNEL, ocm_tracker.command_mem, 1);
 
