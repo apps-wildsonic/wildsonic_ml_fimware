@@ -310,8 +310,9 @@ static void service_ble_supervisor(bool     event_ok,
         case BleSupervisorState::COOLDOWN:
             if (now_ms >= ble_supervisor.cooldown_until_ms)
             {
-                ble_supervisor.state       = BleSupervisorState::IDLE;
-                ble_supervisor.retry_count = 0;
+                ble_supervisor.state        = BleSupervisorState::IDLE;
+                ble_supervisor.retry_count  = 0;
+                ble_supervisor.target_dirty = 0;
             }
             break;
     }
@@ -703,6 +704,15 @@ void update_ble_status()
     ble_evt_ok                 = 0;
     ble_evt_wake               = 0;
     ble_evt_sleep              = 0;
+    // If an unsolicited wake event occurs while locked and idle, trigger a
+    // relock as a one-shot event rather than a continuous level condition.
+    if (event_wake && (ble_connection_flag == 0) &&
+        (ble_pairing_window_active == 0) &&
+        (ble_supervisor.state == BleSupervisorState::IDLE) &&
+        (ble_supervisor.target_dirty == 0))
+    {
+        ble_lock_request_pending = 1;
+    }
 
     if ((ble_lock_request_pending == 1) && (ble_connection_flag == 0))
     {
@@ -712,17 +722,6 @@ void update_ble_status()
 
     process_pairing_window_request();
     process_pairing_window_timeout();
-
-    if ((ble_connection_flag == 0) && (ble_pairing_window_active == 0))
-    {
-        if (ble_wake_flag == 1)
-        {
-            // If module wakes while it should be locked, force an ADTY2+RESET
-            // transaction and then sleep in the background FSM.
-            ble_supervisor.target       = BleConnectabilityTarget::LOCKED;
-            ble_supervisor.target_dirty = 1;
-        }
-    }
 
     service_ble_supervisor(event_ok, event_wake, event_sleep, now_ms);
 }
@@ -746,7 +745,6 @@ void process_ble_pending_commands()
 
         if (strncmp(uart_ble_cmd, "OK+LOST", 7) == 0)
         {
-            ble_wake_flag                                  = 0;
             ble_connection_flag                            = 0;
             ble_pairing_window_active                      = 0;
             ble_lock_request_pending                       = 1;
@@ -768,7 +766,6 @@ void process_ble_pending_commands()
 
         if (strncmp(uart_ble_cmd, "OK+LOST", 7) == 0)
         {
-            ble_wake_flag                                  = 0;
             ble_connection_flag                            = 0;
             ble_pairing_window_active                      = 0;
             ble_lock_request_pending                       = 1;
@@ -1149,7 +1146,6 @@ static void new_ble_character_handler(char c)
             LOG_MSG(TraceFile::BLE_COMM_CPP,
                     "Received OK+LOST response from BLE module, module is "
                     "disconnected\n");
-            ble_wake_flag                                  = 0;
             ble_connection_flag                            = 0;
             ble_pairing_window_active                      = 0;
             ble_lock_request_pending                       = 1;

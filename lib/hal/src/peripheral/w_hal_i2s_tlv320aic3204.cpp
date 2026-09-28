@@ -3099,13 +3099,17 @@ w_hal_i2s_init_peripheral(DeviceConfig::config_page_st &device_config,
     error               = w_hal_i2c_init(AIC3204_I2C_CHANNEL,
                            whal_i2c_mode::MASTER,
                            I2C_FREQUENCY);
+    if (error != wHalErrorCode::NO_ERROR)
+    {
+        return error;
+    }
 
-    g_current_page      = -1;
-    error               = codec_stage1_init();
-    error = w_hal_i2s_peripheral_validate_config(device_config, true);
-    error = codec_stage2_init(device_config);
-    error = codec_stage3_init(device_config, input_source);
-    error = w_hal_i2c_teardown(AIC3204_I2C_CHANNEL);
+    g_current_page = -1;
+    error          = codec_stage1_init();
+    error          = w_hal_i2s_peripheral_validate_config(device_config, true);
+    error          = codec_stage2_init(device_config);
+    error          = codec_stage3_init(device_config, input_source);
+    error          = w_hal_i2c_teardown(AIC3204_I2C_CHANNEL);
 
     return error;
 }

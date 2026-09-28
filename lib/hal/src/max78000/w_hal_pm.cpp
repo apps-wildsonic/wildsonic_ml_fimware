@@ -1,11 +1,13 @@
 #if __CORE__ == PM_CORE
 
+#include "w_hal_pm.hpp"
 #include "shared.hpp"
 #include "w_hal_error_code.hpp"
 #include "w_hal_i2c.hpp"
 #include "w_hal_rtc.hpp"
 #include "w_hal_smbus.hpp"
 #include "w_hal_system.hpp"
+
 
 #include "assert.hpp"
 #include "trace.hpp"
@@ -184,6 +186,7 @@ struct pm_state_st
 {
     pm_handler_state_t handler_state;   // handler state
     time_t             idle_start_time; // time when idle started
+    bool               i2c_initialized; // true when PM currently owns I2C1
 #if PMIC_EN
     pmic_state_st pmic;
 #endif
@@ -292,16 +295,25 @@ static void w_hal_pm_write_word_data_non_async(BQ25700A_REG_ADDRESS reg_address,
 /**
  * @brief Initialize I2C interface(s)
  *
+ * @return wHalErrorCode NO_ERROR if initialized, error code otherwise
  */
-static void w_hal_pm_i2c_init()
+static wHalErrorCode w_hal_pm_i2c_init()
 {
+    if (pm_state.i2c_initialized)
+    {
+        return wHalErrorCode::NO_ERROR;
+    }
+
 #if PMIC_EN || FUEL_GAUGE_EN
-    wHalErrorCode error;
+    wHalErrorCode error = wHalErrorCode::NO_ERROR;
 #endif
 
 #if PMIC_EN
     error = w_hal_smbus_init(PMIC_SMBUS_CHANNEL, I2C_FREQUENCY);
-    SYSTEM_ASSERT_EQUAL(error, wHalErrorCode::NO_ERROR);
+    if (error != wHalErrorCode::NO_ERROR)
+    {
+        return error;
+    }
 #endif
 
 #if FUEL_GAUGE_EN
@@ -312,20 +324,31 @@ static void w_hal_pm_i2c_init()
         error = w_hal_i2c_init(FUEL_GAUGE_I2C_CHANNEL,
                                whal_i2c_mode::MASTER,
                                I2C_FREQUENCY);
-        SYSTEM_ASSERT_EQUAL(error, wHalErrorCode::NO_ERROR);
+        if (error != wHalErrorCode::NO_ERROR)
+        {
+            return error;
+        }
     }
 #endif
+
+    pm_state.i2c_initialized = true;
+    return wHalErrorCode::NO_ERROR;
 }
 
-#if PMIC_EN
+#if PMIC_EN || FUEL_GAUGE_EN
 /**
  * @brief Disconnect from I2C interface(s)
+ *
+ * @return wHalErrorCode NO_ERROR if torn down, error code otherwise
  */
-static void w_hal_pm_i2c_teardown()
+static wHalErrorCode w_hal_pm_i2c_teardown()
 {
-#if PMIC_EN || FUEL_GAUGE_EN
-    wHalErrorCode error;
-#endif
+    if (!pm_state.i2c_initialized)
+    {
+        return wHalErrorCode::NO_ERROR;
+    }
+
+    wHalErrorCode error = wHalErrorCode::NO_ERROR;
 
 #if PMIC_EN
     error = w_hal_smbus_teardown(PMIC_SMBUS_CHANNEL);
@@ -341,6 +364,9 @@ static void w_hal_pm_i2c_teardown()
         SYSTEM_ASSERT_EQUAL(error, wHalErrorCode::NO_ERROR);
     }
 #endif
+
+    pm_state.i2c_initialized = false;
+    return error;
 }
 #endif
 
@@ -352,13 +378,15 @@ static void w_hal_pm_i2c_teardown()
 wHalErrorCode w_hal_pm_init()
 {
     memset(&pm_state, 0, sizeof(pm_state));
-    pm_state.handler_state = pm_handler_state_t::INIT;
+    pm_state.handler_state   = pm_handler_state_t::INIT;
+    pm_state.i2c_initialized = false;
 #if FUEL_GAUGE_EN
     pm_state.fuel_gauge.sequence_index = 0;
 #endif
 
 #if PMIC_EN
-    w_hal_pm_i2c_init();
+    wHalErrorCode error = w_hal_pm_i2c_init();
+    SYSTEM_ASSERT_EQUAL(error, wHalErrorCode::NO_ERROR);
 
     uint16_t manufacturer_id = w_hal_pm_read_word_data_non_async(
         BQ25700A_REG_ADDRESS::MANUFACTURER_ID);
@@ -558,12 +586,10 @@ w_hal_pm_i2c_write_read_blocking(const uint8_t *p_write_data,
  */
 static void w_hal_pm_recover_fuel_gauge_i2c()
 {
-    wHalErrorCode error = w_hal_i2c_teardown(FUEL_GAUGE_I2C_CHANNEL);
+    wHalErrorCode error = w_hal_pm_i2c_teardown();
     SYSTEM_ASSERT_EQUAL(error, wHalErrorCode::NO_ERROR);
 
-    error = w_hal_i2c_init(FUEL_GAUGE_I2C_CHANNEL,
-                           whal_i2c_mode::MASTER,
-                           I2C_FREQUENCY);
+    error = w_hal_pm_i2c_init();
     SYSTEM_ASSERT_EQUAL(error, wHalErrorCode::NO_ERROR);
 }
 
@@ -783,6 +809,18 @@ static wHalErrorCode w_hal_pm_fuel_gauge_reset()
 wHalErrorCode
 w_hal_pm_set_fuel_gauge_full_charge_capacity(uint16_t full_charge_capacity_mah)
 {
+    while ((pm_state.handler_state != pm_handler_state_t::INIT) &&
+           (pm_state.handler_state != pm_handler_state_t::WAIT_IDLE))
+    {
+        w_hal_pm_handler();
+    }
+
+    wHalErrorCode init_error = w_hal_pm_i2c_init();
+    if (init_error != wHalErrorCode::NO_ERROR)
+    {
+        return init_error;
+    }
+
     uint16_t      full_charge_capacity_before    = 0;
     uint16_t      full_charge_capacity_after     = 0;
     uint16_t      df_full_charge_capacity_before = 0;
@@ -839,6 +877,8 @@ w_hal_pm_set_fuel_gauge_full_charge_capacity(uint16_t full_charge_capacity_mah)
         static_cast<uint8_t>(BQ34110_CMD::FULL_CHARGE_CAPACITY_DIRECT),
         full_charge_capacity_after);
 
+    wHalErrorCode teardown_error = w_hal_pm_i2c_teardown();
+
     LOG_MSG_WITH_ARGS(TraceFile::W_HAL_PM_CPP,
                       "BQ34110 FCC update: Runtime FCC before=%u mAh "
                       "(err=%d)\n, Data Flash FCC before=%u mAh (err=%d)\n, "
@@ -857,6 +897,10 @@ w_hal_pm_set_fuel_gauge_full_charge_capacity(uint16_t full_charge_capacity_mah)
                       full_charge_capacity_after,
                       after_error);
 
+    if (teardown_error != wHalErrorCode::NO_ERROR)
+    {
+        return teardown_error;
+    }
     if (error != wHalErrorCode::NO_ERROR)
     {
         return error;
@@ -897,7 +941,19 @@ wHalErrorCode w_hal_pm_handler()
     {
         case pm_handler_state_t::INIT:
         {
-            w_hal_pm_i2c_init();
+            if (shared_glbl.reboot_flag ||
+                (shared_glbl.shutdown_stage != shutdown_stage_t::NONE))
+            {
+                pm_state.handler_state = pm_handler_state_t::WAIT_IDLE;
+                break;
+            }
+
+            wHalErrorCode error = w_hal_pm_i2c_init();
+            if (error == wHalErrorCode::BUSY)
+            {
+                break;
+            }
+            SYSTEM_ASSERT_EQUAL(error, wHalErrorCode::NO_ERROR);
 
             pm_state.handler_state = pm_handler_state_t::FIRST;
         }
@@ -1070,7 +1126,11 @@ wHalErrorCode w_hal_pm_handler()
             if (error == wHalErrorCode::I2C_READ_COMPLETE)
             {
                 w_hal_pm_get_fuel_gauge_result();
-                break;
+                if (pm_state.handler_state !=
+                    pm_handler_state_t::FUEL_GAUGE_END)
+                {
+                    break;
+                }
             }
             else
             {
@@ -1082,38 +1142,75 @@ wHalErrorCode w_hal_pm_handler()
         // FALL-THROUGH
         case pm_handler_state_t::WAIT_READ_FUEL_GAUGE_DATA:
         {
-            wHalErrorCode error =
-                w_hal_smbus_check_status(FUEL_GAUGE_I2C_CHANNEL);
-            if (error == wHalErrorCode::I2C_READ_IN_PROGRESS)
+            if (pm_state.handler_state ==
+                pm_handler_state_t::WAIT_READ_FUEL_GAUGE_DATA)
             {
-                break;
-            }
+                wHalErrorCode error =
+                    w_hal_smbus_check_status(FUEL_GAUGE_I2C_CHANNEL);
+                if (error == wHalErrorCode::I2C_READ_IN_PROGRESS)
+                {
+                    break;
+                }
 
-            SYSTEM_ASSERT_EQUAL(error, wHalErrorCode::I2C_READ_COMPLETE);
+                SYSTEM_ASSERT_EQUAL(error, wHalErrorCode::I2C_READ_COMPLETE);
 
-            w_hal_pm_get_fuel_gauge_result();
+                w_hal_pm_get_fuel_gauge_result();
 
-            if (pm_state.handler_state != pm_handler_state_t::FUEL_GAUGE_END)
-            {
-                break;
+                if (pm_state.handler_state ==
+                    pm_handler_state_t::READ_FUEL_GAUGE_DATA)
+                {
+                    wHalErrorCode next_error = w_hal_smbus_read_word_data(
+                        FUEL_GAUGE_I2C_CHANNEL,
+                        BQ34110PWR_SLAVE_ADDRESS,
+                        static_cast<uint8_t>(
+                            sequence[pm_state.fuel_gauge.sequence_index]
+                                .command));
+                    if (next_error == wHalErrorCode::I2C_READ_COMPLETE)
+                    {
+                        w_hal_pm_get_fuel_gauge_result();
+                    }
+                    else
+                    {
+                        SYSTEM_ASSERT_EQUAL(
+                            next_error,
+                            wHalErrorCode::I2C_READ_IN_PROGRESS);
+                        pm_state.handler_state =
+                            pm_handler_state_t::WAIT_READ_FUEL_GAUGE_DATA;
+                    }
+                }
+
+                if (pm_state.handler_state !=
+                    pm_handler_state_t::FUEL_GAUGE_END)
+                {
+                    break;
+                }
             }
         }
 #endif
         // FALL-THROUGH
         case pm_handler_state_t::START_IDLE:
         {
+#if PMIC_EN || FUEL_GAUGE_EN
+            w_hal_pm_i2c_teardown();
+#endif
             pm_state.idle_start_time = w_hal_rtc_get_time();
             pm_state.handler_state   = pm_handler_state_t::WAIT_IDLE;
         }
         // FALL-THROUGH
         case pm_handler_state_t::WAIT_IDLE:
         {
+            if (shared_glbl.reboot_flag ||
+                (shared_glbl.shutdown_stage != shutdown_stage_t::NONE))
+            {
+                break;
+            }
+
             // Wait 1 minute
             if ((w_hal_rtc_get_time() - pm_state.idle_start_time) >=
                 WAIT_IDLE_TIME)
             {
                 // Go back to beginning
-                pm_state.handler_state = pm_handler_state_t::FIRST;
+                pm_state.handler_state = pm_handler_state_t::INIT;
             }
 
             break;
@@ -1219,19 +1316,28 @@ void w_hal_pm_print_info()
  */
 wHalErrorCode w_hal_pm_teardown()
 {
-    wHalErrorCode error = wHalErrorCode::BUSY;
-    while (error == wHalErrorCode::BUSY)
+    wHalErrorCode error = wHalErrorCode::NO_ERROR;
+
+    if ((pm_state.handler_state != pm_handler_state_t::INIT) &&
+        (pm_state.handler_state != pm_handler_state_t::START_IDLE) &&
+        (pm_state.handler_state != pm_handler_state_t::WAIT_IDLE))
     {
-        error = w_hal_pm_handler();
+        error = wHalErrorCode::BUSY;
+        while (error == wHalErrorCode::BUSY)
+        {
+            error = w_hal_pm_handler();
+        }
     }
 
-#if PMIC_EN
-    error = w_hal_i2c_teardown();
+#if PMIC_EN || FUEL_GAUGE_EN
+    error = w_hal_pm_i2c_teardown();
     if (error != wHalErrorCode::NO_ERROR)
     {
         return error;
     }
 #endif
+
+    pm_state.handler_state = pm_handler_state_t::WAIT_IDLE;
 
     return wHalErrorCode::NO_ERROR;
 }

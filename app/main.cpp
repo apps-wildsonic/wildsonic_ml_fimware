@@ -17,6 +17,9 @@
 #if __CORE__ == OFF_CHIP_MEMORY_CORE
 #include "w_hal_ocm.hpp"
 #endif
+#if __CORE__ == PM_CORE
+#include "w_hal_pm.hpp"
+#endif
 #include "w_hal_rtc.hpp"
 #if __CORE__ == STORAGE_CORE
 #include "w_hal_sd_card.hpp"
@@ -144,10 +147,16 @@ static void hal_init()
  */
 static void hal_terminate()
 {
-#if (__CORE__ == AUDIO_CORE) || (__CORE__ == STORAGE_CORE) ||                  \
-    (__CORE__ == OFF_CHIP_MEMORY_CORE) || (__CORE__ == COMM_CORE)
+#if (__CORE__ == PM_CORE) || (__CORE__ == AUDIO_CORE) ||                       \
+    (__CORE__ == STORAGE_CORE) || (__CORE__ == OFF_CHIP_MEMORY_CORE) ||        \
+    (__CORE__ == COMM_CORE)
     wHalErrorCode error_code;
 #endif
+
+#if __CORE__ == PM_CORE
+    error_code = w_hal_pm_teardown();
+    SYSTEM_ASSERT_EQUAL(error_code, wHalErrorCode::NO_ERROR);
+#endif // __CORE__ == PM_CORE
 
 #if __CORE__ == AUDIO_CORE
     error_code = w_hal_i2s_teardown();
@@ -354,8 +363,6 @@ static void wait_for_other_cores_tasks_sleep()
         {
             // DO NOTHING
         }
-        // Core termination is done
-        shared_glbl.core_shut_done[__CORE__] = 1;
     }
 }
 
@@ -416,6 +423,9 @@ int main()
 
     // Perform Shutdown
     hal_terminate();
+
+    // Core termination is done
+    shared_glbl.core_shut_done[__CORE__] = 1;
 
 // If core is CORE_0 reset the system otherwise stay in a busy loop
 #if __CORE__ == CORE_0
