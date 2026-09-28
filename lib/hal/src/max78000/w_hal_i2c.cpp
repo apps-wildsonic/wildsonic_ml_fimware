@@ -52,7 +52,7 @@ static i2c_channel_tracker_t i2c_channel[MXC_I2C_INSTANCES];
  * @brief Check if an asynchronous transaction is currently active on a channel
  *
  * @param channel I2C channel
- * @return true if an async read/write transaction is in progress
+ * @return true if an asynchronous read/write transaction is in progress
  */
 static bool                  w_hal_i2c_is_transaction_active(uint8_t channel)
 {

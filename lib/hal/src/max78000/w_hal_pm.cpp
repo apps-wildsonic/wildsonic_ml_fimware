@@ -8,7 +8,6 @@
 #include "w_hal_smbus.hpp"
 #include "w_hal_system.hpp"
 
-
 #include "assert.hpp"
 #include "trace.hpp"
 
