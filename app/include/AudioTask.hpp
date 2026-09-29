@@ -59,6 +59,10 @@ class AudioTask :
 
     static const uint32_t NS_PRECISION_BITS               = 20;
 
+    static const uint32_t MIN_SLEEP_GAP_SECONDS           = 5;
+
+    static const int8_t   EARLY_WAKEUP_SECONDS            = 2;
+
     static_assert(MAX_BUFFERS_AUDIO_FILL_TO_OCM +
                           MAX_BUFFERS_OCM_TO_COMM_STORAGE ==
                       NUM_BUFFERS,
