@@ -1492,6 +1492,26 @@ void AudioTask::allocate_buffers_to_hal()
             calculate_next_record_length(m_add_buffer_start_time,
                                          record_interval.num_samples,
                                          record_interval.start_time);
+#if RTC_WAKE != INVALID_CORE_NUM
+            // Check if we need to enter deep sleep power shutdown mode.
+            if (record_interval.start_time.is_valid())
+            {
+                int64_t sleep_time_seconds =
+                    record_interval.start_time.time_seconds -
+                    current_time.time_seconds;
+                if (sleep_time_seconds > MIN_SLEEP_GAP_SECONDS)
+                {
+                    shared_glbl.power_down_flag = true;
+                    shared_glbl.next_wakeup_time_utc =
+                        record_interval.start_time -
+                        EARLY_WAKEUP_SECONDS;       // Copied as struct
+                    shared_glbl.reboot_flag = true; // Triggers shutdown stages
+                    shared_glbl.shutdown_stage =
+                        shutdown_stage_t::Stage_1; // Initiates graceful task
+                                                   // shutdown
+                }
+            }
+#endif // RTC_WAKE != INVALID_CORE_NUM
 
             if (record_interval.num_samples > 0)
             {

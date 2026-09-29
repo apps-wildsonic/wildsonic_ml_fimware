@@ -25,6 +25,10 @@
 #include "w_hal_sd_card.hpp"
 #endif
 #include "w_hal_system.hpp"
+#if __CORE__ == CORE_0
+#include "mxc_delay.h"
+#include "w_hal_i2c.hpp"
+#endif
 
 globals_t                      glbl;
 
@@ -231,6 +235,8 @@ static void initialize()
     shared_glbl.reboot_flag         = false;
     shared_glbl.save_config_flag    = false;
     shared_glbl.format_sd_card_flag = false;
+    shared_glbl.power_down_flag     = false;
+    shared_glbl.next_wakeup_time_utc.invalidate();
     memset(&shared_glbl.power_mgmt_info,
            0,
            sizeof(shared_glbl.power_mgmt_info));
@@ -391,6 +397,37 @@ static void wait_for_other_cores_terminate()
 }
 #endif
 
+#if __CORE__ == CORE_0
+static constexpr uint8_t  RTC_I2C_CHANNEL    = 1;
+static constexpr uint16_t RTC_I2C_ADDRESS    = 0x6F;
+static constexpr uint32_t RTC_I2C_SPEED_HZ   = 100000;
+static constexpr uint32_t RTC_WRITE_DELAY_MS = 5;
+static constexpr uint32_t SHUTDOWN_DELAY_MS  = 100;
+
+static inline uint8_t     dec_to_bcd(uint8_t val)
+{
+    return static_cast<uint8_t>(((val / 10) << 4) | (val % 10));
+}
+
+static bool write_rtc_register(uint8_t reg, uint8_t val)
+{
+    uint8_t       data[2] = {reg, val}; // buffer to holder address and data
+    wHalErrorCode error   = w_hal_i2c_write_data(RTC_I2C_CHANNEL,
+                                               data,
+                                               sizeof(data),
+                                               false,
+                                               RTC_I2C_ADDRESS,
+                                               true);
+    if (error != wHalErrorCode::I2C_WRITE_COMPLETE)
+    {
+        return false;
+    }
+    w_hal_i2c_clear_completion_status(RTC_I2C_CHANNEL);
+    MXC_Delay(MXC_DELAY_MSEC(RTC_WRITE_DELAY_MS));
+    return true;
+}
+#endif
+
 /**
  * @brief
  * main entry point function
@@ -421,11 +458,92 @@ int main()
     wait_for_other_cores_terminate();
 #endif
 
+#if __CORE__ == CORE_0
+    if (shared_glbl.power_down_flag)
+    {
+        // Configure Pin as output to Hold Quadbuck while setting RTC MFP pin
+        // polarity
+        mxc_gpio_cfg_t gpio_1_7;
+        gpio_1_7.port  = MXC_GPIO1;
+        gpio_1_7.mask  = MXC_GPIO_PIN_7;
+        gpio_1_7.func  = MXC_GPIO_FUNC_OUT;
+        gpio_1_7.pad   = MXC_GPIO_PAD_NONE;
+        gpio_1_7.vssel = MXC_GPIO_VSSEL_VDDIOH;
+        MXC_GPIO_Config(&gpio_1_7);
+
+        MXC_GPIO_OutSet(MXC_GPIO1, MXC_GPIO_PIN_7);
+        printf(
+            "Latch GPIO set HIGH (securing SoC power during configuration)\n");
+        // Initialize I2C channel
+        wHalErrorCode i2c_error = w_hal_i2c_init(RTC_I2C_CHANNEL,
+                                                 whal_i2c_mode::MASTER,
+                                                 RTC_I2C_SPEED_HZ);
+        if (i2c_error == wHalErrorCode::NO_ERROR)
+        {
+            struct tm alarm_tm;
+            gmtime_r(&shared_glbl.next_wakeup_time_utc.time_seconds, &alarm_tm);
+
+            // MCP7940 register addresses
+            const uint8_t REG_CONTROL   = 0x07;
+            const uint8_t REG_ALM0SEC   = 0x0A;
+            const uint8_t REG_ALM0MIN   = 0x0B;
+            const uint8_t REG_ALM0HOUR  = 0x0C;
+            const uint8_t REG_ALM0WKDAY = 0x0D;
+            const uint8_t REG_ALM0DATE  = 0x0E;
+            const uint8_t REG_ALM0MTH   = 0x0F;
+
+            // MCP7940 configuration bit masks
+            const uint8_t ALMPOL_HIGH   = 0x80; // Alarm active-high polarity
+            const uint8_t ALM0MSK_ALL   = 0x70; // Match all time elements (111)
+            const uint8_t ALM0_ENABLE   = 0x10; // Enable Alarm 0 output pin
+
+            // Prepare Alarm 0 register values in BCD format
+            uint8_t       alarm_sec     = dec_to_bcd(alarm_tm.tm_sec);
+            uint8_t       alarm_min     = dec_to_bcd(alarm_tm.tm_min);
+            uint8_t       alarm_hour    = dec_to_bcd(alarm_tm.tm_hour);
+            uint8_t       alarm_wkday =
+                ALMPOL_HIGH | ALM0MSK_ALL |
+                ((alarm_tm.tm_wday + 1) &
+                 0x07); // plus one added as week is 0-indexed and 0x07 to mask
+                        // last three week bits
+            uint8_t alarm_date = dec_to_bcd(alarm_tm.tm_mday);
+            uint8_t alarm_mth  = dec_to_bcd(
+                alarm_tm.tm_mon + 1); // plus one added as month is 0-indexed
+            // Write Alarm 0 registers (writing ALM0WKDAY clears ALM0IF flag and
+            // sets polarity)
+            write_rtc_register(REG_ALM0SEC, alarm_sec);
+            write_rtc_register(REG_ALM0MIN, alarm_min);
+            write_rtc_register(REG_ALM0HOUR, alarm_hour);
+            write_rtc_register(REG_ALM0DATE, alarm_date);
+            write_rtc_register(REG_ALM0MTH, alarm_mth);
+            write_rtc_register(REG_ALM0WKDAY, alarm_wkday);
+
+            // Enable Alarm 0 in CONTROL register
+            write_rtc_register(REG_CONTROL, ALM0_ENABLE);
+            // Teardown I2C channel
+            w_hal_i2c_teardown(RTC_I2C_CHANNEL);
+        }
+        printf("RTC Alarm configured for deep sleep.\n");
+    }
+#endif
+
     // Perform Shutdown
     hal_terminate();
 
     // Core termination is done
     shared_glbl.core_shut_done[__CORE__] = 1;
+#if __CORE__ == CORE_0
+    if (shared_glbl.power_down_flag)
+    {
+        printf("Cutting power...\n");
+        MXC_Delay(MXC_DELAY_MSEC(SHUTDOWN_DELAY_MS)); // Delay for stability
+        MXC_GPIO_OutClr(MXC_GPIO1, MXC_GPIO_PIN_7);   // Drive latch Pin LOW
+        while (true)
+        {
+            // Wait for physical power shutdown
+        }
+    }
+#endif
 
 // If core is CORE_0 reset the system otherwise stay in a busy loop
 #if __CORE__ == CORE_0

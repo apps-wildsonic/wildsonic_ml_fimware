@@ -54,6 +54,12 @@ ifeq "$(BLE_FW)" "BLE_CORE_CUSTOM"
 PROJ_CFLAGS+=-DBLE_CORE_CUSTOM
 endif
 
+ifeq "$(RTC_WAKE)" ""
+RTC_WAKE=$(INVALID_CORE_NUM)
+endif
+
+PROJ_CFLAGS+=-DRTC_WAKE=$(RTC_WAKE)
+
 # Create Target name variables
 TARGET_UC:=$(shell echo $(TARGET) | tr a-z A-Z)
 TARGET_LC:=$(shell echo $(TARGET) | tr A-Z a-z)

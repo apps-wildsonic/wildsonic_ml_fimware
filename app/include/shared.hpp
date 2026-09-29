@@ -164,10 +164,16 @@ struct shared_t
                                                  // reboot is entered
                                                  // to flash the
                                                  // device config
-    int                        format_sd_card_flag; // needs to be
-                                                    // formatted on reboot
-    int                        send_status_now;     // Flag to set when
-                                                    // need to send status
+    int                        format_sd_card_flag;  // needs to be
+                                                     // formatted on reboot
+    int                        send_status_now;      // Flag to set when
+                                                     // need to send status
+    bool                       power_down_flag;      // Flag for scheduled
+                                                     // sleep powerdown
+    w_hal_rtc_time_st          next_wakeup_time_utc; // structure to hold
+                                                     // next wakeup time
+                                                     // after deep sleep
+                                                     // shutdown
     volatile bool update_config_status_flag; // Flag to set when config status
                                              // file needs to be updated with
                                              // sun-based ranges

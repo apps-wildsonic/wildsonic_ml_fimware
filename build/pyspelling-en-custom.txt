@@ -5,6 +5,8 @@ ADTY
 ai
 aic
 airtel
+ALM
+ALMPOL
 AOSR
 api
 apn
@@ -19,6 +21,7 @@ AVDD
 batt
 BCLK
 BDIV
+BCD
 ber
 binpack
 biquad
@@ -195,6 +198,7 @@ mday
 mem
 memcpy
 MEMS
+MFP
 mgmt
 mhz
 MICBIAS
@@ -203,6 +207,7 @@ mikroe
 milliampere
 milliampere-hours
 Millivolts
+minutesofAlarm
 miso
 mm
 mmm
@@ -211,6 +216,7 @@ mon
 mosi
 msb
 msg
+MSK
 mth
 MTWRFSU
 mxc
@@ -243,6 +249,7 @@ por
 pos
 powertune
 PRB
+powerdown
 preamp
 printf
 PTM
@@ -250,6 +257,7 @@ ptr
 pwr
 qpi
 qspi
+Quadbuck
 quantized
 rect
 recomputation
@@ -354,10 +362,12 @@ uupsdd
 uusimstat
 vag
 vbat
+VBATEN
 vbus
 vdda
 vddd
 vddio
+VDDIOH
 vodafone
 vsys
 vtable
@@ -376,3 +386,10 @@ ws
 yyyy
 yyyymmdd
 zzzz
+
+df
+endian
+mah
+milliamp
+subcommand
+trm
