@@ -390,6 +390,12 @@ class AudioTask :
 
     uint32_t      m_ocm_size; // Size of Off-chip memory
 
+    // wildsonic hand-patch: high-water mark of OCM occupancy (bytes), for
+    // telemetry only - never read by any control-flow decision. Logged
+    // only when a new high is reached, so this self-throttles instead of
+    // spamming the trace buffer every buffer write.
+    uint32_t      m_ocm_high_water_mark = 0;
+
     uint32_t m_max_connected_comm_requests; // Max comm requests to make that
                                             // are related to each other
 

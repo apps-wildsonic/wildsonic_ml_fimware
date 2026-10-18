@@ -4,6 +4,7 @@
 #include "FifoQueue.hpp"
 #include "Messages.hpp"
 #include "Task.hpp"
+#include "w_hal_cnn.hpp"
 
 class DetectTask :
     public Task
@@ -19,9 +20,50 @@ class DetectTask :
     TaskErrorCode run() override;
 
   private:
+    // One bounded unit of work per call: pop and ack at most one pending
+    // detect-queue message. Returns true if a message was processed.
+    // See doc/AI_DETECTION_INTEGRATION_DESIGN.md section 5.2.
+    bool handle_one_queue_message();
+
+    // One bounded unit of work per call: advance the in-flight detection
+    // window by exactly one step (one FFT frame, or one CNN start/poll
+    // check). No-op if no window is in flight.
+    void advance_detection_window();
+
+    // Feed up to `length` bytes from a filled audio buffer into the
+    // in-flight window's PCM accumulation, respecting MODEL_CLIP_SAMPLES.
+    // Silently does nothing if a window is mid-frontend/CNN (the ~710ms
+    // "classification-deaf" gap between windows - see the design doc
+    // section 3 for why this is an accepted v1 tradeoff, not a bug).
+    void accumulate_buffer(buffer_id_t buffer_id, uint16_t length);
+
     DetectRequestMsg *m_p_detect_msgs; // Array of detect request messages
     DetectFifoQueue * m_p_detect_request_queue; // request queue from audio task
     DetectFifoQueue * m_p_detect_response_queue; // response queue to audio task
+
+    // false if the boot-time KAT self-test failed - DetectTask then just
+    // acks every message as today's stub does (always "detected", never
+    // gates storage) and never touches the CNN again this boot. Recording
+    // must never depend on this being true.
+    bool m_detect_enabled = false;
+
+    // Cadence counter for the GOOD/DETECT_BUFFER_FULLY_LOADED protocol with
+    // AudioTask - see handle_one_queue_message()'s doc comment. Unrelated
+    // to, and independent from, the AI window state below.
+    uint32_t m_transfer_count = 0;
+
+    // In-flight window state.
+    uint32_t m_window_samples_fed  = 0;     // samples accumulated so far
+    bool     m_frontend_active     = false; // true from window-full until CNN result read
+    int      m_frontend_step_t     = 0;     // next mel_frontend_step() frame index
+    bool     m_cnn_started         = false;
+
+    // Most recent completed window's result (annotate-only in this version -
+    // see doc/AI_DETECTION_LOW_LEVEL_IMPLEMENTATION.md section 5 for the
+    // SD-logging and gating tiers this is a foundation for, not yet wired
+    // to StorageTask here).
+    DetectResult m_last_result{};
+    uint32_t     m_windows_completed = 0;
 };
 
 #endif // _DETECT_TASK_HPP

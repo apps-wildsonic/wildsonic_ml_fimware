@@ -1338,6 +1338,22 @@ void AudioTask::process_ocm_write_requests()
         }
 
         m_ocm_start_pointer = increment_ocm_pointer(m_ocm_start_pointer);
+
+        // wildsonic hand-patch: track peak OCM occupancy for telemetry -
+        // this read-only check never influences buffer handling, it only
+        // records how close to full the OCM has come. Logged only on a
+        // new high to self-throttle (see m_ocm_high_water_mark's own
+        // comment).
+        const uint32_t occupancy =
+            ocm_pointer_difference(m_ocm_store_pointer, m_ocm_start_pointer);
+        if (occupancy > m_ocm_high_water_mark)
+        {
+            m_ocm_high_water_mark = occupancy;
+            LOG_MSG_WITH_ARGS(TraceFile::AUDIO_TASK_CPP,
+                              "new OCM high-water mark: %lu / %lu bytes\n",
+                              static_cast<unsigned long>(m_ocm_high_water_mark),
+                              static_cast<unsigned long>(m_ocm_size));
+        }
     }
 }
 

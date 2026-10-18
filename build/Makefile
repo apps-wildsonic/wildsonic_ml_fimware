@@ -31,6 +31,13 @@ BOOT_PROJ_INCLUDES=$(addsuffix include/, $(addprefix -I, $(BOOT_FOLDERS))) $(TIN
 BOOT_PROJ_CXX_FILES=$(wildcard $(addsuffix *.cpp, $(BOOT_FOLDERS))) $(TINY_REGEX_FILES) $(PRINTF_FILES)
 BOOT_PROJ_FOLDERS=$(BOOT_FOLDERS) $(TINY_REGEX_FOLDER) $(PRINTF_FOLDER)
 
+# NOTE: lib/detect/ (AI detection pipeline) is intentionally NOT added here.
+# Its vendored files (cnn.c, mel_frontend.c, pcm_store.c, w_hal_cnn.cpp)
+# depend on real MAX78000 CNN/MXC hardware headers with no host-simulable
+# equivalent, and this PROJ_CXX_FILES list is shared by both the SIM
+# (host g++) and MAX78000 targets via their own target .mk files. It is
+# added only in max78000.core.mk, which sim.mk does not include - see
+# doc/AI_DETECTION_LOW_LEVEL_IMPLEMENTATION.md section 8.
 PROJ_INCLUDES=$(addsuffix include/, $(addprefix -I, $(APP_FOLDERS))) $(TINY_REGEX_INCLUDE) $(PRINTF_INCLUDE)
 PROJ_CXX_FILES=$(wildcard $(addsuffix *.cpp, $(APP_FOLDERS))) $(TINY_REGEX_FILES) $(PRINTF_FILES)
 PROJ_FOLDERS=$(APP_FOLDERS) $(TINY_REGEX_FOLDER) $(PRINTF_FOLDER)

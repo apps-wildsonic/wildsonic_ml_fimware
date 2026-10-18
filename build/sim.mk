@@ -4,7 +4,14 @@ NUM_CORES=1
 AUDIO_CORE=$(CORE_0)
 COMM_CORE=$(CORE_0)
 CONSOLE_CORE=$(CORE_0)
-DETECT_CORE=$(CORE_0)
+# Host simulation has no CNN accelerator to simulate and no MAX78000/CMSIS
+# headers available to a host g++ build - DetectTask.cpp's #if __CORE__ ==
+# DETECT_CORE guard must evaluate false here so it (and everything it pulls
+# in via w_hal_cnn.cpp: cnn.h, mxc.h, the vendored model) never gets
+# compiled for SIM. AudioTask's own #if DETECT_CORE == INVALID_CORE_NUM
+# fallback (always "detected") then applies, unchanged from before this
+# merge. See doc/AI_DETECTION_LOW_LEVEL_IMPLEMENTATION.md section 8.
+DETECT_CORE=$(INVALID_CORE_NUM)
 OFF_CHIP_MEMORY_CORE=$(CORE_0)
 PM_CORE=$(CORE_0)
 RTC_CORE=$(CORE_0)

@@ -24,7 +24,6 @@
 #include <cstring>
 #include <time.h>
 
-extern volatile void const *__FlashStart_; // Defined in linker file
 extern volatile void const *__StackLimit;  // Defined in linker file
 
 static const uint32_t       STACK_GUARD_VALUES[] = {0xDEADFEED,
@@ -184,8 +183,21 @@ wHalErrorCode w_hal_system_init(DeviceConfig::config_page_st &device_config,
     {
     }
 
-    // Don't enable IPO clock so that IBRO Clock at 60MHz can
-    // divide down to 3Mhz for GSM
+    // IPO is now explicitly selected (see WS_Rev1's own Board_Init() in
+    // externals/maxim/.../Boards/MAX78000/WS_Rev1/Source/board.c, called
+    // well before this function, from Reset_Handler/SystemInit - i.e.
+    // already in effect by the time execution reaches here). This
+    // comment previously said IPO was deliberately left disabled so
+    // IBRO could divide down to 3 MHz for GSM, but no code anywhere
+    // ever actually configured that IBRO/GSM clock path (confirmed via
+    // grep - this was the only IBRO-related line in the whole HAL), so
+    // the chip was actually just left on its power-on-reset default
+    // (reads as SYSCLK_SEL_ISO) - measured on real hardware at ~300 kHz
+    // rather than ISO's nominal 60 MHz, which is what was actually
+    // behind a ~40-second hang in WS_Rev1's own Board_Init(). GSM
+    // support has also since been removed from this build (COMM_CORE
+    // defaults to INVALID_CORE_NUM - see build/max78000.core.mk), so
+    // the original reason for this no longer applies either way.
 #endif // __CORE__ == CORE_0
 
 #if __CORE__ == CORE_1
@@ -266,7 +278,22 @@ wHalErrorCode w_hal_system_init(DeviceConfig::config_page_st &device_config,
 wHalErrorCode w_hal_system_second_init()
 {
 #if __CORE__ == CORE_0
-    MXC_FCR->urvbootaddr = (uint32_t)&__FlashStart_; // Set RISC-V boot address
+    // wildsonic hand-patch: this used to be &__FlashStart_, a symbol
+    // computed dynamically from CORE_0's own .data placement
+    // (((LOADADDR(.data)+SIZEOF(.data)) & 0x1FFFFF00)+0x100) - a leftover
+    // from the old dynamic CORE_0/CORE_1 flash-sharing scheme, where
+    // CORE_1's own build also derived its start address from this exact
+    // same formula (see max78000.mk's old common_riscv.ld generation
+    // rule), so the two were guaranteed to agree by construction. Since
+    // that scheme was replaced with a fixed partition split (CORE_1
+    // always starts at 0x10064000 - see max78000.mk/max78000_arm.ld),
+    // this symbol's dynamic value and CORE_1's real, fixed location can
+    // now disagree - confirmed on real hardware: __FlashStart_ computed
+    // to 0x10060500 here, ~15KB short of CORE_1's actual 0x10064000,
+    // which told the hardware to boot CORE_1 from the wrong address -
+    // CORE_1 never started, and CORE_0 hung forever at
+    // wait_for_other_cores_initialized(). Use the fixed address directly.
+    MXC_FCR->urvbootaddr = 0x10064000; // Set RISC-V boot address
     MXC_GCR->pclkdis1 &= ~MXC_F_GCR_PCLKDIS1_CPU1;   // Enable RISC-V clock
 #endif
 

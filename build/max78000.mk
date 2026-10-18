@@ -52,9 +52,21 @@ $(BUILD_RV_DIR)/$(PROJECT).1.debug: $(BUILD_RV_DIR)/$(PROJECT).1.elf
 $(BUILD_RV_DIR)/$(PROJECT).1.elf: $(BUILD_ARM_DIR)/$(PROJECT).0.elf $(BUILD_RV_DIR)/common_riscv.ld $(PROJ_CXX_FILES)
 	@$(MAKE) -f max78000.core.mk RISCV_CORE="RV32" PROJ_FOLDERS="$(PROJ_FOLDERS)" PROJ_INCLUDES="$(PROJ_INCLUDES)" PROJ_CXX_FILES="$(PROJ_CXX_FILES)" PROJ_OUT_DIR="$(PROJ_OUT_DIR)" PROJ_OBJ_DIR="$(PROJ_OBJ_DIR)"
 
+# wildsonic hand-patch: CORE_1's __FlashStart used to be scraped from
+# wherever CORE_0's app actually finished (via __FlashStart_ in its own
+# map) - see max78000_arm.ld's __ProgramLength comment for the full
+# story on why that silently let one core's growth starve the other's
+# budget. Now fixed: CORE_1's region starts right after CORE_0's fixed
+# cap, i.e. 0x10022000 + 0x42000 = 0x10064000 (one flash page was later
+# moved from CORE_0's start/cap to the bootloader - see
+# max78000_arm.ld/max78000_arm_boot.ld - net-zero for this boundary,
+# still 0x10064000). Keeping the dependency on CORE_0's build artifacts
+# below (unused for their content now, just for build ordering) rather
+# than removing it, to avoid changing anything else about build
+# sequencing.
 $(BUILD_RV_DIR)/common_riscv.ld: $(BUILD_DIR)/.debug/$(PROJECT).0.debug $(BUILD_ARM_DIR)/$(PROJECT)-arm.hex
 	@mkdir -p $(BUILD_RV_DIR)
-	@grep "__FlashStart_" $(BUILD_ARM_DIR)/$(PROJECT).0.map | sed 's/__FlashStart_ = .*$$//' | sed 's/^ */__FlashStart = /' | sed 's/ *$$/;/' > $@
+	@echo "__FlashStart = 0x10064000;" > $@
 	@echo "__FlashLength = (0x10080000 - __FlashStart);" >> $@
 	@echo "__ProgramLength = __FlashLength;" >> $@
 	@mkdir -p buildrv

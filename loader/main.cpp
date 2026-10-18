@@ -22,7 +22,9 @@ static const uint32_t FIRMWARE_BINARY_MAGIC               = 0x17D50F1C;
 static const uint32_t FIRMWARE_INIITAL_CRC32              = 0xAABBCCDD;
 
 // Must match the flash value in the linker scatter and Makefile.
-static const uint32_t FLASH_BYTES_RESERVED_FOR_BOOTLOADER = 0x20000;
+// wildsonic hand-patch: grown from 0x20000 to 0x22000 (one extra flash
+// page) - see max78000_arm_boot.ld and max78000_arm.ld's own comments.
+static const uint32_t FLASH_BYTES_RESERVED_FOR_BOOTLOADER = 0x22000;
 static const uint32_t FLASH_PAGES_RESERVED_FOR_CONFIG     = 2;
 // Read buffer size Needs to be larger than the flash page size
 static const uint32_t READ_BUFFER_SIZE                    = 4096 * 3;

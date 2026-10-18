@@ -1,7 +1,22 @@
 
 __FlashStart = 0x10000000;
 __FlashLength = 0x00080000;
-__ProgramLength = 0x00020000;
+/* wildsonic hand-patch: grown from 0x20000 by one flash page (0x2000,
+ * 8KB - MXC_FLASH_PAGE_SIZE on this chip) - FTHR_RevA's bootloader needs
+ * the real MAX20303 PMIC driver (I2C) for SD_Power(), which WS_Rev1's
+ * GPIO-only SD_Power() never needed, overflowing the original 128KB
+ * region by ~1KB. Must be a whole page: loader/main.cpp's
+ * get_main_binary_flash_start_address() rounds FLASH_BYTES_RESERVED_
+ * FOR_BOOTLOADER up to the nearest MXC_FLASH_PAGE_SIZE boundary to find
+ * where to jump to CORE_0's app, so a non-page-aligned reservation here
+ * would silently round up further there and mismatch CORE_0's actual
+ * __FlashStart (below). That constant must be updated to 0x22000 to
+ * match. CORE_0's own __ProgramLength (in max78000_arm.ld) is shrunk by
+ * the same 0x2000 and its __FlashStart moved to match, so this boundary
+ * shift is net-zero across the two - CFG_RSVD and CORE_1's region are
+ * untouched. WS_Rev1 has ample slack in CORE_0 to give up 8KB (its
+ * bootloader only grows more free space from this change, never less). */
+__ProgramLength = 0x00022000;
 INCLUDE "common.ld"
 
 SECTIONS {
