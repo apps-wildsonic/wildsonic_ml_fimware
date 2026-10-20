@@ -206,6 +206,15 @@ endif
 ifeq "$(RTC_PERIPHERAL)" ""
 RTC_PERIPHERAL=none
 endif
+# No DHT/humidity sensor on FTHR_RevA either - this board default was
+# missing entirely (only WS_Rev1's block set one), which left
+# DHT_PERIPHERAL empty and WHAL_DHT_PERIPHERAL_FILE pointing at a
+# nonexistent "w_hal_dht_.cpp", breaking this target's build outright.
+# Confirmed by hitting exactly that "No rule to make target
+# .../w_hal_dht_.o" error building BOARD=FTHR_RevA directly.
+ifeq "$(DHT_PERIPHERAL)" ""
+DHT_PERIPHERAL=none
+endif
 endif
 
 LIBS_DIR=$(CURDIR)/../externals/maxim/ai8x-synthesis/sdk/Libraries
