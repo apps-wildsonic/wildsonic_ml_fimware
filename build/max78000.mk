@@ -20,6 +20,9 @@ endif
 $(TARGET): all
 
 all: $(BUILD_DIR)/$(PROJECT).boot.elf $(BUILD_DIR)/$(PROJECT)-combined.bin $(BUILD_DIR)/$(PROJECT)-manufacture.bin $(BUILD_DIR)/wildsonic_v$(FW_VERSION).bin
+	@mkdir -p $(CURDIR)/out
+	@ln -sfn $(TARGET) $(CURDIR)/out/$(TARGET_LC)
+	@ln -sfn $(TARGET).1 $(BUILD_DIR)/$(TARGET_LC).1
 
 $(BUILD_DIR)/wildsonic_v$(FW_VERSION).bin: $(BUILD_DIR)/$(PROJECT)-combined.bin
 	@python3 prepend_release_header.py --input_file=$< --output_file=$@ --version=$(FW_VERSION) --config_version=$(DEVICE_CONFIG_VERSION)
