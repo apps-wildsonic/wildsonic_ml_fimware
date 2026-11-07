@@ -18,7 +18,7 @@
         "MAXIM_PATH": "${config:MAXIM_PATH}"
     },
     "target": "MAX78000",
-    "board": "FTHR_RevA",
+    "board": "WS_Rev1",
     "project_name": "${workspaceFolderBasename}",
     "sim_program_file": "build/out/SIM/SIM.out",
     "manufacture_program_file": "build/out/MAX78000/max78000-manufacture.elf",
