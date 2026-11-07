@@ -4,11 +4,11 @@
 
 #include "DetectTask.hpp"
 #include "model_manifest.h" // MODEL_CLIP_SAMPLES / MODEL_N_FRAMES_PADDED - deliberately
-                            // not in DetectTask.hpp, see w_hal_cnn.hpp's doc comment
+    // not in DetectTask.hpp, see w_hal_cnn.hpp's doc comment
 #include "PredictionLog.hpp"
 #include "shared.hpp"
-#include "w_hal_rtc.hpp"
 #include "trace.hpp"
+#include "w_hal_rtc.hpp"
 
 /**
  * @brief
@@ -28,13 +28,30 @@ void DetectTask::initialize(queues_info_t &queues_info)
     Task::initialize();
 
     // Save pointer to message array
-    m_p_detect_msgs           = queues_info.detect_msgs;
+    m_p_detect_msgs                 = queues_info.detect_msgs;
 
     // Save queue pointers
-    m_p_detect_request_queue  = &queues_info.detect_request_queue;
-    m_p_detect_response_queue = &queues_info.detect_response_queue;
+    m_p_detect_request_queue        = &queues_info.detect_request_queue;
+    m_p_detect_response_queue       = &queues_info.detect_response_queue;
 
-    m_detect_enabled = (w_hal_cnn_init() == DetectInitResult::OK);
+    const DetectInitResult init_res = w_hal_cnn_init();
+    m_detect_enabled                = (init_res == DetectInitResult::OK);
+
+    if (m_detect_enabled)
+    {
+        LOG_MSG(TraceFile::DETECT_TASK_CPP,
+                "AI Detection: initialized successfully (weights loaded)\n");
+    }
+    else if (init_res == DetectInitResult::WEIGHTS_LOAD_FAILED)
+    {
+        LOG_MSG(TraceFile::DETECT_TASK_CPP,
+                "AI Detection: DISABLED (weights.bin not found on SD card)\n");
+    }
+    else
+    {
+        LOG_MSG(TraceFile::DETECT_TASK_CPP,
+                "AI Detection: DISABLED (KAT self-test mismatch)\n");
+    }
 }
 
 /**
@@ -65,10 +82,10 @@ void DetectTask::accumulate_buffer(buffer_id_t buffer_id, uint16_t length)
     // memcpy, no unaligned access, no large permanent allocation (this is
     // stack-local, not a new class member) given the already-tight 4KB
     // per-core stack budget.
-    const uint8_t *p_raw        = get_buffer_address(buffer_id);
-    uint32_t       num_samples  = length / sizeof(int16_t);
+    const uint8_t *p_raw       = get_buffer_address(buffer_id);
+    uint32_t       num_samples = length / sizeof(int16_t);
 
-    const uint32_t remaining = MODEL_CLIP_SAMPLES - m_window_samples_fed;
+    const uint32_t remaining   = MODEL_CLIP_SAMPLES - m_window_samples_fed;
     if (num_samples > remaining)
     {
         num_samples = remaining;
@@ -93,7 +110,8 @@ void DetectTask::accumulate_buffer(buffer_id_t buffer_id, uint16_t length)
             break;
         }
 
-        memcpy(scratch, p_raw + offset * sizeof(int16_t),
+        memcpy(scratch,
+               p_raw + offset * sizeof(int16_t),
                chunk * sizeof(int16_t));
         w_hal_cnn_feed_pcm(scratch, chunk);
         offset += chunk;
@@ -102,9 +120,14 @@ void DetectTask::accumulate_buffer(buffer_id_t buffer_id, uint16_t length)
 
     if (m_window_samples_fed >= MODEL_CLIP_SAMPLES)
     {
-        m_frontend_active  = true;
-        m_frontend_step_t  = 0;
-        m_cnn_started      = false;
+        LOG_MSG_WITH_ARGS(
+            TraceFile::DETECT_TASK_CPP,
+            "Window %lu filled (%lu samples) - running CNN inference...\n",
+            static_cast<unsigned long>(m_windows_completed + 1),
+            static_cast<unsigned long>(m_window_samples_fed));
+        m_frontend_active = true;
+        m_frontend_step_t = 0;
+        m_cnn_started     = false;
     }
 }
 
@@ -141,7 +164,7 @@ bool DetectTask::handle_one_queue_message()
 {
     static constexpr uint32_t MAX_TRANSFERS_FOR_DETECTION = 4;
 
-    detect_request_id_t detect_request_id;
+    detect_request_id_t       detect_request_id;
     if (!m_p_detect_request_queue->pop(detect_request_id))
     {
         return false;
@@ -233,14 +256,15 @@ void DetectTask::advance_detection_window()
     // CNN accelerator's own hardware timer (TMR0), not a cycle count. One
     // call per ~710ms window, so this doesn't add meaningful log-buffer
     // pressure.
-    LOG_MSG_WITH_ARGS(TraceFile::DETECT_TASK_CPP,
-                      "window %lu: top1=%u(%u) top2=%u(%u) cnn_us=%lu\n",
-                      static_cast<unsigned long>(m_windows_completed),
-                      static_cast<unsigned>(m_last_result.top1_class_id),
-                      static_cast<unsigned>(m_last_result.top1_confidence_q8),
-                      static_cast<unsigned>(m_last_result.top2_class_id),
-                      static_cast<unsigned>(m_last_result.top2_confidence_q8),
-                      static_cast<unsigned long>(m_last_result.cnn_time_cycles));
+    LOG_MSG_WITH_ARGS(
+        TraceFile::DETECT_TASK_CPP,
+        "window %lu: top1=%u(%u) top2=%u(%u) cnn_us=%lu\n",
+        static_cast<unsigned long>(m_windows_completed),
+        static_cast<unsigned>(m_last_result.top1_class_id),
+        static_cast<unsigned>(m_last_result.top1_confidence_q8),
+        static_cast<unsigned>(m_last_result.top2_class_id),
+        static_cast<unsigned>(m_last_result.top2_confidence_q8),
+        static_cast<unsigned long>(m_last_result.cnn_time_cycles));
 
 #ifdef WS_PREDICTIONS_CSV
     {
@@ -249,17 +273,17 @@ void DetectTask::advance_detection_window()
         rec.utc_seconds = static_cast<uint32_t>(w_hal_rtc_get_time());
         rec.cnn_us      = static_cast<uint32_t>(m_last_result.cnn_time_cycles);
         rec.top1_id     = static_cast<uint8_t>(m_last_result.top1_class_id);
-        rec.top1_q8     = static_cast<uint8_t>(m_last_result.top1_confidence_q8);
-        rec.top2_id     = static_cast<uint8_t>(m_last_result.top2_class_id);
-        rec.top2_q8     = static_cast<uint8_t>(m_last_result.top2_confidence_q8);
+        rec.top1_q8 = static_cast<uint8_t>(m_last_result.top1_confidence_q8);
+        rec.top2_id = static_cast<uint8_t>(m_last_result.top2_class_id);
+        rec.top2_q8 = static_cast<uint8_t>(m_last_result.top2_confidence_q8);
         PredictionLog::push(rec);
     }
 #endif
 
     // Window complete - ready to accumulate the next one.
     m_frontend_active    = false;
-    m_cnn_started         = false;
-    m_window_samples_fed  = 0;
+    m_cnn_started        = false;
+    m_window_samples_fed = 0;
 }
 
 /**
