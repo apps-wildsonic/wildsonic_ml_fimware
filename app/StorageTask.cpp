@@ -1,6 +1,8 @@
 #if __CORE__ == STORAGE_CORE
 
 #include "StorageTask.hpp"
+#include "PredictionLog.hpp"
+#include "model_manifest.h" // MODEL_CLASS_LABELS: id -> species name
 #include "WAVFile.hpp"
 #include "assert.hpp"
 #include "constants.hpp"
@@ -22,6 +24,7 @@
 const char StorageTask::ROOT_DIR[]          = "/";
 
 const char StorageTask::TRACE_FILE_STRING[] = "trace_log.bin";
+static const char PREDICTIONS_FILE_STRING[]    = "predictions.csv";
 const char StorageTask::FILE_FORMAT_STRING[] =
     "%04d%02d%02d_%02d%02d%02d_%03d.wav";
 const char StorageTask::FILE_NAME_REGEX_FORMAT_STRING[] =
@@ -275,6 +278,175 @@ StorageTask::folder_level_t StorageTask::get_deepest_folder_level()
     }
 
     return folder_level;
+}
+
+/**
+ * @brief
+ * Open (or create) /predictions.csv for appending. Never fatal: if it cannot
+ * be opened, predictions are simply not written.
+ */
+void StorageTask::setup_predictions_file()
+{
+    m_pred_state       = PredState::IDLE;
+    m_pred_file_handle = nullptr;
+    m_pred_length      = 0;
+    m_pred_need_header = false;
+#ifdef WS_PREDICTIONS_CSV
+    bool          is_empty = true;
+    wHalErrorCode error_code =
+        w_hal_sd_card_open_file_append(PREDICTIONS_FILE_STRING,
+                                       FILE_NAME_MAX_LENGTH,
+                                       m_pred_file_handle,
+                                       is_empty);
+    if (error_code != wHalErrorCode::NO_ERROR)
+    {
+        m_pred_file_handle = nullptr;
+        LOG_MSG_WITH_ARGS(TraceFile::STORAGE_TASK_CPP,
+                          "predictions.csv could not be opened (error %d)\n",
+                          static_cast<int>(error_code));
+        return;
+    }
+    m_pred_need_header = is_empty;
+#endif
+}
+
+/**
+ * @brief
+ * Append pending detection results to /predictions.csv.
+ *
+ * @return true if SD card work for predictions is in progress
+ */
+bool StorageTask::handle_save_predictions()
+{
+#ifndef WS_PREDICTIONS_CSV
+    return false;
+#else
+    if (m_pred_file_handle == nullptr)
+    {
+        return false;
+    }
+
+    wHalErrorCode error;
+    switch (m_pred_state)
+    {
+        case PredState::IDLE:
+        {
+            m_pred_length = 0;
+            if (m_pred_need_header)
+            {
+                m_pred_length = static_cast<uint32_t>(snprintf(
+                    m_pred_buffer,
+                    sizeof(m_pred_buffer),
+                    "window,utc_time,recording,top1_id,top1_name,top1_q8,"
+                    "top2_id,top2_name,top2_q8,cnn_us\n"));
+            }
+
+            PredictionRecord rec;
+            while ((m_pred_length + 200) < sizeof(m_pred_buffer) &&
+                   PredictionLog::pop(rec))
+            {
+                time_t    t = static_cast<time_t>(rec.utc_seconds);
+                struct tm tm_utc;
+                gmtime_r(&t, &tm_utc);
+                const char *recording =
+                    (m_file_tracker.file_handle != nullptr) ? m_file_name : "";
+                const char *name1 = (rec.top1_id < MODEL_NUM_CLASSES) ?
+                                        MODEL_CLASS_LABELS[rec.top1_id] :
+                                        "?";
+                const char *name2 = (rec.top2_id < MODEL_NUM_CLASSES) ?
+                                        MODEL_CLASS_LABELS[rec.top2_id] :
+                                        "?";
+                int n = snprintf(m_pred_buffer + m_pred_length,
+                                 sizeof(m_pred_buffer) - m_pred_length,
+                                 "%lu,%04d-%02d-%02dT%02d:%02d:%02dZ,%s,%u,%s,%u,"
+                                 "%u,%s,%u,%lu\n",
+                                 static_cast<unsigned long>(rec.window),
+                                 tm_utc.tm_year + 1900,
+                                 tm_utc.tm_mon + 1,
+                                 tm_utc.tm_mday,
+                                 tm_utc.tm_hour,
+                                 tm_utc.tm_min,
+                                 tm_utc.tm_sec,
+                                 recording,
+                                 static_cast<unsigned>(rec.top1_id),
+                                 name1,
+                                 static_cast<unsigned>(rec.top1_q8),
+                                 static_cast<unsigned>(rec.top2_id),
+                                 name2,
+                                 static_cast<unsigned>(rec.top2_q8),
+                                 static_cast<unsigned long>(rec.cnn_us));
+                if (n <= 0 || static_cast<uint32_t>(n) >=
+                                  (sizeof(m_pred_buffer) - m_pred_length))
+                {
+                    break;
+                }
+                m_pred_length += static_cast<uint32_t>(n);
+            }
+
+            if (m_pred_length == 0)
+            {
+                return false;
+            }
+            m_pred_state = PredState::WRITE_FILE;
+        }
+        // FALL-THROUGH
+        case PredState::WRITE_FILE:
+        {
+            error = w_hal_sd_card_write_to_file(m_pred_buffer,
+                                                m_pred_length,
+                                                m_pred_file_handle);
+            if (error == wHalErrorCode::BUSY)
+            {
+                return true;
+            }
+            if (error != wHalErrorCode::NO_ERROR)
+            {
+                // Give up on predictions rather than disturb recording
+                LOG_MSG(TraceFile::STORAGE_TASK_CPP,
+                        "predictions.csv write failed - disabled\n");
+                m_pred_file_handle = nullptr;
+                m_pred_state       = PredState::IDLE;
+                return false;
+            }
+            m_pred_state = PredState::WAIT_FOR_WRITE_FILE;
+        }
+        // FALL-THROUGH
+        case PredState::WAIT_FOR_WRITE_FILE:
+        {
+            if (w_hal_sd_card_handler() == wHalErrorCode::BUSY)
+            {
+                return true;
+            }
+            m_pred_need_header = false;
+            m_pred_state       = PredState::SYNC_FILE;
+        }
+        // FALL-THROUGH
+        case PredState::SYNC_FILE:
+        {
+            error = w_hal_sd_card_sync_file(m_pred_file_handle);
+            if (error == wHalErrorCode::BUSY)
+            {
+                return true;
+            }
+            m_pred_state = PredState::WAIT_FOR_SYNC_FILE;
+        }
+        // FALL-THROUGH
+        case PredState::WAIT_FOR_SYNC_FILE:
+        {
+            if (w_hal_sd_card_handler() == wHalErrorCode::BUSY)
+            {
+                return true;
+            }
+            m_pred_state = PredState::IDLE;
+            return false;
+        }
+        default:
+        {
+            m_pred_state = PredState::IDLE;
+            return false;
+        }
+    }
+#endif
 }
 
 /**
@@ -1077,6 +1249,7 @@ void StorageTask::initialize(queues_info_t &queues_info)
 
     // setup trace file first since current working directory is root now
     setup_trace_log_file();
+    setup_predictions_file();
 
     m_time_zone_offset = DeviceConfig::p_page->time_zone_offset;
 
@@ -1687,6 +1860,12 @@ TaskErrorCode StorageTask::run()
     if (handle_save_trace_log())
     {
         // Trace log is busy. Don't do anything else until it is clear.
+        return task_error;
+    }
+
+    // Handle appending of detection results to predictions.csv
+    if (handle_save_predictions())
+    {
         return task_error;
     }
 
@@ -2319,6 +2498,17 @@ TaskErrorCode StorageTask::run()
 
                     SYSTEM_ASSERT_EQUAL(error, wHalErrorCode::NO_ERROR);
                     m_file_tracker.file_handle = nullptr;
+                }
+
+                if (m_pred_file_handle != nullptr)
+                {
+                    error = w_hal_sd_card_close_file(m_pred_file_handle);
+                    if (error == wHalErrorCode::BUSY)
+                    {
+                        break;
+                    }
+                    SYSTEM_ASSERT_EQUAL(error, wHalErrorCode::NO_ERROR);
+                    m_pred_file_handle = nullptr;
                 }
 
                 if (m_trace_file_tracker.file_handle != nullptr)

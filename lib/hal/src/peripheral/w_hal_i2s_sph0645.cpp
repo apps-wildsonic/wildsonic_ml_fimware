@@ -39,7 +39,8 @@ w_hal_i2s_init_peripheral(DeviceConfig::config_page_st &device_config,
 void w_hal_i2s_get_channel_lengths(uint32_t &sample_length,
                                    uint32_t &bits_per_ws)
 {
-    sample_length = 18;
+    // Take the top 16 bits of the mic's 18-bit MSB-first data (MSB justify)
+    sample_length = 16;
     bits_per_ws   = 32;
 }
 

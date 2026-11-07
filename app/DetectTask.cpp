@@ -5,7 +5,9 @@
 #include "DetectTask.hpp"
 #include "model_manifest.h" // MODEL_CLIP_SAMPLES / MODEL_N_FRAMES_PADDED - deliberately
                             // not in DetectTask.hpp, see w_hal_cnn.hpp's doc comment
+#include "PredictionLog.hpp"
 #include "shared.hpp"
+#include "w_hal_rtc.hpp"
 #include "trace.hpp"
 
 /**
@@ -239,6 +241,20 @@ void DetectTask::advance_detection_window()
                       static_cast<unsigned>(m_last_result.top2_class_id),
                       static_cast<unsigned>(m_last_result.top2_confidence_q8),
                       static_cast<unsigned long>(m_last_result.cnn_time_cycles));
+
+#ifdef WS_PREDICTIONS_CSV
+    {
+        PredictionRecord rec;
+        rec.window      = static_cast<uint32_t>(m_windows_completed);
+        rec.utc_seconds = static_cast<uint32_t>(w_hal_rtc_get_time());
+        rec.cnn_us      = static_cast<uint32_t>(m_last_result.cnn_time_cycles);
+        rec.top1_id     = static_cast<uint8_t>(m_last_result.top1_class_id);
+        rec.top1_q8     = static_cast<uint8_t>(m_last_result.top1_confidence_q8);
+        rec.top2_id     = static_cast<uint8_t>(m_last_result.top2_class_id);
+        rec.top2_q8     = static_cast<uint8_t>(m_last_result.top2_confidence_q8);
+        PredictionLog::push(rec);
+    }
+#endif
 
     // Window complete - ready to accumulate the next one.
     m_frontend_active    = false;

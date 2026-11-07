@@ -55,7 +55,7 @@ static const uint32_t MAXLEN           = 256; // Maximum length of string
 static char           volume           = '0';
 static char           cwd[MAXLEN]      = "/";
 static const uint32_t MIN_MEMORY_SPACE = 1000000; // In bytes
-static const int      NUMBER_OF_FILES  = 2;
+static const int      NUMBER_OF_FILES  = 3; // wav + trace log + predictions csv
 
 static DWORD          clusters_free    = 0; // Variable to store clusters free
 static uint64_t       free_memory      = 0; // Variable to store free memory
@@ -636,6 +636,32 @@ wHalErrorCode w_hal_sd_card_open_file(const char * p_file_name,
         w_hal_sd_open_file(p_file_name, file_name_length, file_handle, mode);
 
     return (error_code);
+}
+
+/**
+ * @brief : opens file for appending (created if missing)
+ *
+ * @param p_file_name : Pointer to file name
+ * @param file_name_length : Length of the file name string
+ * @param file_handle [out] : Stores the file handle
+ * @param is_empty [out] : true if the file has no data yet
+ * @return wHalErrorCode : return enum type error code value
+ */
+wHalErrorCode w_hal_sd_card_open_file_append(const char * p_file_name,
+                                             uint32_t     file_name_length,
+                                             wFileHandle &file_handle,
+                                             bool &       is_empty)
+{
+    BYTE          mode = (FA_WRITE | FA_OPEN_APPEND);
+    wHalErrorCode error_code =
+        w_hal_sd_open_file(p_file_name, file_name_length, file_handle, mode);
+
+    is_empty = true;
+    if (error_code == wHalErrorCode::NO_ERROR)
+    {
+        is_empty = (f_size(static_cast<FIL *>(file_handle)) == 0);
+    }
+    return error_code;
 }
 
 /**

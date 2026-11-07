@@ -895,7 +895,11 @@ wHalErrorCode w_hal_i2s_init(DeviceConfig::config_page_st &device_config)
         i2s_instance.channelMode = MXC_I2S_INTERNAL_SCK_WS_0;
     }
 
-    i2s_instance.justify    = MXC_I2S_LSB_JUSTIFY;
+    // MSB justify: mics with a padded slot (e.g. SPH0645: 18 data bits,
+    // MSB first, left-aligned in a 32-bit slot) deliver their data at the
+    // start of the slot. For codecs where sample length == slot length
+    // (max9867, sgtl5000) LSB and MSB justification are identical.
+    i2s_instance.justify    = MXC_I2S_MSB_JUSTIFY;
     i2s_instance.wsPolarity = MXC_I2S_POL_NORMAL;
     // Get only left and Right channel data from microphone based on
     // number of channel allocated

@@ -272,6 +272,11 @@ class StorageTask :
     // Setup current trace log file
     void           setup_trace_log_file();
 
+    // Predictions CSV (/predictions.csv): open once at start-up, then append
+    // pending DetectTask results one batch at a time.
+    void           setup_predictions_file();
+    bool           handle_save_predictions();
+
     // Parse time zone from string
     bool           parse_time_zone(char *   p_string,
                                    uint32_t length,
@@ -369,6 +374,21 @@ class StorageTask :
     uint8_t *       m_p_current_trace_buffer; // Trace buffer
                                               // currently being written.
     uint32_t        m_trace_buffer_size;      // Trace buffer size
+
+    // Predictions CSV state
+    enum class PredState : uint8_t
+    {
+        IDLE,
+        WRITE_FILE,
+        WAIT_FOR_WRITE_FILE,
+        SYNC_FILE,
+        WAIT_FOR_SYNC_FILE,
+    };
+    PredState       m_pred_state;
+    wFileHandle     m_pred_file_handle;
+    char            m_pred_buffer[512]; // CSV text of the batch being written
+    uint32_t        m_pred_length;      // Bytes in m_pred_buffer
+    bool            m_pred_need_header;
 
     wav_header_t    m_wav_header; // Header for WAV file
     bool            m_wav_header_written;

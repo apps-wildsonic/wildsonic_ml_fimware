@@ -164,6 +164,16 @@ wHalErrorCode w_hal_sd_card_open_file(const char * p_file_name,
                                       wFileHandle &file_handle);
 
 /**
+ * @brief : opens file for appending (created if missing). MAX78000 only.
+ *
+ * @param is_empty [out] : true if the file has no data yet
+ */
+wHalErrorCode w_hal_sd_card_open_file_append(const char * p_file_name,
+                                             uint32_t     file_name_length,
+                                             wFileHandle &file_handle,
+                                             bool &       is_empty);
+
+/**
  * @brief : Get the last file created
  *
  * @param p_file_name [out]: Pointer to store file name
