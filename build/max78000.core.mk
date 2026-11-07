@@ -212,8 +212,8 @@ endif
 
 ifeq "$(BOARD)" "FTHR_RevA"
 ifeq "$(I2S_PERIPHERAL)" ""
-# options: sph0645, max9867
-I2S_PERIPHERAL=max9867
+# options: sph0645, max9867, sgtl5000
+I2S_PERIPHERAL=sgtl5000
 endif
 ifeq "$(OCM_PERIPHERAL)" ""
 OCM_PERIPHERAL=n01s830
