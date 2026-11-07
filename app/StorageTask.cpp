@@ -1897,6 +1897,15 @@ TaskErrorCode StorageTask::run()
 
             if (m_request_tracker.request_id[0] == INVALID_STORAGE_MSG_ID)
             {
+                // Only update config status when there is no audio storage work
+                // pending.
+                if (shared_glbl.update_config_status_flag &&
+                    (m_file_tracker.file_handle == nullptr))
+                {
+                    shared_glbl.update_config_status_flag = false;
+                    create_config_status_file();
+                }
+
                 // Nothing new to process
                 task_error = TaskErrorCode::Yield;
                 break;

@@ -4,6 +4,7 @@
 #include "assert.hpp"
 #include "device_config.hpp"
 #include "shared.hpp"
+#include "solar_calculator.hpp"
 #include "trace.hpp"
 
 #include "w_hal_i2s.hpp"
@@ -176,12 +177,30 @@ void AudioTask::initialize(queues_info_t &queues_info)
         m_device_params.end_date += SECS_PER_DAY;
     }
 
-    m_device_params.record_length  = DeviceConfig::p_page->recording_length;
+    m_device_params.time_zone_offset = DeviceConfig::p_page->time_zone_offset;
+    m_device_params.record_length    = DeviceConfig::p_page->recording_length;
     m_device_params.sleep_interval = DeviceConfig::p_page->sleep_pause_interval;
     memcpy(m_device_params.time_of_day_range,
            DeviceConfig::p_page->time_of_day_range,
            sizeof(m_device_params.time_of_day_range));
     m_device_params.day_of_week_mask = DeviceConfig::p_page->day_of_week_mask;
+    // Sun Mode Parameters
+    m_device_params.sun_recording_mode =
+        DeviceConfig::p_page->sun_recording_mode;
+    m_device_params.sunrise_interval_before_min =
+        DeviceConfig::p_page->sunrise_interval_before;
+    m_device_params.sunrise_interval_after_min =
+        DeviceConfig::p_page->sunrise_interval_after;
+    m_device_params.sunset_interval_before_min =
+        DeviceConfig::p_page->sunset_interval_before;
+    m_device_params.sunset_interval_after_min =
+        DeviceConfig::p_page->sunset_interval_after;
+    m_device_params.sunrise_sunset_rounding_min =
+        DeviceConfig::p_page->sunrise_sunset_rounding;
+    m_last_sun_calc_day    = 0;
+    m_pending_sun_calc_day = 0;
+    m_sun_range_update_pending =
+        (m_device_params.sun_recording_mode != DeviceConfig::SUN_MODE_DISABLED);
 
     for (uint32_t index = 0; index < MAX_NUM_RECORD_INTERVALS; index++)
     {
@@ -241,6 +260,431 @@ void AudioTask::initialize(queues_info_t &queues_info)
     m_suspend_comm_requests = false;
 
     m_last_comm_status_query_time.clear();
+}
+
+/**
+ * @brief   Function to handle the calculation of sun-based time of day ranges
+ * for recording
+ *
+ * @param event_second The sunrise or sunset time in seconds since local
+ * midnight
+ * @param before_sec Number of seconds before the event to include in the range
+ * @param after_sec Number of seconds after the event to include in the range
+ * @param out_ranges Output array to populate with the resulting time of day
+ * ranges.
+ *
+ * @return uint32_t Number of valid time of day ranges populated in out_ranges.
+ */
+uint32_t
+AudioTask::compute_sun_ranges(uint32_t                            event_second,
+                              uint32_t                            before_sec,
+                              uint32_t                            after_sec,
+                              DeviceConfig::time_of_day_range_st *out_ranges)
+{
+    int64_t  raw_start = static_cast<int64_t>(event_second) - before_sec;
+    int64_t  raw_end   = static_cast<int64_t>(event_second) + after_sec;
+    uint32_t count     = 0;
+
+    if (raw_start < 0 && raw_end <= SECONDS_PER_DAY)
+    {
+        // End spills into previous day — split into two ranges:
+        // Range 0: spillover from previous day (end of today)
+        // Range 1: normal portion from 00:00
+        out_ranges[count].start_second =
+            static_cast<uint32_t>(SECONDS_PER_DAY + raw_start);
+        out_ranges[count].end_second = SECONDS_PER_DAY;
+        count++;
+        out_ranges[count].start_second = 0;
+        out_ranges[count].end_second   = static_cast<uint32_t>(raw_end);
+        count++;
+    }
+    else if (raw_start >= 0 && raw_end > SECONDS_PER_DAY)
+    {
+        // End spills into next day — split into two ranges:
+        // Range 0: normal portion until midnight
+        // Range 1: spillover into next day from 00:00
+        out_ranges[count].start_second = static_cast<uint32_t>(raw_start);
+        out_ranges[count].end_second   = SECONDS_PER_DAY;
+        count++;
+        out_ranges[count].start_second = 0;
+        out_ranges[count].end_second =
+            static_cast<uint32_t>(raw_end - SECONDS_PER_DAY);
+        count++;
+    }
+    else
+    {
+        // No split — clamp to [0, SECONDS_PER_DAY]
+        out_ranges[count].start_second =
+            static_cast<uint32_t>(raw_start < 0 ? 0 : raw_start);
+        out_ranges[count].end_second = static_cast<uint32_t>(
+            raw_end > SECONDS_PER_DAY ? SECONDS_PER_DAY : raw_end);
+        count++;
+    }
+
+    return count;
+}
+
+/**
+ * @brief Function to compute sun time of day ranges
+ *
+ * @param local_midnight local midnight of the day to compute
+ */
+void AudioTask::compute_sun_time_of_day_ranges(time_t local_midnight)
+{
+    // if location is not set, sun calculation is not possible.
+    // Clear all time_of_day ranges and return — the scheduler will treat
+    // this as no valid ranges and record all day.
+    if ((DeviceConfig::p_page->latitude_e7 == INVALID_LOCATION_COORDINATE) ||
+        (DeviceConfig::p_page->longitude_e7 == INVALID_LOCATION_COORDINATE))
+    {
+        memset(m_device_params.time_of_day_range,
+               0,
+               sizeof(m_device_params.time_of_day_range));
+        memcpy(DeviceConfig::p_page->time_of_day_range,
+               m_device_params.time_of_day_range,
+               sizeof(m_device_params.time_of_day_range));
+        printf("Sun mode active but location not set — skipping sun "
+               "calculation\n");
+        return;
+    }
+
+    // location and timezone from DeviceConfig
+    // location and timezone from DeviceConfig
+    double lat = static_cast<double>(DeviceConfig::p_page->latitude_e7) /
+                 LOCATION_COORDINATE_SCALE;
+    double lon = static_cast<double>(DeviceConfig::p_page->longitude_e7) /
+                 LOCATION_COORDINATE_SCALE;
+    int              tz_offset_sec    = DeviceConfig::p_page->time_zone_offset;
+    // constants for sun calculation
+    const int        TIME_SINCE_EPOCH = 1900;
+    const int        ZERO_INDEX_MONTH = 1;
+    const int        SECONDS_PER_MINUTE           = 60;
+    constexpr double MIDDAY_FRACTIONAL_UT         = 0.0;
+    const int        MAXIMUM_SUN_RANGES_PER_EVENT = 2;
+
+    // Extract the Local midnight (year, month, day) so the NOAA
+    // algorithm computes sunrise/sunset for the correct local day.
+    struct tm        tm_struct;
+    gmtime_r(&local_midnight, &tm_struct);
+
+    // Compute Julian Date for that local calendar day
+    double julian_date =
+        SunCalculator::compute_julian_date(tm_struct.tm_year + TIME_SINCE_EPOCH,
+                                           tm_struct.tm_mon + ZERO_INDEX_MONTH,
+                                           tm_struct.tm_mday,
+                                           MIDDAY_FRACTIONAL_UT);
+    uint32_t sunrise_second = 0;
+    uint32_t sunset_second  = 0;
+    if (!SunCalculator::compute_sunrise_sunset_seconds(julian_date,
+                                                       lat,
+                                                       lon,
+                                                       tz_offset_sec,
+                                                       sunrise_second,
+                                                       sunset_second))
+    {
+        // Solar calculation failed (e.g. polar day or night){
+        printf(
+            "Sun calculation failed for the date and location. This can happen "
+            "in polar regions during periods of polar day or night. Clearing "
+            "sun time of day ranges so no sun-based recording will occur.\n");
+        memset(m_device_params.time_of_day_range,
+               0,
+               sizeof(m_device_params.time_of_day_range));
+        memcpy(DeviceConfig::p_page->time_of_day_range,
+               m_device_params.time_of_day_range,
+               sizeof(m_device_params.time_of_day_range));
+        return;
+    }
+
+    // Apply rounding (e.g. 05:28 -> 05:30) if enabled
+    if (m_device_params.sunrise_sunset_rounding_min > 0)
+    {
+        uint32_t round_sec =
+            m_device_params.sunrise_sunset_rounding_min * SECONDS_PER_MINUTE;
+        sunrise_second =
+            ((sunrise_second + (round_sec / 2)) / round_sec) * round_sec;
+        sunset_second =
+            ((sunset_second + (round_sec / 2)) / round_sec) * round_sec;
+    }
+
+    // Clear ALL regular time_of_day slots first
+    memset(m_device_params.time_of_day_range,
+           0,
+           sizeof(m_device_params.time_of_day_range));
+
+    uint32_t                           slot = 0;
+    DeviceConfig::time_of_day_range_st tmp[MAXIMUM_SUN_RANGES_PER_EVENT];
+
+    // Write computed windows directly into the regular time_of_day_range
+    // so the existing scheduler and >TIMEOFDAY console command see them.
+    switch (m_device_params.sun_recording_mode)
+    {
+        case DeviceConfig::SUN_MODE_SUNRISE:
+        {
+            uint32_t n = compute_sun_ranges(
+                sunrise_second,
+                static_cast<uint32_t>(
+                    m_device_params.sunrise_interval_before_min *
+                    SECONDS_PER_MINUTE),
+                static_cast<uint32_t>(
+                    m_device_params.sunrise_interval_after_min *
+                    SECONDS_PER_MINUTE),
+                tmp);
+            for (uint32_t i = 0; i < n; i++)
+                m_device_params.time_of_day_range[slot++] = tmp[i];
+            break;
+        }
+
+        case DeviceConfig::SUN_MODE_SUNSET:
+        {
+            uint32_t n = compute_sun_ranges(
+                sunset_second,
+                static_cast<uint32_t>(
+                    m_device_params.sunset_interval_before_min *
+                    SECONDS_PER_MINUTE),
+                static_cast<uint32_t>(
+                    m_device_params.sunset_interval_after_min *
+                    SECONDS_PER_MINUTE),
+                tmp);
+            for (uint32_t i = 0; i < n; i++)
+                m_device_params.time_of_day_range[slot++] = tmp[i];
+            break;
+        }
+
+        case DeviceConfig::SUN_MODE_SUNRISE_AND_SUNSET:
+        {
+            uint32_t n = compute_sun_ranges(
+                sunrise_second,
+                static_cast<uint32_t>(
+                    m_device_params.sunrise_interval_before_min *
+                    SECONDS_PER_MINUTE),
+                static_cast<uint32_t>(
+                    m_device_params.sunrise_interval_after_min *
+                    SECONDS_PER_MINUTE),
+                tmp);
+            for (uint32_t i = 0; i < n; i++)
+                m_device_params.time_of_day_range[slot++] = tmp[i];
+
+            n = compute_sun_ranges(
+                sunset_second,
+                static_cast<uint32_t>(
+                    m_device_params.sunset_interval_before_min *
+                    SECONDS_PER_MINUTE),
+                static_cast<uint32_t>(
+                    m_device_params.sunset_interval_after_min *
+                    SECONDS_PER_MINUTE),
+                tmp);
+            for (uint32_t i = 0; i < n; i++)
+                m_device_params.time_of_day_range[slot++] = tmp[i];
+            break;
+        }
+
+        case DeviceConfig::SUN_MODE_SUNRISE_TO_SUNSET:
+        {
+            // Single range: sunrise-before -> sunset+after, clamped
+            int64_t raw_start = static_cast<int64_t>(sunrise_second) -
+                                m_device_params.sunrise_interval_before_min *
+                                    SECONDS_PER_MINUTE;
+            int64_t raw_end =
+                static_cast<int64_t>(sunset_second) +
+                m_device_params.sunset_interval_after_min * SECONDS_PER_MINUTE;
+            m_device_params.time_of_day_range[0].start_second =
+                static_cast<uint32_t>(raw_start < 0 ? 0 : raw_start);
+            m_device_params.time_of_day_range[0].end_second =
+                static_cast<uint32_t>(
+                    raw_end > SECONDS_PER_DAY ? SECONDS_PER_DAY : raw_end);
+            break;
+        }
+
+        case DeviceConfig::SUN_MODE_SUNSET_TO_SUNRISE:
+        {
+            // Range 0: 00:00:00 -> sunrise+after (clamped to SECONDS_PER_DAY)
+            int64_t raw_end =
+                static_cast<int64_t>(sunrise_second) +
+                m_device_params.sunrise_interval_after_min * SECONDS_PER_MINUTE;
+            m_device_params.time_of_day_range[0].start_second = 0;
+            m_device_params.time_of_day_range[0].end_second =
+                static_cast<uint32_t>(
+                    raw_end > SECONDS_PER_DAY ? SECONDS_PER_DAY : raw_end);
+
+            // Range 1: sunset-before (clamped to 0) -> SECONDS_PER_DAY
+            int64_t raw_start =
+                static_cast<int64_t>(sunset_second) -
+                m_device_params.sunset_interval_before_min * SECONDS_PER_MINUTE;
+            m_device_params.time_of_day_range[1].start_second =
+                static_cast<uint32_t>(raw_start < 0 ? 0 : raw_start);
+            m_device_params.time_of_day_range[1].end_second = SECONDS_PER_DAY;
+            break;
+        }
+
+        default:
+            break;
+    }
+
+    // Sort and merge the sun-based time of day ranges, and push any invalid
+    // entries to the back.  This simplifies the scheduler logic later since it
+    // can rely on the invariant that valid time of day ranges are sorted,
+    // non-overlapping, and packed at the front of the array.
+    DeviceConfig::sort_time_of_day_ranges(m_device_params.time_of_day_range,
+                                          MAX_SCHEDULE_TIME_OF_DAY_RANGES);
+
+    // Sync computed ranges back to the flash Page so the >TIMEOFDAY console
+    // command prints them
+    memcpy(DeviceConfig::p_page->time_of_day_range,
+           m_device_params.time_of_day_range,
+           sizeof(m_device_params.time_of_day_range));
+}
+
+/**
+ * @brief Function to get local midnight time for a given local time
+ *
+ * @param local_time the local time to get the midnight of current local day
+ * @return time_t representing the local midnight time
+ */
+time_t AudioTask::get_local_midnight(time_t local_time) const
+{
+    struct tm local_tm;
+    gmtime_r(&local_time, &local_tm);
+
+    return local_time - (local_tm.tm_hour * SECS_PER_HR +
+                         local_tm.tm_min * SECS_PER_MIN + local_tm.tm_sec);
+}
+
+/**
+ * @brief Function to set sun range update pending flag based on current local
+ * time
+ *
+ * @param current_time_local
+ */
+void AudioTask::request_sun_range_update(
+    const w_hal_rtc_time_st &current_time_local)
+{
+    // If sun mode is disabled, make sure pending update is cleared and return
+    if (m_device_params.sun_recording_mode == DeviceConfig::SUN_MODE_DISABLED)
+    {
+        m_sun_range_update_pending = false;
+        m_pending_sun_calc_day     = 0;
+        m_last_sun_calc_day        = 0;
+        return;
+    }
+
+    // if location is not set, sun calculation is not possible.
+    if ((DeviceConfig::p_page->latitude_e7 == INVALID_LOCATION_COORDINATE) ||
+        (DeviceConfig::p_page->longitude_e7 == INVALID_LOCATION_COORDINATE))
+    {
+        memset(m_device_params.time_of_day_range,
+               0,
+               sizeof(m_device_params.time_of_day_range));
+        m_sun_range_update_pending = false;
+        return;
+    }
+
+    // Calculate local midnight for current local time and compare with last sun
+    // calculated day to determine if sun range update is needed.
+    const time_t local_midnight =
+        get_local_midnight(current_time_local.time_seconds);
+
+    if ((m_last_sun_calc_day != local_midnight) &&
+        (!m_sun_range_update_pending ||
+         (m_pending_sun_calc_day != local_midnight)))
+    {
+        m_pending_sun_calc_day     = local_midnight;
+        m_sun_range_update_pending = true;
+    }
+}
+
+/**
+ * @brief Apply the pending sun range update if it exists
+ *
+ * @return true if the update was applied, false if no update was pending
+ */
+bool AudioTask::apply_pending_sun_range_update()
+{
+    if (!m_sun_range_update_pending)
+    {
+        return false;
+    }
+    // Compute and apply sun time of day ranges for the pending sun calc day
+    compute_sun_time_of_day_ranges(m_pending_sun_calc_day);
+    m_last_sun_calc_day                   = m_pending_sun_calc_day;
+    m_sun_range_update_pending            = false;
+    shared_glbl.update_config_status_flag = true;
+
+    return true;
+}
+
+/**
+ * @brief Function to update sun based time ranges
+ *
+ */
+void AudioTask::service_sun_range_update()
+{
+    w_hal_rtc_time_st current_time;
+    w_hal_rtc_get_time(current_time);
+
+    // convert UTC -> local time
+    w_hal_rtc_time_st current_time_local = current_time;
+    current_time_local.time_seconds += m_device_params.time_zone_offset;
+
+    // This Function call updates flags and variables related to pending sun
+    // range update based on current local time.
+    request_sun_range_update(current_time_local);
+    // Compute and apply sun range update if pending.
+    if (!apply_pending_sun_range_update())
+    {
+        return;
+    }
+
+    // Clear the audio scheduler record intervals, so
+    // calculate_next_record_length() will recalculate the record intervals
+    // based on the new sun time of day ranges.
+    record_interval_tracker_st &record_interval_tracker =
+        m_add_record_interval_tracker;
+    record_interval_st &record_interval =
+        m_record_interval[record_interval_tracker.record_interval_index];
+
+    if ((record_interval_tracker.samples == 0) &&
+        (record_interval.num_samples > 0) && (m_num_buffers_in_hal == 0) &&
+        (m_num_buffers_audio_fill_to_ocm == 0) &&
+        (current_time < record_interval.start_time))
+    {
+        record_interval.num_samples = 0;
+        record_interval.start_time.invalidate();
+        m_add_buffer_start_time = current_time;
+    }
+}
+
+/**
+ * @brief Function to determine if sleep pause should be skipped based on sun
+ * mode and last calculated sun-based recording end time
+ *
+ * @param active_start_time_local the local start time of the active recording
+ * interval that is being evaluated for sleep pause skipping
+ *
+ * @return true if sleep pause should be skipped, false otherwise
+ */
+bool AudioTask::skip_sleep_pause(
+    const w_hal_rtc_time_st &active_start_time_local) const
+{
+    if (m_device_params.sun_recording_mode == DeviceConfig::SUN_MODE_DISABLED ||
+        m_device_params.sun_recording_mode ==
+            DeviceConfig::SUN_MODE_SUNRISE_TO_SUNSET)
+    {
+        return false; // only block modes that structurally cannot cross
+                      // midnight
+    }
+
+    struct tm last_end_tm;
+    gmtime_r(&m_last_calculated_end_time_local.time_seconds, &last_end_tm);
+
+    if ((last_end_tm.tm_hour != 0) || (last_end_tm.tm_min != 0) ||
+        (last_end_tm.tm_sec != 0))
+    {
+        return false;
+    }
+
+    return get_local_midnight(active_start_time_local.time_seconds) ==
+           m_last_calculated_end_time_local.time_seconds;
 }
 
 /**
@@ -510,7 +954,8 @@ void AudioTask::calculate_next_record_length(
         active_start_time_local = current_time_local;
     }
 
-    if (m_device_params.sleep_interval > 0)
+    if ((m_device_params.sleep_interval > 0) &&
+        !skip_sleep_pause(active_start_time_local))
     {
         // Make sure recording has slept for the sleep interval
         // before starting again.
@@ -1047,6 +1492,26 @@ void AudioTask::allocate_buffers_to_hal()
             calculate_next_record_length(m_add_buffer_start_time,
                                          record_interval.num_samples,
                                          record_interval.start_time);
+#if RTC_WAKE != INVALID_CORE_NUM
+            // Check if we need to enter deep sleep power shutdown mode.
+            if (record_interval.start_time.is_valid())
+            {
+                int64_t sleep_time_seconds =
+                    record_interval.start_time.time_seconds -
+                    current_time.time_seconds;
+                if (sleep_time_seconds > MIN_SLEEP_GAP_SECONDS)
+                {
+                    shared_glbl.power_down_flag = true;
+                    shared_glbl.next_wakeup_time_utc =
+                        record_interval.start_time -
+                        EARLY_WAKEUP_SECONDS;       // Copied as struct
+                    shared_glbl.reboot_flag = true; // Triggers shutdown stages
+                    shared_glbl.shutdown_stage =
+                        shutdown_stage_t::Stage_1; // Initiates graceful task
+                                                   // shutdown
+                }
+            }
+#endif // RTC_WAKE != INVALID_CORE_NUM
 
             if (record_interval.num_samples > 0)
             {
@@ -1789,6 +2254,10 @@ TaskErrorCode AudioTask::run()
     bool          hadResponse;
     bool          waitingForResponse;
     bool          queued;
+
+    // Update sun based time ranges before processing responses and audio
+    // samples
+    service_sun_range_update();
 
     handle_responses(hadResponse, waitingForResponse);
     queued = process_audio_samples();

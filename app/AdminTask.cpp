@@ -1,6 +1,7 @@
 #include "AdminTask.hpp"
 #include "AudioTask.hpp"
 
+#include "BleComm.hpp"
 #include "device_config.hpp"
 #include "shared.hpp"
 #include "trace.hpp"
@@ -34,6 +35,9 @@ void AdminTask::initialize()
         shared_glbl.power_mgmt_info.voltage / 1000;
     shared_glbl.power_mgmt_info.temperature = 25;
 #endif
+#if __CORE__ == BLE_CORE
+    m_ble_pair_triggered_this_hold = false;
+#endif
 }
 
 /**
@@ -63,7 +67,37 @@ TaskErrorCode AdminTask::run()
     {
         w_hal_system_led_wake();
     }
+
 #endif // __CORE__ == CORE_0
+#if __CORE__ == BLE_CORE
+#if !defined(BLE_CORE_CUSTOM)
+    // Stock HM10 only: MAX78000 button controls BLE pairing window.
+    // Custom HM10 handles its own button ISR on P1.3 internally.
+    uint8_t const MAX_PRESS_DURATION = 5; // seconds
+    // --- 5-second button hold: trigger BLE pairing window ---
+    if (w_hal_system_is_button_held_for(MAX_PRESS_DURATION))
+    {
+        if (!m_ble_pair_triggered_this_hold)
+        {
+            m_ble_pair_triggered_this_hold = true;
+            shared_glbl.ble_pairing_window_request_seconds =
+                BLE_PAIR_WINDOW_DEFAULT_SECONDS; // 30 seconds
+            shared_glbl.ble_pairing_window_request_pending = 1;
+            LOG_MSG(TraceFile::ADMIN_TASK_CPP,
+                    "5s button hold detected: BLE pairing window requested\n");
+        }
+    }
+    else
+    {
+        // Button released or not held long enough — reset the latch
+        // No partial request should linger if button was released early
+        // (request is only valid if the full hold completed)
+        m_ble_pair_triggered_this_hold = false;
+    }
+#endif // !defined(BLE_CORE_CUSTOM)
+    process_ble_pending_commands();
+    update_ble_status();
+#endif // __CORE__ == BLE_CORE
 
 #if __CORE__ == PM_CORE
     w_hal_pm_handler();
@@ -155,7 +189,6 @@ TaskErrorCode AdminTask::run()
                 shared_glbl.power_mgmt_info.average_power,
                 shared_glbl.power_mgmt_info.temperature);
         }
-
         m_last_power_info_logged_time = current_time;
 
         // Clearing the first run loop flag

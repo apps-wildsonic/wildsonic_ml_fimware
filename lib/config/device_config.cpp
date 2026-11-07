@@ -194,6 +194,61 @@ bool DeviceConfig::is_valid_time_of_day_range(
 }
 
 /**
+ * @brief Sort time of day ranges ascending by start_second and merge overlaps.
+ *
+ * @param p_ranges pointer to the range array
+ * @param num_ranges total number of slots in the array
+ */
+void DeviceConfig::sort_time_of_day_ranges(
+    DeviceConfig::time_of_day_range_st *p_ranges,
+    uint32_t                            num_ranges)
+{
+    for (uint32_t i = 0; i < num_ranges; i++)
+    {
+        for (uint32_t j = i + 1; j < num_ranges; j++)
+        {
+            bool valid_i = is_valid_time_of_day_range(p_ranges[i]);
+            bool valid_j = is_valid_time_of_day_range(p_ranges[j]);
+            bool swap    = false;
+
+            if (valid_i && valid_j)
+            {
+                // Overlapping ranges: merge into p_ranges[i], invalidate j.
+                if ((p_ranges[i].start_second <= p_ranges[j].end_second) &&
+                    (p_ranges[i].end_second >= p_ranges[j].start_second))
+                {
+                    if (p_ranges[j].start_second < p_ranges[i].start_second)
+                        p_ranges[i].start_second = p_ranges[j].start_second;
+                    if (p_ranges[j].end_second > p_ranges[i].end_second)
+                        p_ranges[i].end_second = p_ranges[j].end_second;
+
+                    // Reset j to the "all-day" sentinel (treated as invalid)
+                    p_ranges[j].start_second = 0;
+                    p_ranges[j].end_second   = NUM_SECONDS_IN_DAY;
+                }
+                else if (p_ranges[i].start_second > p_ranges[j].start_second)
+                {
+                    // Out of order: bring the earlier-starting range forward
+                    swap = true;
+                }
+            }
+            else if (valid_j)
+            {
+                // Push invalid entries toward the back
+                swap = true;
+            }
+
+            if (swap)
+            {
+                DeviceConfig::time_of_day_range_st tmp = p_ranges[i];
+                p_ranges[i]                            = p_ranges[j];
+                p_ranges[j]                            = tmp;
+            }
+        }
+    }
+}
+
+/**
  * @brief Get start and end time of day in string format
  *
  * @param index index of the time of day range
@@ -385,9 +440,7 @@ void DeviceConfig::initialize_config_defaults()
 
     // No serial number, password, or device key until it is assigned during
     // manufacturing.
-    strncpy(p_page->serial_number,
-            "000000000000000",
-            sizeof(p_page->serial_number));
+    strncpy(p_page->serial_number, "0", sizeof(p_page->serial_number));
 
     strncpy(p_page->device_password, "", sizeof(p_page->device_password));
     strncpy(p_page->sms_key, "", sizeof(p_page->sms_key));

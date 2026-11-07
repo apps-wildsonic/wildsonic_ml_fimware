@@ -1,4 +1,5 @@
 #ifndef _CONSOLE_HPP
+#define _CONSOLE_HPP
 
 #include "i2c.h"
 #include <stdint.h>
@@ -28,6 +29,7 @@ const uint8_t  I2C_CMD_ONE_BYTE      = 1;      // one byte
 const uint8_t  I2C_CMD_TWO_BYTES     = 2;      // two byte
 
 /* Addresses of known I2C devices on the system */
+const uint16_t I2C_BQ25700A_ADDRESS  = 0x09;
 const uint16_t I2C_SGTL5000_ADDRESS  = 0x0A;
 const uint16_t I2C_MAX9867_ADDRESS   = 0x18;
 const uint16_t I2C_TLV320AIC_ADDRESS = 0x18;
@@ -139,6 +141,7 @@ const i2c_cmd_page_info_t i2c_cmd_page_info[] = {
 
 // List of known I2C devices on the system for display during scanning
 const i2c_device_info_t i2c_device_info[] = {
+    {SYSTEM_I2C1_BUS, I2C_BQ25700A_ADDRESS, "BQ25700A PMIC"},
     {SYSTEM_I2C1_BUS, I2C_SGTL5000_ADDRESS, "SGTL5000 audio codec"},
 #if defined(I2S_PERIPHERAL) && (I2S_PERIPHERAL == max9867)
     {SYSTEM_I2C1_BUS, I2C_MAX9867_ADDRESS, "MAX9867 audio codec"},
@@ -154,6 +157,18 @@ const i2c_device_info_t i2c_device_info[] = {
 
 // List of Available I2C devices and their registers for the I2C command
 const i2c_cmd_device_info_t i2c_cmd_device_info[] = {
+    {"PMIC",
+     "BQ25700A PMIC",
+     SYSTEM_I2C1_BUS,
+     I2C_BQ25700A_ADDRESS,
+     I2C_CMD_ONE_BYTE,
+     I2C_CMD_TWO_BYTES,
+     i2c_cmd_access_t::SMBUS_WORD,
+     false,
+     false,
+     i2c_cmd_page_info,
+     static_cast<uint8_t>(sizeof(i2c_cmd_page_info) /
+                          sizeof(i2c_cmd_page_info[0]))},
     {"SGTL",
      "SGTL5000 audio codec",
      SYSTEM_I2C1_BUS,
@@ -193,7 +208,7 @@ const i2c_cmd_device_info_t i2c_cmd_device_info[] = {
      static_cast<uint8_t>(sizeof(i2c_cmd_page_info) /
                           sizeof(i2c_cmd_page_info[0]))},
 #endif
-    {"BQ34110",
+    {"FUELGAUGE",
      "BQ34110 fuel gauge",
      SYSTEM_I2C1_BUS,
      I2C_BQ34110_ADDRESS,

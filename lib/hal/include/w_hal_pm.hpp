@@ -41,6 +41,15 @@ wHalErrorCode w_hal_pm_get_fuel_gauge_info(int32_t &voltage,
                                            int32_t &temperature);
 
 /**
+ * @brief Program the fuel gauge full charge capacity in Data Flash.
+ *
+ * @param full_charge_capacity_mah capacity to program in mAh
+ * @return wHalErrorCode NO_ERROR on success, otherwise an error code
+ */
+wHalErrorCode
+w_hal_pm_set_fuel_gauge_full_charge_capacity(uint16_t full_charge_capacity_mah);
+
+/**
  * @brief This will print the power management parameters on boot up
  *
  */

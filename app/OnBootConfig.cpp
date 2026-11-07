@@ -24,75 +24,87 @@
  */
 enum class sd_device_config_cmd_t : uint32_t
 {
-    SYSTEMTIME,     // Date and time
-    TIMEZONE,       // Timezone
-    GSM,            // GSM Transmission mode
-    SAMF,           // Sampling frequency
-    RECT,           // Recording time
-    SLEEP,          // Sleep time
-    DATERANGE,      // Recording date range
-    TIMEOFDAY,      // Recording time of day
-    TIMEOFDAY_0,    // Recording time of day
-    TIMEOFDAY_1,    // Recording time of day
-    TIMEOFDAY_2,    // Recording time of day
-    TIMEOFDAY_3,    // Recording time of day
-    TIMEOFDAY_4,    // Recording time of day
-    TIMEOFDAY_5,    // Recording time of day
-    TIMEOFDAY_6,    // Recording time of day
-    TIMEOFDAY_7,    // Recording time of day
-    TIMEOFDAY_8,    // Recording time of day
-    TIMEOFDAY_9,    // Recording time of day
-    DAYSOFWEEK,     // Recording days of week
-    BTPS,           // Bits per sample
-    NUMCH,          // Number of channels
-    GAIN,           // Audio gain
-    LCUTOFF,        // Lower cutoff frequency
-    UCUTOFF,        // Upper cutoff frequency
-    FLDR,           // folder structure
-    LOCATION,       // Device location (latitude longitude)
-    SMSFREQ,        // SMS upload frequency
-    LBAT,           // Low battery_indicating voltage
-    BUILD_VERSION,  // FW Build version
-    BUILD_DATETIME, // FW Build date and time
-    BUILD_SHA,      // FW Build SHA
-    NUM_CMDS        // Number of Commands
+    SYSTEMTIME,              // Date and time
+    TIMEZONE,                // Timezone
+    GSM,                     // GSM Transmission mode
+    SAMF,                    // Sampling frequency
+    RECT,                    // Recording time
+    SLEEP,                   // Sleep time
+    DATERANGE,               // Recording date range
+    TIMEOFDAY,               // Recording time of day
+    TIMEOFDAY_0,             // Recording time of day
+    TIMEOFDAY_1,             // Recording time of day
+    TIMEOFDAY_2,             // Recording time of day
+    TIMEOFDAY_3,             // Recording time of day
+    TIMEOFDAY_4,             // Recording time of day
+    TIMEOFDAY_5,             // Recording time of day
+    TIMEOFDAY_6,             // Recording time of day
+    TIMEOFDAY_7,             // Recording time of day
+    TIMEOFDAY_8,             // Recording time of day
+    TIMEOFDAY_9,             // Recording time of day
+    DAYSOFWEEK,              // Recording days of week
+    BTPS,                    // Bits per sample
+    NUMCH,                   // Number of channels
+    GAIN,                    // Audio gain
+    LCUTOFF,                 // Lower cutoff frequency
+    UCUTOFF,                 // Upper cutoff frequency
+    FLDR,                    // folder structure
+    LOCATION,                // Device location (latitude longitude)
+    SMSFREQ,                 // SMS upload frequency
+    LBAT,                    // Low battery_indicating voltage
+    BUILD_VERSION,           // FW Build version
+    BUILD_DATETIME,          // FW Build date and time
+    BUILD_SHA,               // FW Build SHA
+    SUN_RECORDING_MODE,      // Sun recording mode
+    SUNRISE_INTERVAL_BEFORE, // Sunrise interval before
+    SUNRISE_INTERVAL_AFTER,  // Sunrise interval after
+    SUNSET_INTERVAL_BEFORE,  // Sunset interval before
+    SUNSET_INTERVAL_AFTER,   // Sunset interval after
+    SUNRISE_SUNSET_ROUNDING, // Sunrise sunset rounding
+    NUM_CMDS                 // Number of Commands
 };
 
 /**
  *  Device config commands lookup / translation table
  */
 const char *config_cmd_lookup_table[] = {
-    "system_time",            // SYSTEMTIME
-    "time_zone",              // TIMEZONE
-    "transmission_mode",      // GSM
-    "sampling_frequency",     // SAMF
-    "record_length",          // RECT
-    "sleep_interval",         // SLEEP
-    "date_range",             // DATERANGE
-    "time_of_day",            // TIMEOFDAY
-    "time_of_day_0",          // TIMEOFDAY_0
-    "time_of_day_1",          // TIMEOFDAY_1
-    "time_of_day_2",          // TIMEOFDAY_2
-    "time_of_day_3",          // TIMEOFDAY_3
-    "time_of_day_4",          // TIMEOFDAY_4
-    "time_of_day_5",          // TIMEOFDAY_5
-    "time_of_day_6",          // TIMEOFDAY_6
-    "time_of_day_7",          // TIMEOFDAY_7
-    "time_of_day_8",          // TIMEOFDAY_8
-    "time_of_day_9",          // TIMEOFDAY_9
-    "days_of_week",           // DAYSOFWEEK
-    "bits_per_sample",        // BTPS
-    "number_of_channels",     // NUMCH
-    "mic_gain",               // GAIN
-    "lower_cutoff_frequency", // LCUTOFF
-    "upper_cutoff_frequency", // UCUTOFF
-    "folder_structure",       // FLDR
-    "location",               // LOCATION
-    "sms_frequency",          // SMSFREQ
-    "low_battery_threshold",  // LBAT
-    "build_version",          // BUILD_VERSION
-    "build_datetime",         // BUILD_DATETIME
-    "build_sha"               // BUILD_SHA
+    "system_time",             // SYSTEMTIME
+    "time_zone",               // TIMEZONE
+    "transmission_mode",       // GSM
+    "sampling_frequency",      // SAMF
+    "record_length",           // RECT
+    "sleep_interval",          // SLEEP
+    "date_range",              // DATERANGE
+    "time_of_day",             // TIMEOFDAY
+    "time_of_day_0",           // TIMEOFDAY_0
+    "time_of_day_1",           // TIMEOFDAY_1
+    "time_of_day_2",           // TIMEOFDAY_2
+    "time_of_day_3",           // TIMEOFDAY_3
+    "time_of_day_4",           // TIMEOFDAY_4
+    "time_of_day_5",           // TIMEOFDAY_5
+    "time_of_day_6",           // TIMEOFDAY_6
+    "time_of_day_7",           // TIMEOFDAY_7
+    "time_of_day_8",           // TIMEOFDAY_8
+    "time_of_day_9",           // TIMEOFDAY_9
+    "days_of_week",            // DAYSOFWEEK
+    "bits_per_sample",         // BTPS
+    "number_of_channels",      // NUMCH
+    "mic_gain",                // GAIN
+    "lower_cutoff_frequency",  // LCUTOFF
+    "upper_cutoff_frequency",  // UCUTOFF
+    "folder_structure",        // FLDR
+    "location",                // LOCATION
+    "sms_frequency",           // SMSFREQ
+    "low_battery_threshold",   // LBAT
+    "build_version",           // BUILD_VERSION
+    "build_datetime",          // BUILD_DATETIME
+    "build_sha",               // BUILD_SHA
+    "sun_recording_mode",      // SUN_RECORDING_MODE
+    "sunrise_interval_before", // SUNRISE_INTERVAL_BEFORE
+    "sunrise_interval_after",  // SUNRISE_INTERVAL_AFTER
+    "sunset_interval_before",  // SUNSET_INTERVAL_BEFORE
+    "sunset_interval_after",   // SUNSET_INTERVAL_AFTER
+    "sunrise_sunset_rounding"  // SUNRISE_SUNSET_ROUNDING
 };
 
 static_assert((sizeof(config_cmd_lookup_table) /
@@ -137,7 +149,7 @@ static sd_device_config_cmd_t cmd_lookup_func(const char *cmd, uint32_t length)
 /**
  * @brief Create configuration status file
  */
-static void create_config_status_file()
+void create_config_status_file()
 {
     const char    STATUS_FILE_PATH[] = "/config_status.txt";
 
@@ -172,9 +184,13 @@ static void create_config_status_file()
     // Write config status to file
 
     // Set up buffer to write to file
-    uint8_t *const p_buffer    = shared_buffers_glbl.audio_buffer;
-    const uint32_t buffer_size = BUFFER_SIZE * NUM_BUFFERS;
-
+    static uint8_t
+        config_status_buffer[BUFFER_SIZE]; // static local to avoid write
+                                           // issues during midnight in sun
+                                           // mode as config status previously
+                                           // used shared audio buffer.
+    const uint32_t buffer_size = sizeof(config_status_buffer);
+    uint8_t *const p_buffer    = config_status_buffer;
     memset(p_buffer, 0, buffer_size);
 
     // Populate the buffer with the config status
@@ -536,6 +552,84 @@ static void create_config_status_file()
                              git_sha));
                 break;
             }
+            case sd_device_config_cmd_t::SUN_RECORDING_MODE:
+            {
+                const char *mode_str = "Disabled";
+                switch (DeviceConfig::p_page->sun_recording_mode)
+                {
+                    case DeviceConfig::SUN_MODE_SUNRISE:
+                        mode_str = "Sunrise";
+                        break;
+                    case DeviceConfig::SUN_MODE_SUNSET:
+                        mode_str = "Sunset";
+                        break;
+                    case DeviceConfig::SUN_MODE_SUNRISE_AND_SUNSET:
+                        mode_str = "Sunrise and Sunset";
+                        break;
+                    case DeviceConfig::SUN_MODE_SUNRISE_TO_SUNSET:
+                        mode_str = "Sunrise to Sunset";
+                        break;
+                    case DeviceConfig::SUN_MODE_SUNSET_TO_SUNRISE:
+                        mode_str = "Sunset to Sunrise";
+                        break;
+                    default:
+                        mode_str = "Disabled";
+                        break;
+                }
+
+                buffer_offset += static_cast<uint32_t>(
+                    snprintf(reinterpret_cast<char *>(p_buffer) + buffer_offset,
+                             buffer_size - buffer_offset,
+                             "%s=%s\n",
+                             config_cmd_lookup_table[cmd_id],
+                             mode_str));
+                break;
+            }
+            case sd_device_config_cmd_t::SUNRISE_INTERVAL_BEFORE:
+            case sd_device_config_cmd_t::SUNRISE_INTERVAL_AFTER:
+            case sd_device_config_cmd_t::SUNSET_INTERVAL_BEFORE:
+            case sd_device_config_cmd_t::SUNSET_INTERVAL_AFTER:
+            case sd_device_config_cmd_t::SUNRISE_SUNSET_ROUNDING:
+            {
+                // Do not print sun interval params when sun mode is disabled.
+                // Stale values from a previous mode would otherwise be
+                // reapplied on next boot via OnBootConfig.
+                if (DeviceConfig::p_page->sun_recording_mode ==
+                    DeviceConfig::SUN_MODE_DISABLED)
+                {
+                    break;
+                }
+
+                uint32_t value = 0;
+                switch (static_cast<sd_device_config_cmd_t>(cmd_id))
+                {
+                    case sd_device_config_cmd_t::SUNRISE_INTERVAL_BEFORE:
+                        value = DeviceConfig::p_page->sunrise_interval_before;
+                        break;
+                    case sd_device_config_cmd_t::SUNRISE_INTERVAL_AFTER:
+                        value = DeviceConfig::p_page->sunrise_interval_after;
+                        break;
+                    case sd_device_config_cmd_t::SUNSET_INTERVAL_BEFORE:
+                        value = DeviceConfig::p_page->sunset_interval_before;
+                        break;
+                    case sd_device_config_cmd_t::SUNSET_INTERVAL_AFTER:
+                        value = DeviceConfig::p_page->sunset_interval_after;
+                        break;
+                    case sd_device_config_cmd_t::SUNRISE_SUNSET_ROUNDING:
+                        value = DeviceConfig::p_page->sunrise_sunset_rounding;
+                        break;
+                    default:
+                        break;
+                }
+
+                buffer_offset += static_cast<uint32_t>(
+                    snprintf(reinterpret_cast<char *>(p_buffer) + buffer_offset,
+                             buffer_size - buffer_offset,
+                             "%s=%d\n",
+                             config_cmd_lookup_table[cmd_id],
+                             value));
+                break;
+            }
 
             default:
             {
@@ -768,6 +862,38 @@ static uint32_t extract_command(const char *p_command,
             case sd_device_config_cmd_t::LBAT:
             {
                 snprintf(p_out_buffer, buffer_length, "LBAT ");
+                break;
+            }
+
+            // Command to set sun recording mode and related parameters
+            case sd_device_config_cmd_t::SUN_RECORDING_MODE:
+            {
+                snprintf(p_out_buffer, buffer_length, "SUNMODE ");
+                break;
+            }
+            case sd_device_config_cmd_t::SUNRISE_INTERVAL_BEFORE:
+            {
+                snprintf(p_out_buffer, buffer_length, "SUNRISEBEF ");
+                break;
+            }
+            case sd_device_config_cmd_t::SUNRISE_INTERVAL_AFTER:
+            {
+                snprintf(p_out_buffer, buffer_length, "SUNRISEAFT ");
+                break;
+            }
+            case sd_device_config_cmd_t::SUNSET_INTERVAL_BEFORE:
+            {
+                snprintf(p_out_buffer, buffer_length, "SUNSETBEF ");
+                break;
+            }
+            case sd_device_config_cmd_t::SUNSET_INTERVAL_AFTER:
+            {
+                snprintf(p_out_buffer, buffer_length, "SUNSETAFT ");
+                break;
+            }
+            case sd_device_config_cmd_t::SUNRISE_SUNSET_ROUNDING:
+            {
+                snprintf(p_out_buffer, buffer_length, "SUNROUND ");
                 break;
             }
 

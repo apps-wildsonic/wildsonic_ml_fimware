@@ -4,7 +4,11 @@
 #include "constants.hpp"
 #include "device_config.hpp"
 #include "shared.hpp"
+#include "solar_calculator.hpp"
 #include "version.hpp"
+#if PM_CORE == CONSOLE_CORE
+#include "w_hal_pm.hpp"
+#endif
 
 #if AUDIO_CORE != INVALID_CORE_NUM
 #include "w_hal_i2s.hpp"
@@ -16,31 +20,39 @@
 #include "w_hal_system.hpp"
 #include "w_hal_uart.hpp"
 
+#include "gpio.h"
 #include "mxc_delay.h"
 #include "w_hal_i2c.hpp"
 #include "w_hal_smbus.hpp"
 
 #include "re.h"
+#include "w_hal_common.hpp"
 
 #include <algorithm>
 #include <cmath>
 #include <ctype.h>
+#include <stdarg.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 
-static const uint32_t MAX_UART_CMD_LEN = 80;
-static const double   LATITUDE_LIMIT   = 90.0;
-static const double   LONGITUDE_LIMIT  = 180.0;
-static const double   ZERO_OFFSET      = 0.0;
-static const double   ROUND_OFFSET     = 0.5;
+static const uint32_t   MAX_UART_CMD_LEN            = 80;
 
-using date_st                          = DeviceConfig::date_st;
+// Geographic validation limits
+static constexpr double LATITUDE_LIMIT              = 90.0;
+static constexpr double LONGITUDE_LIMIT             = 180.0;
+// Coordinate scaling
+static constexpr double ZERO_OFFSET                 = 0.0;
+static constexpr double ROUND_OFFSET                = 0.5;
+static const uint32_t   BLE_PAIR_WINDOW_MAX_SECONDS = 600;
+
+using date_st                                       = DeviceConfig::date_st;
 
 enum class console_config_cmd_t : uint32_t
 {
     HELP, // Help function to understand console configuration
     SERIAL_NUMBER,
+    DEVICE_NAME,
     PASSWORD,
     SMS_KEYWORD,
     SMS_KEY,
@@ -78,17 +90,28 @@ enum class console_config_cmd_t : uint32_t
     STORAGE_FILLED,     // Provides number of bytes filled in SD card
     LOW_BAT,            // Low battery_indicating voltage
     NUM_BAT,            // Setting number of battery cells used
+    FULL_CAP,           // Program fuel gauge full charge capacity
     SEND_STATUS,        // Sends status now
     AUDIO,              // Audio recording parameters
+    BLEPAIR,            // Open BLE pairing/connect window
     WILDLY,             // Ignore this command
     VERSION,            // Provides version info
     ENVIRONMENT_STATUS, // Provides current environment status like temperature
                         // and humidity
     LOCATION,           // Set/Get latitude and longitude
-    DEFAULT,            // Set default configuration
-    I2C,                // I2C development command
-    RTC_RESET,          // Reset RTC time
-    NUM_CMDS            // Number of Commands
+    SUN,                // Compute Sunrise and Sunset
+                        // time based on location and date
+    SUN_RECORDING_MODE, // Set sun recording mode
+    SUNRISE_INTERVAL_BEFORE, // Set sunrise interval before
+    SUNRISE_INTERVAL_AFTER,  // Set sunrise interval after
+    SUNSET_INTERVAL_BEFORE,  // Set sunset interval before
+    SUNSET_INTERVAL_AFTER,   // Set sunset interval after
+    SUNRISE_SUNSET_ROUNDING, // Set sunrise sunset rounding
+    DEFAULT,                 // Set default configuration
+    I2C,                     // I2C development command
+    RTC_RESET,               // Reset RTC time
+    TEST_ALARM,              // Test alarm sequence command
+    NUM_CMDS                 // Number of Commands
 };
 
 /**
@@ -98,6 +121,7 @@ enum class console_config_cmd_t : uint32_t
 const char *console_cmd_lookup_table[] = {
     "HELP",       // HELP
     "SN",         // SERIAL_NUMBER
+    "DNAME",      // DEVICE_NAME
     "PW",         // PASSWORD
     "SMSKW",      // SMS_KEYWORD
     "SMSKEY",     // SMS_KEY
@@ -135,20 +159,31 @@ const char *console_cmd_lookup_table[] = {
     "STOR",       // STORAGE_FILLED
     "LBAT",       // LOW_BAT
     "NBAT",       // NUM_BAT
+    "FULLCAP",    // FULL_CAP
     "SENDSTS",    // SEND_STATUS
     "AUDIO",      // AUDIO
+    "BLEPAIR",    // BLEPAIR
     "Wildly",     // WILDLY
     "VERSION",    // VERSION
     "ENVSTS",     // ENVIRONMENT_STATUS
     "LOC",        // LOCATION
+    "SUN",        // SUN
+    "SUNMODE",    // SUN_RECORDING_MODE
+    "SUNRISEBEF", // SUNRISE_INTERVAL_BEFORE
+    "SUNRISEAFT", // SUNRISE_INTERVAL_AFTER
+    "SUNSETBEF",  // SUNSET_INTERVAL_BEFORE
+    "SUNSETAFT",  // SUNSET_INTERVAL_AFTER
+    "SUNROUND",   // SUNRISE_SUNSET_ROUNDING
     "DEFAULT",    // DEFAULT
     "I2C",        // I2C
-    "RTCRST"      // RTC_RESET
+    "RTCRST",     // RTC_RESET
+    "TEST_ALARM"  // TEST_ALARM
 };
 
 const char *console_cmd_description_table[] = {
     "Display list of commands",                      // HELP
     "Set serial number",                             // SERIAL_NUMBER
+    "Set device name for BLE advertising",           // DEVICE_NAME
     "Set device password for server authentication", // PASSWORD
     "Set sms keyword for manufacturing",             // SMS_KEYWORD
     "Set sms key for manufacturing",                 // SMS_KEY
@@ -191,15 +226,25 @@ const char *console_cmd_description_table[] = {
     "Provides number of bytes filled in SD card",         // STORAGE_FILLED
     "Low battery indicating voltage (in mV)",             // LOW_BAT
     "Setting number of battery cells used",               // NUM_BAT
+    "Program fuel gauge full charge capacity in mAh",     // FULL_CAP
     "Sends Status to the server now",                     // SEND_STATUS
     "Audio recording parameters",                         // AUDIO
+    "Open BLE connect window in seconds (default 30)",    // BLEPAIR
     "Ignore this command",                                // WILDLY
     "Provides the version information",                   // VERSION
     "Provides current environment status like temperature and humidity", // ENVIRONMENT_STATUS
     "Set/Get location (format \"LOC <latitude> <longitude>\")", // LOCATION
-    "Sets Default configurations",                              // DEFAULT
-    "I2C debugging scan, read/write command",                   // I2C
-    "Reset RTC time to 2025-01-01 00:00:00 UTC"                 // RTC_RESET
+    "View Sunrise/Sunset times for a specific date",            // SUN
+    "Set sun recording mode (format SUNMODE <mode>)", // SUN_RECORDING_MODE
+    "Set sunrise interval before (format SUNRISEBEF <minutes>)", // SUNRISE_INTERVAL_BEFORE
+    "Set sunrise interval after (format SUNRISEAFT <minutes>)", // SUNRISE_INTERVAL_AFTER
+    "Set sunset interval before (format SUNSETBEF <minutes>)", // SUNSET_INTERVAL_BEFORE
+    "Set sunset interval after (format SUNSETAFT <minutes>)", // SUNSET_INTERVAL_AFTER
+    "Set sunrise sunset rounding (format SUNROUND <minutes>)", // SUNRISE_SUNSET_ROUNDING
+    "Sets Default configurations",                             // DEFAULT
+    "I2C debugging scan, read/write command",                  // I2C
+    "Reset RTC time to 2025-01-01 00:00:00 UTC",               // RTC_RESET
+    "Configure custom/default alarm sequence (GPIO 1.7 + RTC)" // TEST_ALARM
 };
 
 // Ensure the length of the string table matches the enum
@@ -387,6 +432,28 @@ static void set_value(const char *p_args, const size_t args_length, T &value)
 }
 
 /**
+ * @brief Set unsigned value - rejects negative inputs
+ * identical to set_value but rejects negative numbers
+ *
+ * @tparam T int, float, double, etc
+ * @param p_args arguments to the command
+ * @param args_length number of characters in the arguments
+ * @param value value to set
+ */
+template <typename T>
+static void
+set_unsigned_value(const char *p_args, const size_t args_length, T &value)
+{
+    if ((args_length > 0) && (p_args[0] == '-'))
+    {
+        printf("\nInvalid value: negative values are not allowed\n");
+        printf("\nValue is set to %d\n", value);
+        return;
+    }
+    set_value(p_args, args_length, value);
+}
+
+/**
  * @brief Set the string value object
  *
  * @param p_args arguments to the command
@@ -448,11 +515,72 @@ static void set_value(const char * p_args,
  */
 static void set_serial_number(const char *p_args, const size_t args_length)
 {
+    if (args_length == 0)
+    {
+        printf("\nValue is set to %s\n", DeviceConfig::p_page->serial_number);
+        return;
+    }
+
+    if (args_length > MAX_SERIAL_NUMBER_LENGTH)
+    {
+        printf("\nInvalid value %s\n", p_args);
+        printf("\nValue is set to %s\n", DeviceConfig::p_page->serial_number);
+        return;
+    }
+
+    for (size_t i = 0; i < args_length; i++)
+    {
+        if (!isalnum(static_cast<unsigned char>(p_args[i])))
+        {
+            printf("\nInvalid value %s\n", p_args);
+            printf("\nValue is set to %s\n",
+                   DeviceConfig::p_page->serial_number);
+            return;
+        }
+    }
+
     set_value(p_args,
               args_length,
               DeviceConfig::p_page->serial_number,
               sizeof(DeviceConfig::p_page->serial_number),
-              "[A-Za-z0-9]+");
+              "[0-9]+");
+}
+
+/**@brief Set the Device Name for BLE advertising
+ *
+ * @param p_args arguments to the command
+ * @param args_length number of characters in the arguments
+ */
+static void set_device_name(const char *p_args, const size_t args_length)
+{
+    if (args_length == 0)
+    {
+        printf("\nValue is set to %s\n", DeviceConfig::p_page->device_name);
+        return;
+    }
+
+    if (args_length > MAX_DEVICE_NAME_LENGTH)
+    {
+        printf("\nInvalid value %s\n", p_args);
+        printf("\nValue is set to %s\n", DeviceConfig::p_page->device_name);
+        return;
+    }
+
+    for (size_t i = 0; i < args_length; i++)
+    {
+        if (!isalnum(static_cast<unsigned char>(p_args[i])))
+        {
+            printf("\nInvalid value %s\n", p_args);
+            printf("\nValue is set to %s\n", DeviceConfig::p_page->device_name);
+            return;
+        }
+    }
+
+    set_value(p_args,
+              args_length,
+              DeviceConfig::p_page->device_name,
+              sizeof(DeviceConfig::p_page->device_name),
+              "[A-Za-z]+");
 }
 
 /**
@@ -1171,6 +1299,51 @@ static void set_number_of_cells_used(const char * p_args,
               DeviceConfig::p_page->num_battery_cells_used);
 }
 
+#if PM_CORE != INVALID_CORE_NUM
+/**
+ * @brief Program the fuel gauge full charge capacity.
+ *
+ * @param p_args arguments to the command
+ * @param args_length number of characters in the arguments
+ */
+static void set_fuel_gauge_full_charge_capacity(const char * p_args,
+                                                const size_t args_length)
+{
+    int match_length = 0;
+    int match_index  = re_match("\\d+", p_args, args_length, &match_length);
+    const uint32_t MAXIMUM_PROGRAMMABLE_FULL_CHARGE_CAPACITY_MAH = 32767;
+
+    if ((match_index != 0) ||
+        (static_cast<size_t>(match_length) != args_length))
+    {
+        printf("\nUsage: FULLCAP <mAh>\n");
+        return;
+    }
+
+    uint32_t full_charge_capacity_mah = static_cast<uint32_t>(atoi(p_args));
+    if ((full_charge_capacity_mah == 0) ||
+        (full_charge_capacity_mah >
+         MAXIMUM_PROGRAMMABLE_FULL_CHARGE_CAPACITY_MAH))
+    {
+        printf("\nInvalid full charge capacity %s\n", p_args);
+        return;
+    }
+
+    wHalErrorCode error = w_hal_pm_set_fuel_gauge_full_charge_capacity(
+        static_cast<uint16_t>(full_charge_capacity_mah));
+    if (error == wHalErrorCode::NO_ERROR)
+    {
+        printf("\nFuel gauge full charge capacity set to %u mAh\n",
+               static_cast<unsigned int>(full_charge_capacity_mah));
+    }
+    else
+    {
+        printf("\nFuel gauge full charge capacity programming failed: %d\n",
+               static_cast<int>(error));
+    }
+}
+#endif // PM_CORE != INVALID_CORE_NUM
+
 /**
  * @brief Convert a string of length n to an integer
  *
@@ -1773,68 +1946,6 @@ static void set_begin_end_date(const char *p_args, const size_t args_length)
 }
 
 /**
- * @brief Sort and consolidate time of day ranges
- *
- * @param p_ranges the time of day ranges
- * @param num_ranges the number of ranges
- */
-static void
-sort_time_of_day_ranges(DeviceConfig::time_of_day_range_st *p_ranges,
-                        uint32_t                            num_ranges)
-{
-    for (uint32_t i = 0; i < num_ranges; i++)
-    {
-        for (uint32_t j = i + 1; j < num_ranges; j++)
-        {
-            bool valid_i =
-                DeviceConfig::is_valid_time_of_day_range(p_ranges[i]);
-            bool valid_j =
-                DeviceConfig::is_valid_time_of_day_range(p_ranges[j]);
-            bool swap = false;
-
-            if (valid_i && valid_j)
-            {
-                // If the ranges overlap, then merge them.
-                // Otherwise, sort them.
-
-                if ((p_ranges[i].start_second <= p_ranges[j].end_second) &&
-                    (p_ranges[i].end_second >= p_ranges[j].start_second))
-                {
-                    // Merge the ranges
-                    p_ranges[i].start_second =
-                        std::min(p_ranges[i].start_second,
-                                 p_ranges[j].start_second);
-                    p_ranges[i].end_second   = std::max(p_ranges[i].end_second,
-                                                      p_ranges[j].end_second);
-
-                    // Invalidate the second range
-                    p_ranges[j].start_second = 0;
-                    p_ranges[j].end_second   = SECS_PER_DAY;
-                }
-                else if (p_ranges[i].start_second > p_ranges[j].start_second)
-                {
-                    swap = true;
-                }
-            }
-            else if (valid_j)
-            {
-                // Push invalid ranges to the end and bring valid ranges to
-                // the front.
-                swap = true;
-            }
-
-            if (swap)
-            {
-                // Swap the ranges
-                DeviceConfig::time_of_day_range_st temp = p_ranges[i];
-                p_ranges[i]                             = p_ranges[j];
-                p_ranges[j]                             = temp;
-            }
-        }
-    }
-}
-
-/**
  * @brief Set the recording time of day
  *
  * @param p_args arguments to the command
@@ -1977,8 +2088,9 @@ static void set_begin_end_time(const char *p_args, const size_t args_length)
         }
         DeviceConfig::p_page->time_of_day_range[time_of_day_index] =
             new_time_of_day_range;
-        sort_time_of_day_ranges(DeviceConfig::p_page->time_of_day_range,
-                                MAX_SCHEDULE_TIME_OF_DAY_RANGES);
+        DeviceConfig::sort_time_of_day_ranges(
+            DeviceConfig::p_page->time_of_day_range,
+            MAX_SCHEDULE_TIME_OF_DAY_RANGES);
 
         if (!DeviceConfig::param_validate(true))
         {
@@ -2054,7 +2166,8 @@ static void set_recording_days_of_week(const char * p_args,
         if (((args_length == 1) && (p_args[0] == 'X')) ||
             ((args_length == 2) && (p_args[0] == '"') && (p_args[1] == '"')))
         {
-            new_value = 0;
+            new_value = DeviceConfig::FULL_WEEK_MASK;
+            printf("\nDays of week: X is set to all days (MTWRFSU)\n");
         }
         else
         {
@@ -2369,6 +2482,68 @@ static void get_environment_status()
            shared_glbl.environment_info.relative_humidity);
 }
 
+#if (BLE_CORE != INVALID_CORE_NUM) && !defined(BLE_CORE_CUSTOM)
+/**
+ * @brief Request BLE pairing/connect window
+ *
+ * @param p_args arguments to the command
+ * @param args_length number of characters in the arguments
+ */
+static void set_ble_pairing_window(const char *p_args, const size_t args_length)
+{
+    uint32_t window_seconds = BLE_PAIR_WINDOW_DEFAULT_SECONDS;
+
+    if ((p_args != nullptr) && (args_length > 0))
+    {
+        if (args_length >= MAX_UART_CMD_LEN)
+        {
+            printf("\nInvalid value. Use: BLEPAIR [seconds]\n");
+            return;
+        }
+
+        char parse_buffer[MAX_UART_CMD_LEN];
+        memcpy(parse_buffer, p_args, args_length);
+        parse_buffer[args_length] = '\0';
+
+        char *cursor              = parse_buffer;
+        while (isspace(*cursor))
+        {
+            cursor++;
+        }
+
+        if (*cursor == '\0')
+        {
+            printf("\nInvalid value. Use: BLEPAIR [seconds]\n");
+            return;
+        }
+
+        char *end_ptr = nullptr;
+        long  parsed  = strtol(cursor, &end_ptr, 10);
+
+        while ((end_ptr != nullptr) && isspace(*end_ptr))
+        {
+            end_ptr++;
+        }
+
+        if ((end_ptr == cursor) || (end_ptr == nullptr) || (*end_ptr != '\0') ||
+            (parsed <= 0) ||
+            (parsed > static_cast<long>(BLE_PAIR_WINDOW_MAX_SECONDS)))
+        {
+            printf("\nInvalid value. Use: BLEPAIR [1-%u]\n",
+                   BLE_PAIR_WINDOW_MAX_SECONDS);
+            return;
+        }
+
+        window_seconds = static_cast<uint32_t>(parsed);
+    }
+
+    shared_glbl.ble_pairing_window_request_seconds = window_seconds;
+    shared_glbl.ble_pairing_window_request_pending = 1;
+
+    printf("\nBLE pairing window requested for %u seconds\n", window_seconds);
+}
+#endif // BLE_CORE != INVALID_CORE_NUM
+
 /**
  * @brief Parse location coordinates from a string.
  *
@@ -2522,6 +2697,198 @@ static void set_location_info(const char *p_args, const size_t args_length)
 }
 
 /**
+ * @brief Set sunrise and sunset based recording
+ *
+ * @param p_args arguments to the command
+ * @param args_length  number of characters in the arguments
+ */
+static void set_sunrise_sunset_info(const char * p_args,
+                                    const size_t args_length)
+{
+    // check if location is set before doing any parsing or calculations
+    if ((DeviceConfig::p_page->latitude_e7 == INVALID_LOCATION_COORDINATE) ||
+        (DeviceConfig::p_page->longitude_e7 == INVALID_LOCATION_COORDINATE))
+    {
+        printf("\nLocation is not set. Use: LOC <latitude> <longitude>\n");
+        return;
+    }
+
+    constexpr double MIDDAY_FRACTIONAL_UT = 0.0;
+    int              year                 = 0;
+    int              month                = 0;
+    int              day                  = 0;
+
+    if ((p_args == nullptr) || (args_length == 0))
+    {
+        time_t current_time =
+            w_hal_rtc_get_time() + DeviceConfig::p_page->time_zone_offset;
+        tm tm_struct;
+        gmtime_r(&current_time, &tm_struct);
+
+        year  = static_cast<int>(TIME_BASE_YEAR) + tm_struct.tm_year;
+        month = static_cast<int>(TIME_BASE_MONTH) + tm_struct.tm_mon;
+        day   = tm_struct.tm_mday;
+    }
+    else
+    {
+        const char datetime_suffix[] = " 00:00:00 +0000";
+        char       datetime_buffer[MAX_UART_CMD_LEN];
+
+        if ((args_length + sizeof(datetime_suffix)) > sizeof(datetime_buffer))
+        {
+            printf("\nInvalid date. Use: SUN [YYYY/MM/DD]\n");
+            return;
+        }
+
+        int ret_val = snprintf(datetime_buffer,
+                               sizeof(datetime_buffer),
+                               "%.*s%s",
+                               static_cast<int>(args_length),
+                               p_args,
+                               datetime_suffix);
+
+        if (ret_val <= 0)
+        {
+            printf("\nInvalid date. Use: SUN [YYYY/MM/DD]\n");
+            return;
+        }
+
+        time_t parsed_time;
+        int    parsed_time_zone_offset;
+        if (!extract_time_from_datetime_string(datetime_buffer,
+                                               strlen(datetime_buffer),
+                                               parsed_time,
+                                               parsed_time_zone_offset))
+        {
+            printf("\nInvalid date. Use: SUN [YYYY/MM/DD]\n");
+            return;
+        }
+
+        tm tm_struct;
+        gmtime_r(&parsed_time, &tm_struct);
+
+        year  = static_cast<int>(TIME_BASE_YEAR) + tm_struct.tm_year;
+        month = static_cast<int>(TIME_BASE_MONTH) + tm_struct.tm_mon;
+        day   = tm_struct.tm_mday;
+    }
+
+    const double julian_date =
+        SunCalculator::compute_julian_date(year,
+                                           month,
+                                           day,
+                                           MIDDAY_FRACTIONAL_UT);
+    const double latitude =
+        static_cast<double>(DeviceConfig::p_page->latitude_e7) /
+        LOCATION_COORDINATE_SCALE;
+    const double longitude =
+        static_cast<double>(DeviceConfig::p_page->longitude_e7) /
+        LOCATION_COORDINATE_SCALE;
+    uint32_t sunrise_second = 0;
+    uint32_t sunset_second  = 0;
+    if (!SunCalculator::compute_sunrise_sunset_seconds(
+            julian_date,
+            latitude,
+            longitude,
+            DeviceConfig::p_page->time_zone_offset,
+            sunrise_second,
+            sunset_second))
+    {
+        printf("\nSunrise/sunset is not available for this date and "
+               "location\n");
+        return;
+    }
+
+    printf("\nSun date: %04d/%02d/%02d\n", year, month, day);
+    printf("Julian date: %.2f\n", julian_date);
+    printf("Sunrise time: %02d:%02d:%02d\n",
+           sunrise_second / SECS_PER_HR,
+           (sunrise_second / SECS_PER_MIN) % MINS_PER_HR,
+           sunrise_second % SECS_PER_MIN);
+    printf("Sunset time: %02d:%02d:%02d\n",
+           sunset_second / SECS_PER_HR,
+           (sunset_second / SECS_PER_MIN) % MINS_PER_HR,
+           sunset_second % SECS_PER_MIN);
+}
+
+/**
+ * @brief Set sun recording mode
+ * @param p_args arguments to the command
+ * @param args_length  number of characters in the arguments
+ */
+static void set_sun_recording_mode(const char *p_args, const size_t args_length)
+{
+    if (args_length == 0)
+    {
+        // Print current mode
+        switch (DeviceConfig::p_page->sun_recording_mode)
+        {
+            case DeviceConfig::SUN_MODE_SUNRISE:
+                printf("\nSun recording mode: Sunrise\n");
+                break;
+            case DeviceConfig::SUN_MODE_SUNSET:
+                printf("\nSun recording mode: Sunset\n");
+                break;
+            case DeviceConfig::SUN_MODE_SUNRISE_AND_SUNSET:
+                printf("\nSun recording mode: Sunrise and Sunset\n");
+                break;
+            case DeviceConfig::SUN_MODE_SUNRISE_TO_SUNSET:
+                printf("\nSun recording mode: Sunrise to Sunset\n");
+                break;
+            case DeviceConfig::SUN_MODE_SUNSET_TO_SUNRISE:
+                printf("\nSun recording mode: Sunset to Sunrise\n");
+                break;
+            default:
+                printf("\nSun recording mode: Disabled\n");
+                break;
+        }
+        return;
+    }
+
+    struct
+    {
+        const char *                       label;
+        DeviceConfig::sun_recording_mode_t mode;
+    } sun_mode_table[] = {
+        {"Sunrise and Sunset", DeviceConfig::SUN_MODE_SUNRISE_AND_SUNSET},
+        {"Sunrise to Sunset", DeviceConfig::SUN_MODE_SUNRISE_TO_SUNSET},
+        {"Sunset to Sunrise", DeviceConfig::SUN_MODE_SUNSET_TO_SUNRISE},
+        {"Sunrise", DeviceConfig::SUN_MODE_SUNRISE},
+        {"Sunset", DeviceConfig::SUN_MODE_SUNSET},
+        {"Disabled", DeviceConfig::SUN_MODE_DISABLED},
+    };
+
+    for (const auto &entry : sun_mode_table)
+    {
+        const size_t label_len = strlen(entry.label);
+        if ((args_length == label_len) &&
+            (strncmp(p_args, entry.label, label_len) == 0))
+        {
+            DeviceConfig::p_page->sun_recording_mode = entry.mode;
+            printf("\nSun recording mode set to: %s\n", entry.label);
+            printf(
+                "\nSend APPLY command and reboot for changes to take effect\n");
+
+            // After setting the mode, if disabled clear all interval fields
+            // in flash so stale values from a previous mode do not persist
+            if (DeviceConfig::p_page->sun_recording_mode ==
+                DeviceConfig::SUN_MODE_DISABLED)
+            {
+                DeviceConfig::p_page->sunrise_interval_before = 0;
+                DeviceConfig::p_page->sunrise_interval_after  = 0;
+                DeviceConfig::p_page->sunset_interval_before  = 0;
+                DeviceConfig::p_page->sunset_interval_after   = 0;
+                DeviceConfig::p_page->sunrise_sunset_rounding = 0;
+            }
+            return;
+        }
+    }
+
+    printf("\nInvalid sun recording mode: %.*s\n", (int)args_length, p_args);
+    printf("Valid modes: Sunrise, Sunset, Sunrise and Sunset, "
+           "Sunrise to Sunset, Sunset to Sunrise, Disabled\n");
+}
+
+/**
  * @brief Set the default device configuration
  */
 static void set_default_config()
@@ -2564,9 +2931,16 @@ static void set_default_config()
     DeviceConfig::p_page->num_battery_cells_used =
         DEFAULT_NUMBER_OF_BATTERY_CELLS;
 
-    DeviceConfig::p_page->latitude_e7  = INVALID_LOCATION_COORDINATE;
-    DeviceConfig::p_page->longitude_e7 = INVALID_LOCATION_COORDINATE;
-    DeviceConfig::p_page->flags.dw     = 0;
+    DeviceConfig::p_page->latitude_e7        = INVALID_LOCATION_COORDINATE;
+    DeviceConfig::p_page->longitude_e7       = INVALID_LOCATION_COORDINATE;
+    DeviceConfig::p_page->flags.dw           = 0;
+
+    DeviceConfig::p_page->sun_recording_mode = DeviceConfig::SUN_MODE_DISABLED;
+    DeviceConfig::p_page->sunrise_interval_before = 0;
+    DeviceConfig::p_page->sunrise_interval_after  = 0;
+    DeviceConfig::p_page->sunset_interval_before  = 0;
+    DeviceConfig::p_page->sunset_interval_after   = 0;
+    DeviceConfig::p_page->sunrise_sunset_rounding = 0;
 
     DeviceConfig::param_validate(true);
 
@@ -3142,16 +3516,6 @@ static void handle_i2c_command(const char *p_args, const size_t args_length)
             return;
         }
 
-        // Block direct access to Fuel Gauge to avoid collision with background
-        // PM task
-        if (strcmp(p_device->p_alias, "BQ34110") == 0)
-        {
-            printf("\nAccess to Fuel Gauge registers is blocked because it is "
-                   "polled in the background.\n");
-            printf("Please use the BATT command to read battery status.\n");
-            return;
-        }
-
         // Parse register address - supports decimal (5) and hex (0x1C)
         char *   end_ptr = nullptr;
         uint32_t reg_address =
@@ -3293,16 +3657,6 @@ static void handle_i2c_command(const char *p_args, const size_t args_length)
             return;
         }
 
-        // Block direct access to Fuel Gauge to avoid collision with background
-        // PM task
-        if (strcmp(p_device->p_alias, "BQ34110") == 0)
-        {
-            printf("\nAccess to Fuel Gauge registers is blocked because it is "
-                   "polled in the background.\n");
-            printf("Please use the BATT command to read battery status.\n");
-            return;
-        }
-
         // Parse register address - supports decimal (5) and hex (0x1C)
         char *   end_ptr = nullptr;
         uint32_t reg_address =
@@ -3439,6 +3793,312 @@ static void handle_i2c_command(const char *p_args, const size_t args_length)
     print_i2c_cmd_usage();
 }
 
+#if RTC_CORE != INVALID_CORE_NUM
+/**
+ * @brief Convert decimal value to BCD (Binary-Coded Decimal)
+ *
+ * @param val
+ * @return uint8_t
+ */
+static inline uint8_t dec_to_bcd(uint8_t val)
+{
+    return static_cast<uint8_t>(((val / 10) << 4) | (val % 10));
+}
+
+/**
+ * @brief Configure test alarm sequence (GPIO 1.7 + RTC writes)
+ *
+ * @param p_args arguments to the command
+ * @param args_length  number of characters in the arguments
+ */
+static void test_alarm_cmd(const char *p_args, const size_t args_length)
+{
+    const i2c_cmd_device_info_t *p_device = find_i2c_cmd_device("RTC");
+    if (p_device == nullptr)
+    {
+        printf("\nRTC device not found\n");
+        return;
+    }
+
+    const uint8_t DELAY_FOR_PIN_LOW_MS =
+        100; // Delay for GPIO pin to go low after alarm trigger
+    time_t      start_time_utc       = 0;
+    int         time_zone_offset     = 0;
+    int         alarm_offset_minutes = 2; // Default alarm offset is 2 minutes
+
+    // Trim leading whitespace in arguments
+    const char *p_trimmed_args       = p_args;
+    size_t      trimmed_len          = args_length;
+    while ((trimmed_len > 0) && isspace(p_trimmed_args[0]))
+    {
+        p_trimmed_args++;
+        trimmed_len--;
+    }
+
+    if (trimmed_len > 0)
+    {
+        // Parse format "<Date> <Time> <minutesofAlarm>"
+        // Date pattern: \d\d\d\d[/-]?\d\d[/-]?\d\d
+        // Time pattern: \d\d:?\d\d:?\d\d
+        // Minutes of Alarm pattern: \d+
+
+        int date_match_len = 0;
+        int date_match_idx = re_match("\\d\\d\\d\\d[\\-/]?\\d\\d[\\-/]?\\d\\d",
+                                      p_trimmed_args,
+                                      static_cast<int>(trimmed_len),
+                                      &date_match_len);
+
+        if (date_match_idx != 0)
+        {
+            printf(
+                "\nUsage: TEST_ALARM <Date> <Time> <minutesofAlarm>\n"
+                "Example: TEST_ALARM 2026-06-18 12:40:00 2\n"
+                "Or run TEST_ALARM with no arguments for default settings.\n");
+            return;
+        }
+
+        const char *p_after_date = p_trimmed_args + date_match_len;
+        const char *p_args_end   = p_trimmed_args + trimmed_len;
+
+        // Skip space(s) between Date and Time
+        while ((p_after_date < p_args_end) && isspace(*p_after_date))
+        {
+            p_after_date++;
+        }
+
+        int time_match_len = 0;
+        int time_match_idx =
+            re_match("\\d\\d:?\\d\\d:?\\d\\d",
+                     p_after_date,
+                     static_cast<int>(p_args_end - p_after_date),
+                     &time_match_len);
+
+        if (time_match_idx != 0)
+        {
+            printf("\nUsage: TEST_ALARM <Date> <Time> <minutesofAlarm>\n"
+                   "Example: TEST_ALARM 2026-06-18 12:40:00 2\n");
+            return;
+        }
+
+        const char *p_after_time = p_after_date + time_match_len;
+
+        // Skip space(s) between Time and Minutes
+        while ((p_after_time < p_args_end) && isspace(*p_after_time))
+        {
+            p_after_time++;
+        }
+
+        int minutes_match_len = 0;
+        int minutes_match_idx =
+            re_match("\\d+",
+                     p_after_time,
+                     static_cast<int>(p_args_end - p_after_time),
+                     &minutes_match_len);
+
+        if (minutes_match_idx != 0)
+        {
+            printf("\nUsage: TEST_ALARM <Date> <Time> <minutesofAlarm>\n"
+                   "Example: TEST_ALARM 2026-06-18 12:40:00 2\n");
+            return;
+        }
+
+        // Check for any extra trailing characters after the minutes parameter
+        const char *p_minutes_end = p_after_time + minutes_match_len;
+        while ((p_minutes_end < p_args_end) && isspace(*p_minutes_end))
+        {
+            p_minutes_end++;
+        }
+
+        if (p_minutes_end != p_args_end)
+        {
+            printf("\nUsage: TEST_ALARM <Date> <Time> <minutesofAlarm>\n"
+                   "Example: TEST_ALARM 2026-06-18 12:40:00 2\n");
+            return;
+        }
+
+        // Combine date and time to a temporary buffer for extraction
+        char datetime_temp_buf[64];
+        snprintf(datetime_temp_buf,
+                 sizeof(datetime_temp_buf),
+                 "%.*s %.*s",
+                 date_match_len,
+                 p_trimmed_args,
+                 time_match_len,
+                 p_after_date);
+
+        // Extract the datetime using the existing function
+        bool success = extract_time_from_datetime_string(
+            datetime_temp_buf,
+            static_cast<uint32_t>(date_match_len + 1 + time_match_len),
+            start_time_utc,
+            time_zone_offset);
+
+        if (!success)
+        {
+            printf("\nInvalid date time format: %s\n", datetime_temp_buf);
+            return;
+        }
+
+        // Convert input local time to UTC using the system's configured
+        // timezone offset
+        start_time_utc -= DeviceConfig::p_page->time_zone_offset;
+
+        alarm_offset_minutes = natoi(p_after_time, minutes_match_len);
+    }
+    else
+    {
+        // 0 arguments: Default alarm set after 1 minute from the time of
+        // entering the command
+        w_hal_rtc_time_st current_time;
+        w_hal_rtc_get_time(current_time);
+
+        start_time_utc   = current_time.time_seconds + 60; // 1 minute buffer
+        time_zone_offset = DeviceConfig::p_page->time_zone_offset;
+        alarm_offset_minutes = 2; // alarm duration 2 minutes after start time
+    }
+
+    struct tm start_tm;
+    gmtime_r(&start_time_utc, &start_tm);
+
+    time_t    alarm_time_utc = start_time_utc + (alarm_offset_minutes * 60);
+    struct tm alarm_tm;
+    gmtime_r(&alarm_time_utc, &alarm_tm);
+
+    char start_time_buf[32];
+    char alarm_time_buf[32];
+    // Format the start and alarm times into human-readable strings
+    // Added 1900 to tm_year and 1 to tm_mon because struct tm represents years
+    // since 1900 and months from 0-11
+    snprintf(start_time_buf,
+             sizeof(start_time_buf),
+             "%04d-%02d-%02d %02d:%02d:%02d",
+             start_tm.tm_year + 1900,
+             start_tm.tm_mon + 1,
+             start_tm.tm_mday,
+             start_tm.tm_hour,
+             start_tm.tm_min,
+             start_tm.tm_sec);
+    snprintf(alarm_time_buf,
+             sizeof(alarm_time_buf),
+             "%04d-%02d-%02d %02d:%02d:%02d",
+             alarm_tm.tm_year + 1900,
+             alarm_tm.tm_mon + 1,
+             alarm_tm.tm_mday,
+             alarm_tm.tm_hour,
+             alarm_tm.tm_min,
+             alarm_tm.tm_sec);
+
+    printf("\nSetting test alarm sequence:\n"
+           "  Start Time (UTC): %s\n"
+           "  Alarm Time (UTC): %s (offset: %d mins)\n",
+           start_time_buf,
+           alarm_time_buf,
+           alarm_offset_minutes);
+
+    // MCP7940 register addresses
+    const uint32_t MCP7940_REG_RTCSEC    = 0x00;
+    const uint32_t MCP7940_REG_RTCMIN    = 0x01;
+    const uint32_t MCP7940_REG_RTCHOUR   = 0x02;
+    const uint32_t MCP7940_REG_RTCWKDAY  = 0x03;
+    const uint32_t MCP7940_REG_RTCDATE   = 0x04;
+    const uint32_t MCP7940_REG_RTCMTH    = 0x05;
+    const uint32_t MCP7940_REG_RTCYEAR   = 0x06;
+    const uint32_t MCP7940_REG_CONTROL   = 0x07;
+    const uint32_t MCP7940_REG_ALM0SEC   = 0x0A;
+    const uint32_t MCP7940_REG_ALM0MIN   = 0x0B;
+    const uint32_t MCP7940_REG_ALM0HOUR  = 0x0C;
+    const uint32_t MCP7940_REG_ALM0WKDAY = 0x0D;
+    const uint32_t MCP7940_REG_ALM0DATE  = 0x0E;
+    const uint32_t MCP7940_REG_ALM0MTH   = 0x0F;
+
+    // MCP7940 configuration bit masks
+    const uint8_t  MCP7940_VBATEN        = 0x08; // Battery Backup Enable bit
+    const uint8_t  MCP7940_ALMPOL_HIGH = 0x80; // Alarm active-high polarity bit
+    const uint8_t  MCP7940_ALM0MSK_ALL =
+        0x70; // Alarm mask: match sec, min, hr, wday, date, mth (111)
+    const uint8_t MCP7940_ALM0_ENABLE =
+        0x10; // Control register bit to enable Alarm 0 output pin
+    const uint8_t MCP7940_START_OSCILLATOR =
+        0x80; // Bit to start oscillator (ST = 1)
+
+    // Prepare RTC register values in BCD format
+    uint8_t rtc_vals[7] = {
+        dec_to_bcd(
+            start_tm.tm_sec), // Seconds (Bit 7 is ST, will write 0 to stop)
+        dec_to_bcd(start_tm.tm_min),  // Minutes
+        dec_to_bcd(start_tm.tm_hour), // Hours
+        static_cast<uint8_t>(MCP7940_VBATEN | ((start_tm.tm_wday + 1) &
+                                               0x07)), // Weekday and VBATEN
+        dec_to_bcd(start_tm.tm_mday),                  // Date
+        dec_to_bcd(start_tm.tm_mon + 1),               // Month
+        dec_to_bcd((start_tm.tm_year + 1900) % 100)    // Year
+    };
+
+    // Prepare Alarm 0 register values in BCD format
+    uint8_t alarm_vals[6] = {
+        dec_to_bcd(alarm_tm.tm_sec),  // Alarm 0 Seconds
+        dec_to_bcd(alarm_tm.tm_min),  // Alarm 0 Minutes
+        dec_to_bcd(alarm_tm.tm_hour), // Alarm 0 Hours
+        // Alarm 0 Weekday / Configuration register (0x0D)
+        // Bit 7: ALMPOL = 1 (Active-High polarity)
+        // Bit 6-4: ALM0MSK = 111 (All registers match)
+        // Bit 3: ALM0IF = 0 (Clear Alarm 0 interrupt flag)
+        // Bit 2-0: WKDAY (Weekday, 1-7)
+        static_cast<uint8_t>(MCP7940_ALMPOL_HIGH | MCP7940_ALM0MSK_ALL |
+                             ((alarm_tm.tm_wday + 1) & 0x07)),
+        dec_to_bcd(alarm_tm.tm_mday),   // Alarm 0 Date
+        dec_to_bcd(alarm_tm.tm_mon + 1) // Alarm 0 Month
+    };
+
+    // Configure GPIO Port 1, Pin 7 as digital output (VDDIOH) and set it HIGH
+    // to keep SoC powered
+    mxc_gpio_cfg_t gpio_1_7;
+    gpio_1_7.port  = MXC_GPIO1;
+    gpio_1_7.mask  = MXC_GPIO_PIN_7;
+    gpio_1_7.func  = MXC_GPIO_FUNC_OUT;
+    gpio_1_7.pad   = MXC_GPIO_PAD_NONE;
+    gpio_1_7.vssel = MXC_GPIO_VSSEL_VDDIOH;
+    MXC_GPIO_Config(&gpio_1_7);
+
+    MXC_GPIO_OutSet(MXC_GPIO1, MXC_GPIO_PIN_7);
+    printf("GPIO 1.7 set HIGH (securing SoC power during configuration)\n");
+
+    // Write RTC values (Stop oscillator first by writing ST = 0 to register
+    // 0x00)
+    write_i2c_cmd_register(p_device, MCP7940_REG_RTCSEC, rtc_vals[0]);
+    write_i2c_cmd_register(p_device, MCP7940_REG_RTCMIN, rtc_vals[1]);
+    write_i2c_cmd_register(p_device, MCP7940_REG_RTCHOUR, rtc_vals[2]);
+    write_i2c_cmd_register(p_device, MCP7940_REG_RTCWKDAY, rtc_vals[3]);
+    write_i2c_cmd_register(p_device, MCP7940_REG_RTCDATE, rtc_vals[4]);
+    write_i2c_cmd_register(p_device, MCP7940_REG_RTCMTH, rtc_vals[5]);
+    write_i2c_cmd_register(p_device, MCP7940_REG_RTCYEAR, rtc_vals[6]);
+
+    // Write Alarm 0 values (0x0D is written last as critical step)
+    write_i2c_cmd_register(p_device, MCP7940_REG_ALM0SEC, alarm_vals[0]);
+    write_i2c_cmd_register(p_device, MCP7940_REG_ALM0MIN, alarm_vals[1]);
+    write_i2c_cmd_register(p_device, MCP7940_REG_ALM0HOUR, alarm_vals[2]);
+    write_i2c_cmd_register(p_device, MCP7940_REG_ALM0DATE, alarm_vals[4]);
+    write_i2c_cmd_register(p_device, MCP7940_REG_ALM0MTH, alarm_vals[5]);
+    write_i2c_cmd_register(p_device,
+                           MCP7940_REG_ALM0WKDAY,
+                           alarm_vals[3]); // Polarity/Mask config
+
+    // Control register: write 0x10 to 0x07 (enable Alarm 0 output pin)
+    write_i2c_cmd_register(p_device, MCP7940_REG_CONTROL, MCP7940_ALM0_ENABLE);
+
+    // Start oscillator again: write 0x80 (ST = 1) to register 0x00
+    write_i2c_cmd_register(p_device,
+                           MCP7940_REG_RTCSEC,
+                           MCP7940_START_OSCILLATOR);
+
+    printf("TEST_ALARM sequence completed successfully\n");
+    MXC_Delay(MXC_DELAY_MSEC(DELAY_FOR_PIN_LOW_MS));
+    printf("GPIO 1.7 set LOW\n");
+    // Make GPIO 1.7 low again
+    MXC_GPIO_OutClr(MXC_GPIO1, MXC_GPIO_PIN_7);
+}
+#endif // RTC_CORE != INVALID_CORE_NUM
+
 /**
  * @brief Handling of full command string
  *
@@ -3478,6 +4138,10 @@ void new_console_command_handler(const char *p_cmd, uint32_t length)
         // Command to Read serial number
         case console_config_cmd_t::SERIAL_NUMBER:
             set_serial_number(p_args, args_length);
+            break;
+
+        case console_config_cmd_t::DEVICE_NAME:
+            set_device_name(p_args, args_length);
             break;
 
         case console_config_cmd_t::PASSWORD:
@@ -3609,6 +4273,12 @@ void new_console_command_handler(const char *p_cmd, uint32_t length)
             break;
 #endif
 
+#if (BLE_CORE != INVALID_CORE_NUM) && !defined(BLE_CORE_CUSTOM)
+        case console_config_cmd_t::BLEPAIR:
+            set_ble_pairing_window(p_args, args_length);
+            break;
+#endif
+
         // Command to set lower battery voltage cutoff
         case console_config_cmd_t::LOW_BAT:
             set_low_battery_voltage_cutoff(p_args, args_length);
@@ -3618,6 +4288,13 @@ void new_console_command_handler(const char *p_cmd, uint32_t length)
         case console_config_cmd_t::NUM_BAT:
             set_number_of_cells_used(p_args, args_length);
             break;
+
+#if PM_CORE != INVALID_CORE_NUM
+        // Command to program fuel gauge full charge capacity
+        case console_config_cmd_t::FULL_CAP:
+            set_fuel_gauge_full_charge_capacity(p_args, args_length);
+            break;
+#endif
 
         // Command to read or set system time
         case console_config_cmd_t::DATETIME:
@@ -3677,6 +4354,44 @@ void new_console_command_handler(const char *p_cmd, uint32_t length)
             set_location_info(p_args, args_length);
             break;
 
+        // Command to set sunrise/sunset based recording information
+        case console_config_cmd_t::SUN:
+            set_sunrise_sunset_info(p_args, args_length);
+            break;
+
+        case console_config_cmd_t::SUN_RECORDING_MODE:
+            set_sun_recording_mode(p_args, args_length);
+            break;
+
+        case console_config_cmd_t::SUNRISE_INTERVAL_BEFORE:
+            set_unsigned_value(p_args,
+                               args_length,
+                               DeviceConfig::p_page->sunrise_interval_before);
+            break;
+
+        case console_config_cmd_t::SUNRISE_INTERVAL_AFTER:
+            set_unsigned_value(p_args,
+                               args_length,
+                               DeviceConfig::p_page->sunrise_interval_after);
+            break;
+
+        case console_config_cmd_t::SUNSET_INTERVAL_BEFORE:
+            set_unsigned_value(p_args,
+                               args_length,
+                               DeviceConfig::p_page->sunset_interval_before);
+            break;
+
+        case console_config_cmd_t::SUNSET_INTERVAL_AFTER:
+            set_unsigned_value(p_args,
+                               args_length,
+                               DeviceConfig::p_page->sunset_interval_after);
+            break;
+
+        case console_config_cmd_t::SUNRISE_SUNSET_ROUNDING:
+            set_unsigned_value(p_args,
+                               args_length,
+                               DeviceConfig::p_page->sunrise_sunset_rounding);
+            break;
         // Command to set default configuration
         case console_config_cmd_t::DEFAULT:
             set_default_config();
@@ -3690,6 +4405,10 @@ void new_console_command_handler(const char *p_cmd, uint32_t length)
         // Command to reset RTC time to 2025-01-01 00:00:00 UTC
         case console_config_cmd_t::RTC_RESET:
             reset_rtc_time();
+            break;
+
+        case console_config_cmd_t::TEST_ALARM:
+            test_alarm_cmd(p_args, args_length);
             break;
 #endif
         // Ignore this command

@@ -109,6 +109,7 @@ DETECT_CORE=$(INVALID_CORE_NUM)
 OFF_CHIP_MEMORY_CORE=$(INVALID_CORE_NUM)
 PM_CORE=$(INVALID_CORE_NUM)
 RTC_CORE=$(INVALID_CORE_NUM)
+BLE_CORE=$(INVALID_CORE_NUM)
 STORAGE_CORE=$(CORE_0)
 else
 AUDIO_CORE=$(CORE_0)
@@ -126,6 +127,9 @@ AUDIO_CORE=$(CORE_0)
 # can afford it.
 ifeq "$(COMM_CORE)" ""
 COMM_CORE=$(INVALID_CORE_NUM)
+endif
+ifeq "$(BLE_CORE)" ""
+BLE_CORE=$(CORE_0)
 endif
 CONSOLE_CORE=$(CORE_0)
 # DetectTask runs on CORE_0 (ARM M4), cooperatively scheduled alongside
@@ -150,6 +154,17 @@ PROJ_CFLAGS+=-DWS_PREDICTIONS_CSV
 PROJ_CFLAGS+=-DDETECT_CORE=$(DETECT_CORE) -DOFF_CHIP_MEMORY_CORE=$(OFF_CHIP_MEMORY_CORE)
 PROJ_CFLAGS+=-DPM_CORE=$(PM_CORE) -DRTC_CORE=$(RTC_CORE)
 PROJ_CFLAGS+=-DSTORAGE_CORE=$(STORAGE_CORE)
+PROJ_CFLAGS+=-DBLE_CORE=$(BLE_CORE)
+
+ifeq "$(BLE_FW)" "BLE_CORE_CUSTOM"
+PROJ_CFLAGS+=-DBLE_CORE_CUSTOM
+endif
+
+ifeq "$(RTC_WAKE)" ""
+RTC_WAKE=$(INVALID_CORE_NUM)
+endif
+
+PROJ_CFLAGS+=-DRTC_WAKE=$(RTC_WAKE)
 
 # Create Target name variables
 TARGET_UC:=$(shell echo $(TARGET) | tr a-z A-Z)
@@ -181,7 +196,7 @@ endif
 
 ifeq "$(BOARD)" "WS_Rev1"
 ifeq "$(I2S_PERIPHERAL)" ""
-I2S_PERIPHERAL=sgtl5000
+I2S_PERIPHERAL=tlv320aic3204
 endif
 ifeq "$(OCM_PERIPHERAL)" ""
 OCM_PERIPHERAL=is66wvs
@@ -410,6 +425,14 @@ include $(FAT32_DRIVER_DIR)/fat32.mk
 # Include the rules for building for this target. All other makefiles should be
 # included before this one.
 include $(CMSIS_ROOT)/Device/Maxim/$(TARGET_UC)/Source/$(COMPILER)/$(TARGET_LC).mk
+
+# Replace 60KB Japanese DBCS ffunicode.o in FAT32.a with compact CP437 version (saves ~60KB flash)
+FAT32_CP437_SRC=$(CURDIR)/../lib/hal/src/peripheral/ffunicode_cp437.c
+${BUILD_DIR}/ffunicode.o: $(FAT32_CP437_SRC) ${FAT32_DRIVER_BUILD_DIR}/FAT32.a
+	@$(CC) -c $(CFLAGS) -I$(FAT32_DRIVER_DIR)/source $(FAT32_CP437_SRC) -o $@
+	@$(AR) rcs ${FAT32_DRIVER_BUILD_DIR}/FAT32.a $@
+
+${BUILD_DIR}/${PROJECT}.elf: ${BUILD_DIR}/ffunicode.o
 
 libclean:
 	$(MAKE)  -f $(PERIPH_DRIVER_DIR)/periphdriver.mk clean.periph

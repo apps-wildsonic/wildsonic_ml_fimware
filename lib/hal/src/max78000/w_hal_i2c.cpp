@@ -1,5 +1,6 @@
 #include "w_hal_i2c.hpp"        //I2C header file
 #include "w_hal_error_code.hpp" //Error code header foe HAL
+#include "w_hal_system.hpp"
 
 #include "assert.hpp"
 #include "trace.hpp"
@@ -11,6 +12,15 @@
 #include <stdio.h>
 
 #define USE_ASYNC
+
+static constexpr uint8_t  I2C1_SHARED_CHANNEL        = 1;
+static constexpr uint16_t I2C1_SEMAPHORE_INDEX       = 1;
+static constexpr uint32_t I2C1_LOCK_POLL_DELAY_US    = 50;
+static constexpr uint32_t I2C1_LOCK_MAX_RETRIES      = 100000;
+static constexpr uint32_t I2C1_INIT_MAX_ATTEMPTS     = 3;
+static constexpr uint32_t I2C1_INIT_RETRY_DELAY_MS   = 1;
+static constexpr uint32_t I2C_TEARDOWN_POLL_DELAY_US = 10;
+static constexpr uint32_t I2C_TEARDOWN_MAX_RETRIES   = 10000;
 
 /**
  * @brief Operational state of i2c channel
@@ -33,9 +43,86 @@ struct i2c_channel_tracker_t
     mxc_i2c_req_t req;   // request structure to MXC HAL
     i2c_state_t   state; // state of operation
     whal_i2c_mode mode;  // I2C mode
+    volatile bool owned; // true if this core currently owns the channel
 };
 
 static i2c_channel_tracker_t i2c_channel[MXC_I2C_INSTANCES];
+
+/**
+ * @brief Check if an asynchronous transaction is currently active on a channel
+ *
+ * @param channel I2C channel
+ * @return true if an asynchronous read/write transaction is in progress
+ */
+static bool                  w_hal_i2c_is_transaction_active(uint8_t channel)
+{
+    i2c_state_t state = i2c_channel[channel].state;
+    return (state == i2c_state_t::READ_IN_PROGRESS) ||
+           (state == i2c_state_t::WRITE_IN_PROGRESS) ||
+           (state == i2c_state_t::WRITE_READ_IN_PROGRESS);
+}
+
+/**
+ * @brief Acquire cross-core ownership for shared I2C1 channel
+ *
+ * @param channel I2C channel
+ * @return wHalErrorCode NO_ERROR if ownership acquired, BUSY otherwise
+ */
+static wHalErrorCode w_hal_i2c_acquire_ownership(uint8_t channel)
+{
+    if (channel != I2C1_SHARED_CHANNEL)
+    {
+        i2c_channel[channel].owned = true;
+        return wHalErrorCode::NO_ERROR;
+    }
+
+    if (i2c_channel[channel].owned)
+    {
+        return wHalErrorCode::BUSY;
+    }
+
+    wHalErrorCode sema_error = wHalErrorCode::BUSY;
+    for (uint32_t attempt = 0; attempt < I2C1_LOCK_MAX_RETRIES; attempt++)
+    {
+        sema_error = w_hal_system_get_semaphore(I2C1_SEMAPHORE_INDEX);
+        if (sema_error == wHalErrorCode::NO_ERROR)
+        {
+            break;
+        }
+        w_hal_system_delay_us(I2C1_LOCK_POLL_DELAY_US);
+    }
+
+    if (sema_error != wHalErrorCode::NO_ERROR)
+    {
+        LOG_MSG_WITH_ARGS(TraceFile::W_HAL_I2C_CPP,
+                          "Failed to acquire semaphore for I2C channel %d\n",
+                          channel);
+        return wHalErrorCode::BUSY;
+    }
+
+    i2c_channel[channel].owned = true;
+    return wHalErrorCode::NO_ERROR;
+}
+
+/**
+ * @brief Release cross-core ownership for shared I2C1 channel
+ *
+ * @param channel I2C channel
+ */
+static void w_hal_i2c_release_ownership(uint8_t channel)
+{
+    if (channel != I2C1_SHARED_CHANNEL)
+    {
+        i2c_channel[channel].owned = false;
+        return;
+    }
+
+    if (i2c_channel[channel].owned)
+    {
+        i2c_channel[channel].owned = false;
+        w_hal_system_free_semaphore(I2C1_SEMAPHORE_INDEX);
+    }
+}
 
 extern "C" void WHAL_ISR_ATTR I2C0_IRQHandler(void)
 {
@@ -44,7 +131,10 @@ extern "C" void WHAL_ISR_ATTR I2C0_IRQHandler(void)
 
 extern "C" void WHAL_ISR_ATTR I2C1_IRQHandler(void)
 {
-    MXC_I2C_AsyncHandler(MXC_I2C1);
+    if (i2c_channel[I2C1_SHARED_CHANNEL].owned)
+    {
+        MXC_I2C_AsyncHandler(MXC_I2C1);
+    }
 }
 
 extern "C" void WHAL_ISR_ATTR I2C2_IRQHandler(void)
@@ -73,13 +163,35 @@ wHalErrorCode w_hal_i2c_init(uint8_t       channel,
         return wHalErrorCode::NOT_IMPLEMENTED;
     }
 
-    mxc_i2c_regs_t *p_i2c_regs = MXC_I2C_GET_I2C(channel);
+    wHalErrorCode lock_error = w_hal_i2c_acquire_ownership(channel);
+    if (lock_error != wHalErrorCode::NO_ERROR)
+    {
+        return lock_error;
+    }
 
-    int             error =
-        MXC_I2C_Init(p_i2c_regs, mode == whal_i2c_mode::MASTER, slave_address);
+    mxc_i2c_regs_t *p_i2c_regs = MXC_I2C_GET_I2C(channel);
+    const uint32_t  max_attempts =
+        (channel == I2C1_SHARED_CHANNEL) ? I2C1_INIT_MAX_ATTEMPTS : 1;
+
+    int error = E_NO_ERROR;
+    for (uint32_t attempt = 0; attempt < max_attempts; attempt++)
+    {
+        error = MXC_I2C_Init(p_i2c_regs,
+                             mode == whal_i2c_mode::MASTER,
+                             slave_address);
+        if (error == E_NO_ERROR)
+        {
+            break;
+        }
+        if ((attempt + 1) < max_attempts)
+        {
+            w_hal_system_delay_ms(I2C1_INIT_RETRY_DELAY_MS);
+        }
+    }
 
     if (error != E_NO_ERROR)
     {
+        w_hal_i2c_release_ownership(channel);
         LOG_MSG_WITH_ARGS(TraceFile::W_HAL_I2C_CPP,
                           "Failed I2C init on channel %d with error 0x%x\n",
                           channel,
@@ -91,16 +203,19 @@ wHalErrorCode w_hal_i2c_init(uint8_t       channel,
     {
         case 0:
         {
+            NVIC_ClearPendingIRQ(I2C0_IRQn);
             NVIC_EnableIRQ(I2C0_IRQn);
             break;
         }
         case 1:
         {
+            NVIC_ClearPendingIRQ(I2C1_IRQn);
             NVIC_EnableIRQ(I2C1_IRQn);
             break;
         }
         case 2:
         {
+            NVIC_ClearPendingIRQ(I2C2_IRQn);
             NVIC_EnableIRQ(I2C2_IRQn);
             break;
         }
@@ -130,9 +245,74 @@ wHalErrorCode w_hal_i2c_init(uint8_t       channel,
  */
 wHalErrorCode w_hal_i2c_teardown(uint8_t channel)
 {
+    if ((channel == I2C1_SHARED_CHANNEL) && !i2c_channel[channel].owned)
+    {
+        return wHalErrorCode::I2C_TEARDOWN_FAILED;
+    }
+
     mxc_i2c_regs_t *p_i2c_regs = MXC_I2C_GET_I2C(channel);
 
-    int             error      = MXC_I2C_Shutdown(p_i2c_regs);
+    // Wait for any active asynchronous transaction to finish before shutdown
+    for (uint32_t retry = 0; w_hal_i2c_is_transaction_active(channel) &&
+                             (retry < I2C_TEARDOWN_MAX_RETRIES);
+         retry++)
+    {
+        w_hal_system_delay_us(I2C_TEARDOWN_POLL_DELAY_US);
+    }
+
+    if (w_hal_i2c_is_transaction_active(channel))
+    {
+        p_i2c_regs->inten0 = 0;
+        p_i2c_regs->inten1 = 0;
+    }
+
+    // Ensure any pending START/RESTART/STOP or bus activity has completed
+    for (uint32_t retry = 0; retry < I2C_TEARDOWN_MAX_RETRIES; retry++)
+    {
+        const bool mstctrl_busy =
+            (p_i2c_regs->mstctrl &
+             (MXC_F_I2C_MSTCTRL_START | MXC_F_I2C_MSTCTRL_RESTART |
+              MXC_F_I2C_MSTCTRL_STOP)) != 0;
+        const bool bus_busy = (p_i2c_regs->status & MXC_F_I2C_STATUS_BUSY) != 0;
+        if (!mstctrl_busy && !bus_busy)
+        {
+            break;
+        }
+        w_hal_system_delay_us(I2C_TEARDOWN_POLL_DELAY_US);
+    }
+
+    switch (channel)
+    {
+        case 0:
+        {
+            NVIC_DisableIRQ(I2C0_IRQn);
+            NVIC_ClearPendingIRQ(I2C0_IRQn);
+            break;
+        }
+        case 1:
+        {
+            NVIC_DisableIRQ(I2C1_IRQn);
+            NVIC_ClearPendingIRQ(I2C1_IRQn);
+            break;
+        }
+        case 2:
+        {
+            NVIC_DisableIRQ(I2C2_IRQn);
+            NVIC_ClearPendingIRQ(I2C2_IRQn);
+            break;
+        }
+        default:
+        {
+            SYSTEM_ASSERT_TRUE(false);
+            break;
+        }
+    }
+
+    i2c_channel[channel].state = i2c_state_t::NONE;
+
+    int error                  = MXC_I2C_Shutdown(p_i2c_regs);
+
+    w_hal_i2c_release_ownership(channel);
 
     if (error != E_NO_ERROR)
     {
@@ -141,30 +321,6 @@ wHalErrorCode w_hal_i2c_teardown(uint8_t channel)
                           channel,
                           error);
         return wHalErrorCode::I2C_TEARDOWN_FAILED;
-    }
-
-    switch (channel)
-    {
-        case 0:
-        {
-            NVIC_DisableIRQ(I2C0_IRQn);
-            break;
-        }
-        case 1:
-        {
-            NVIC_DisableIRQ(I2C1_IRQn);
-            break;
-        }
-        case 2:
-        {
-            NVIC_DisableIRQ(I2C2_IRQn);
-            break;
-        }
-        default:
-        {
-            SYSTEM_ASSERT_TRUE(false);
-            break;
-        }
     }
 
     return wHalErrorCode::NO_ERROR;
@@ -226,6 +382,12 @@ wHalErrorCode w_hal_i2c_write_read_data(uint8_t        channel,
 {
     wHalErrorCode fail_error;
 
+    if ((channel == I2C1_SHARED_CHANNEL) && !i2c_channel[channel].owned)
+    {
+        return (read_length > 0) ? wHalErrorCode::I2C_READ_FAILED :
+                                   wHalErrorCode::I2C_WRITE_FAILED;
+    }
+
     if (i2c_channel[channel].state != i2c_state_t::NONE)
     {
         return wHalErrorCode::BUSY;
@@ -282,11 +444,13 @@ wHalErrorCode w_hal_i2c_write_read_data(uint8_t        channel,
     }
     else
     {
+        i2c_channel[channel].state = i2c_state_t::NONE;
         return wHalErrorCode::NOT_IMPLEMENTED;
     }
 
     if (error != 0)
     {
+        i2c_channel[channel].state = i2c_state_t::NONE;
         if ((error == E_BUSY) || (error == E_NONE_AVAIL))
         {
             fail_error = wHalErrorCode::BUSY;

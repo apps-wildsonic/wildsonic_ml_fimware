@@ -34,7 +34,6 @@ static const uint32_t       STACK_GUARD_VALUES[] = {0xDEADFEED,
                                               0x22334455,
                                               0x66778899,
                                               0xFEEDDEAD};
-
 #if __CORE__ == CORE_0
 
 // Keep track of the state of the LEDs set by the app layer even when the LEDs
@@ -418,6 +417,30 @@ time_t w_hal_system_get_last_led_button_press_time()
     return led_status_button_pressed_time;
 #else
     return (time_t)0;
+#endif
+}
+
+/**
+ * @brief Check if the LED status button is currently being held down
+ *        and has been held for at least the specified number of seconds.
+ *
+ * @param seconds minimum hold duration to check
+ * @return true if button is physically pressed AND held >= seconds
+ */
+bool w_hal_system_is_button_held_for(uint32_t seconds)
+{
+#if (__CORE__ == BLE_CORE) && (BOARD_REVISION >= 5)
+    if (!PB_Get(0))
+    {
+        // Button is not currently pressed
+        return false;
+    }
+    time_t now      = w_hal_rtc_get_time();
+    time_t held_for = now - led_status_button_pressed_time;
+    return (held_for >= static_cast<time_t>(seconds));
+#else
+    (void)seconds;
+    return false;
 #endif
 }
 
