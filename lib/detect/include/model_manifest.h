@@ -33,7 +33,7 @@ extern "C"
 #endif
 
 #define MODEL_NAME              "wildsonicnet_s"
-#define MODEL_VERSION            2u /* a3e retrain, wildsonic_train/store/edge/a3e */
+#define MODEL_VERSION            3u /* f0 field-trained retrain, wildsonic_train/store/edge/f0 */
 /* TODO: compute a real CRC32 over weights.h's packed weight bytes at
  * packaging time and fill this in; 0 disables the CRC check (KAT self-test
  * below is still mandatory and is the primary trust gate). */

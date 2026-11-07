@@ -35,6 +35,10 @@ void DetectTask::initialize(queues_info_t &queues_info)
     m_p_detect_response_queue = &queues_info.detect_response_queue;
 
     m_detect_enabled = (w_hal_cnn_init() == DetectInitResult::OK);
+    if (m_detect_enabled)
+    {
+        w_hal_cnn_begin_window(); // reset PCM store + zero CNN input before window 1
+    }
 }
 
 /**
@@ -260,6 +264,7 @@ void DetectTask::advance_detection_window()
     m_frontend_active    = false;
     m_cnn_started         = false;
     m_window_samples_fed  = 0;
+    w_hal_cnn_begin_window(); // reset PCM store + zero CNN input for the next window
 }
 
 /**
