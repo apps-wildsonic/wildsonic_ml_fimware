@@ -37,17 +37,17 @@ struct i2c_channel_tracker_t
 
 static i2c_channel_tracker_t i2c_channel[MXC_I2C_INSTANCES];
 
-extern "C" void __attribute__((interrupt("machine"))) I2C0_IRQHandler(void)
+extern "C" void WHAL_ISR_ATTR I2C0_IRQHandler(void)
 {
     MXC_I2C_AsyncHandler(MXC_I2C0);
 }
 
-extern "C" void __attribute__((interrupt("machine"))) I2C1_IRQHandler(void)
+extern "C" void WHAL_ISR_ATTR I2C1_IRQHandler(void)
 {
     MXC_I2C_AsyncHandler(MXC_I2C1);
 }
 
-extern "C" void __attribute__((interrupt("machine"))) I2C2_IRQHandler(void)
+extern "C" void WHAL_ISR_ATTR I2C2_IRQHandler(void)
 {
     MXC_I2C_AsyncHandler(MXC_I2C2);
 }

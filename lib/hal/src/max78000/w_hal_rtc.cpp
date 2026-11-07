@@ -37,7 +37,7 @@ static uint32_t *         p_current_time_update = nullptr;
  * Real-time clock Interrupt handler
  *
  */
-extern "C" void __attribute__((interrupt("machine"))) RTC_IRQHandler(void)
+extern "C" void WHAL_ISR_ATTR RTC_IRQHandler(void)
 {
     int flags = MXC_RTC_GetFlags();
 

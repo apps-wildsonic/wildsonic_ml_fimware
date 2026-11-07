@@ -1,6 +1,8 @@
 #ifndef LIB_HAL_W_HAL_ERROR_CODE_HPP
 #define LIB_HAL_W_HAL_ERROR_CODE_HPP
 
+#include "w_hal_common.hpp"
+
 #include <stdint.h>
 enum class wHalErrorCode : uint32_t
 {

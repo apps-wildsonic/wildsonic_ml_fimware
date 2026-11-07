@@ -810,10 +810,8 @@ void StorageTask::setup_current_time()
                                                     .time_nanoseconds = 0};
     w_hal_rtc_time_st       latest_folder_time             = {.time_seconds     = 0,
                                             .time_nanoseconds = 0};
-    w_hal_rtc_time_delta_st latest_file_duration_in_root   = {.seconds     = 0,
-                                                            .nanoseconds = 0};
-    w_hal_rtc_time_delta_st latest_file_duration_in_folder = {.seconds     = 0,
-                                                              .nanoseconds = 0};
+    w_hal_rtc_time_delta_st latest_file_duration_in_root(0, 0);
+    w_hal_rtc_time_delta_st latest_file_duration_in_folder(0, 0);
     uint32_t                file_size                      = 0;
 
     wHalErrorCode           error_code =
@@ -1007,8 +1005,7 @@ void StorageTask::setup_current_time()
                       m_folder_name);
 
     // Compare latest file time in root and folder
-    w_hal_rtc_time_delta_st latest_file_duration     = {.seconds     = 0,
-                                                    .nanoseconds = 0};
+    w_hal_rtc_time_delta_st latest_file_duration(0, 0);
     bool                    is_latest_time_from_file = false;
     m_current_time.time_nanoseconds                  = 0;
     if ((latest_file_time_in_root > latest_file_time_in_folder) &&

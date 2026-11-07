@@ -18,7 +18,7 @@
         "MAXIM_PATH": "${config:MAXIM_PATH}"
     },
     "target": "MAX78000",
-    "board": "WS_Rev1",
+    "board": "FTHR_RevA",
     "project_name": "${workspaceFolderBasename}",
     "sim_program_file": "build/out/SIM/SIM.out",
     "manufacture_program_file": "build/out/max78000/max78000-manufacture.elf",
@@ -33,8 +33,8 @@
     "RV_OCD_target_file": "${config:target}_riscv.cfg",
     "v_Arm_GCC": "10.3",
     "v_xPack_GCC": "10.2.0-1.2",
-    "OCD_path": "${config:MAXIM_PATH}/Tools/OpenOCD",
-    "ARM_GCC_path": "${config:MAXIM_PATH}/Tools/GNUTools/${config:v_Arm_GCC}",
-    "xPack_GCC_path": "${config:MAXIM_PATH}/Tools/xPack/riscv-none-embed-gcc/${config:v_xPack_GCC}",
-    "Make_path": "${config:MAXIM_PATH}/Tools/MSYS2/usr/bin",
+    "OCD_path": "${env:HOME}/.local/opt/openocd",
+    "ARM_GCC_path": "${env:HOME}/.local",
+    "xPack_GCC_path": "${env:HOME}/.local",
+    "Make_path": "/usr/bin",
 }

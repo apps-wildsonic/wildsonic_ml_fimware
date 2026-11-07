@@ -111,7 +111,7 @@ static void                       console_handler()
     }
 }
 
-extern "C" void __attribute__((interrupt("machine"))) UART0_IRQHandler(void)
+extern "C" void WHAL_ISR_ATTR UART0_IRQHandler(void)
 {
 #if CONSOLE_UART == 0
     console_handler();
@@ -120,7 +120,7 @@ extern "C" void __attribute__((interrupt("machine"))) UART0_IRQHandler(void)
 #endif
 }
 
-extern "C" void __attribute__((interrupt("machine"))) UART1_IRQHandler(void)
+extern "C" void WHAL_ISR_ATTR UART1_IRQHandler(void)
 {
 #if CONSOLE_UART == 1
     console_handler();
@@ -129,7 +129,7 @@ extern "C" void __attribute__((interrupt("machine"))) UART1_IRQHandler(void)
 #endif
 }
 
-extern "C" void __attribute__((interrupt("machine"))) UART2_IRQHandler(void)
+extern "C" void WHAL_ISR_ATTR UART2_IRQHandler(void)
 {
 #if CONSOLE_UART == 2
     console_handler();
@@ -138,7 +138,7 @@ extern "C" void __attribute__((interrupt("machine"))) UART2_IRQHandler(void)
 #endif
 }
 
-extern "C" void __attribute__((interrupt("machine"))) UART3_IRQHandler(void)
+extern "C" void WHAL_ISR_ATTR UART3_IRQHandler(void)
 {
 #if CONSOLE_UART == 3
     console_handler();

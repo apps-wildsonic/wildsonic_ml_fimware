@@ -537,7 +537,7 @@ static void w_hal_i2s_get_buffer_to_fill(uint8_t *&p_buffer, uint32_t &size)
 
 #endif // USE_DMA
 
-extern "C" void __attribute__((interrupt("machine"))) I2S_IRQHandler(void)
+extern "C" void WHAL_ISR_ATTR I2S_IRQHandler(void)
 {
     // Get flags and clear them
     uint32_t flags = MXC_I2S->intfl;

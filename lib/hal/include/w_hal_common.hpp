@@ -1,6 +1,12 @@
 #ifndef LIB_HAL_INCLUDE_W_HAL_COMMON_HPP
 #define LIB_HAL_INCLUDE_W_HAL_COMMON_HPP
 
+#if defined(__riscv)
+#define WHAL_ISR_ATTR __attribute__((interrupt("machine")))
+#else
+#define WHAL_ISR_ATTR
+#endif
+
 /**
  * @brief The list of UART Parity options supported
  */

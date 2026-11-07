@@ -339,7 +339,7 @@ ifeq "$(RISCV_CORE)$(BOOT)" ""
 DETECT_FOLDER=$(CURDIR)/../lib/detect/src/
 override PROJ_FOLDERS+=$(DETECT_FOLDER)
 override PROJ_INCLUDES+=-I$(CURDIR)/../lib/detect/include/
-override PROJ_CXX_FILES+=$(wildcard $(DETECT_FOLDER)*.c) $(wildcard $(DETECT_FOLDER)*.cpp)
+override PROJ_CXX_FILES+=$(wildcard $(DETECT_FOLDER)*.c) $(wildcard $(DETECT_FOLDER)*.cpp) $(wildcard $(DETECT_FOLDER)*.S)
 IPATH=$(PROJ_INCLUDES:-I%=%)
 # Precompiled CMSIS-DSP (mel_frontend.c's arm_rfft_fast_f32 FFT).
 override PROJ_LDFLAGS+=-L$(CMSIS_ROOT)/Lib/GCC
@@ -365,10 +365,10 @@ HEAP_SIZE=16
 
 ifneq "$(BOOT)" ""
 BUILD_DIR=$(CURDIR)/out/$(TARGET)/$(TARGET).boot
-PROJECT=$(TARGET).boot
+PROJECT=$(TARGET_LC).boot
 else
 BUILD_DIR=$(CURDIR)/out/$(TARGET)/$(TARGET).$(CORE)
-PROJECT=$(TARGET).$(CORE)
+PROJECT=$(TARGET_LC).$(CORE)
 endif
 
 $(TARGET).boot: all

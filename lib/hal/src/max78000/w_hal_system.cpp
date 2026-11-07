@@ -24,7 +24,7 @@
 #include <cstring>
 #include <time.h>
 
-extern volatile void const *__StackLimit;  // Defined in linker file
+extern "C" uint32_t         __StackLimit[]; // Defined in linker file
 
 static const uint32_t       STACK_GUARD_VALUES[] = {0xDEADFEED,
                                               0x01234567,
@@ -51,22 +51,22 @@ static time_t led_status_button_pressed_time; // Time when button was pressed
 static void set_activity_led(bool on);
 static void set_power_led(bool on);
 
-extern "C" void __attribute__((interrupt("machine"))) DMA0_IRQHandler(void)
+extern "C" void WHAL_ISR_ATTR DMA0_IRQHandler(void)
 {
     MXC_DMA_Handler();
 }
 
-extern "C" void __attribute__((interrupt("machine"))) DMA1_IRQHandler(void)
+extern "C" void WHAL_ISR_ATTR DMA1_IRQHandler(void)
 {
     MXC_DMA_Handler();
 }
 
-extern "C" void __attribute__((interrupt("machine"))) DMA2_IRQHandler(void)
+extern "C" void WHAL_ISR_ATTR DMA2_IRQHandler(void)
 {
     MXC_DMA_Handler();
 }
 
-extern "C" void __attribute__((interrupt("machine"))) DMA3_IRQHandler(void)
+extern "C" void WHAL_ISR_ATTR DMA3_IRQHandler(void)
 {
     MXC_DMA_Handler();
 }
@@ -262,8 +262,7 @@ wHalErrorCode w_hal_system_init(DeviceConfig::config_page_st &device_config,
     // Initialize stack guard region to a known value
     // The stack guard is located at the bottom of the stack
     // and is 32 bytes long
-    uint32_t *stack_guard =
-        reinterpret_cast<uint32_t *>(const_cast<void **>(&__StackLimit));
+    uint32_t *stack_guard = __StackLimit;
     memcpy(stack_guard, STACK_GUARD_VALUES, sizeof(STACK_GUARD_VALUES));
 
     return error;
@@ -341,16 +340,10 @@ wHalErrorCode w_hal_system_last_init()
  */
 void w_hal_system_check_stack_guard()
 {
-    // Disable warning for stringop overflow
-    // This is a false positive as the stack guard is 32 bytes long
-#pragma GCC diagnostic push
-#pragma GCC diagnostic ignored "-Wstringop-overflow"
-    uint32_t *stack_guard =
-        reinterpret_cast<uint32_t *>(const_cast<void **>(&__StackLimit));
+    uint32_t *stack_guard = __StackLimit;
     int compare =
         memcmp(stack_guard, STACK_GUARD_VALUES, sizeof(STACK_GUARD_VALUES));
     SYSTEM_ASSERT_EQUAL(compare, 0);
-#pragma GCC diagnostic pop
 }
 
 /**
