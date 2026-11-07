@@ -4,7 +4,7 @@
 
 #include "DetectTask.hpp"
 #include "model_manifest.h" // MODEL_CLIP_SAMPLES / MODEL_N_FRAMES_PADDED - deliberately
-    // not in DetectTask.hpp, see w_hal_cnn.hpp's doc comment
+// not in DetectTask.hpp, see w_hal_cnn.hpp's doc comment
 #include "PredictionLog.hpp"
 #include "shared.hpp"
 #include "trace.hpp"
@@ -51,6 +51,11 @@ void DetectTask::initialize(queues_info_t &queues_info)
     {
         LOG_MSG(TraceFile::DETECT_TASK_CPP,
                 "AI Detection: DISABLED (KAT self-test mismatch)\n");
+    }
+    if (m_detect_enabled)
+    {
+        w_hal_cnn_begin_window(); // reset PCM store + zero CNN input before
+                                  // window 1
     }
 }
 
@@ -284,6 +289,8 @@ void DetectTask::advance_detection_window()
     m_frontend_active    = false;
     m_cnn_started        = false;
     m_window_samples_fed = 0;
+    w_hal_cnn_begin_window(); // reset PCM store + zero CNN input for the next
+                              // window
 }
 
 /**
