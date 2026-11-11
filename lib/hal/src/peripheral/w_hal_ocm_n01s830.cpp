@@ -51,7 +51,7 @@ static const uint32_t      DUAL_DUMMY_CYCLES = 4;
 static const uint32_t      QUAD_DUMMY_CYCLES = 2;
 static const whal_spi_mode spi_mode          = whal_spi_mode::QUAD_HALF_DUPLEX;
 
-const uint32_t             SPI_SRAM_FREQ     = 30000000;
+const uint32_t             SPI_SRAM_FREQ     = 10000000;
 
 /**
  * @brief Off-chip memory information structure

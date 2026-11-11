@@ -114,6 +114,9 @@ class Trace
     // Move the write trace buffer pointer to indicate data has been written
     static void        move_write_trace_buffer_pointer(uint32_t buffer_size);
 
+    // Report log buffer overflow (rate-limited)
+    static void        report_overflow();
+
   private:
     Trace() = default;
 
@@ -447,13 +450,16 @@ inline void Trace::trace_add_entry_to_log(TraceFile trace_file,
                           (space > header_size) ? space - header_size : 0,
                           args...);
 
-    if (bytes_written > space)
+    uint16_t aligned_size =
+        (bytes_written + (sizeof(uint32_t) - 1)) & ~(sizeof(uint32_t) - 1);
+
+    if (aligned_size > space)
     {
         // If the required contiguous space exceeds the end boundary of the
         // log buffer but there is free space from the beginning of the
         // buffer, then use that
-        if ((bytes_written > spaceToWrapAround) &&
-            (bytes_written <= (spaceToLogFull - spaceToWrapAround)))
+        if ((aligned_size > spaceToWrapAround) &&
+            (aligned_size <= (spaceToLogFull - spaceToWrapAround)))
         {
             // Invalidate rest of log buffer
             memset(p_buffer, 0, spaceToWrapAround);
@@ -472,32 +478,31 @@ inline void Trace::trace_add_entry_to_log(TraceFile trace_file,
                                 p_buffer + header_size,
                                 (space > header_size) ? space - header_size : 0,
                                 args...);
+            aligned_size = (bytes_written + (sizeof(uint32_t) - 1)) &
+                           ~(sizeof(uint32_t) - 1);
         }
     }
 
-    if (bytes_written <= space)
+    if (aligned_size <= space)
     {
         // Pad to align to word boundary
-        uint32_t pad_align =
-            sizeof(uint32_t) - (bytes_written & (sizeof(uint32_t) - 1));
-        if (pad_align < sizeof(uint32_t))
+        if (aligned_size > bytes_written)
         {
-            memset(p_buffer + bytes_written, 0, pad_align);
-            bytes_written += pad_align;
+            memset(p_buffer + bytes_written, 0, aligned_size - bytes_written);
         }
 
-        populate_header(p_buffer, bytes_written, trace_file, line_number);
+        populate_header(p_buffer, aligned_size, trace_file, line_number);
 
-        info.log_offset += bytes_written;
+        info.log_offset += aligned_size;
         if (info.log_offset >= LOG_BUFFER_SIZE)
         {
             info.log_offset = 0;
         }
-        info.log_bytes += bytes_written;
+        info.log_bytes += aligned_size;
     }
     else
     {
-        printf("Unable to save last log entry, so skipping...\n");
+        report_overflow();
     }
 }
 

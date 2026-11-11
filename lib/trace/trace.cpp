@@ -4,10 +4,12 @@
 #endif
 #include "w_hal_system.hpp"
 #include <stdint.h>
+#include <stdio.h>
 #include <string.h>
 #include <time.h>
 
 TRACE_SHARED Trace::info_st Trace::info;
+static bool                 s_overflow_warned = false;
 
 /**
  * @brief Initialize trace module
@@ -17,6 +19,7 @@ void                        Trace::initialize()
     info.saved_log_offset = 0;
     info.log_offset       = 0;
     info.log_bytes        = 0;
+    s_overflow_warned     = false;
 }
 
 /**
@@ -131,6 +134,19 @@ void Trace::move_write_trace_buffer_pointer(uint32_t buffer_size)
         info.saved_log_offset -= LOG_BUFFER_SIZE;
     }
     info.log_bytes -= buffer_size;
+    s_overflow_warned = false;
 
     unlock();
+}
+
+/**
+ * @brief Report log buffer overflow (rate-limited to once per overflow event)
+ */
+void Trace::report_overflow()
+{
+    if (!s_overflow_warned)
+    {
+        printf("Unable to save last log entry, so skipping...\n");
+        s_overflow_warned = true;
+    }
 }

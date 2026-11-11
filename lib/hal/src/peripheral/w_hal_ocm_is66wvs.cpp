@@ -65,7 +65,7 @@ static const uint8_t       MANUFACTURER_ID        = 0x9D; // ISSI
 static const uint8_t       KNOWN_GOOD_DIE_PASS    = 0x5D;
 static const uint8_t READ_ID_ADDRESS_DUMMY_CYCLES = 24; // One cycle per bit
 
-const uint32_t       SPI_SRAM_FREQ                = 30000000;
+const uint32_t       SPI_SRAM_FREQ                = 10000000;
 
 /**
  * @brief Read ID Structure (in order of how it is read on the data lines)

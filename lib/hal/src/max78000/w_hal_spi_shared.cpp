@@ -8,6 +8,8 @@
 #include "diskio.h"
 #include "spi.h"
 
+extern __attribute__((weak)) const uint32_t SPI_SRAM_FREQ = 10000000;
+
 /**
  * @brief SPI baton owner enum
  */
@@ -55,8 +57,8 @@ wHalErrorCode w_hal_spi_shared_initialize()
  * @param owner baton owner
  * @return wHalErrorCode BUSY if baton cannot be awarded, NO_ERROR otherwise
  */
-wHalErrorCode w_hal_spi_shared_request_baton(uint32_t          spi,
-                                             spi_baton_owner_t owner)
+static wHalErrorCode w_hal_spi_shared_request_baton(uint32_t          spi,
+                                                    spi_baton_owner_t owner)
 {
     SYSTEM_ASSERT_EQUAL(spi, 1);
 
@@ -77,54 +79,6 @@ wHalErrorCode w_hal_spi_shared_request_baton(uint32_t          spi,
         spi_request_baton_mask[spi] |= 1u << static_cast<uint32_t>(owner);
         return wHalErrorCode::BUSY;
     }
-}
-
-/**
- * @brief Release spi baton after baton owner has finished using it
- *
- * @param spi spi index
- * @param owner baton owner
- * @return wHalErrorCode BUSY if baton cannot be awarded, NO_ERROR otherwise
- */
-static wHalErrorCode w_hal_spi_shared_release_baton(uint32_t          spi,
-                                                    spi_baton_owner_t owner)
-{
-    SYSTEM_ASSERT_EQUAL(spi, 1);
-
-    if (spi_baton[spi] == owner)
-    {
-        spi_request_baton_mask[spi] &= ~(1u << static_cast<uint32_t>(owner));
-        spi_baton[spi] = spi_baton_owner_t::NONE;
-    }
-    else
-    {
-        if (spi_baton[spi] == spi_baton_owner_t::NONE)
-        {
-            return wHalErrorCode::NO_ERROR;
-        }
-        else
-        {
-            return wHalErrorCode::BUSY;
-        }
-    }
-
-    if (spi_request_baton_mask[spi] != 0)
-    {
-        for (owner = spi_baton_owner_t::NONE;
-             owner != spi_baton_owner_t::NUM_OWNERS;
-             owner = static_cast<spi_baton_owner_t>(
-                 static_cast<uint32_t>(owner) + 1))
-        {
-            if (spi_request_baton_mask[spi] &
-                (1u << static_cast<uint32_t>(owner)))
-            {
-                w_hal_spi_shared_request_baton(spi, owner);
-                break;
-            }
-        }
-    }
-
-    return wHalErrorCode::NO_ERROR;
 }
 
 /**
@@ -175,6 +129,61 @@ wHalErrorCode w_hal_spi_shared_request_baton_for_sd_card()
 }
 
 /**
+ * @brief Release spi baton after baton owner has finished using it
+ *
+ * @param spi spi index
+ * @param owner baton owner
+ * @return wHalErrorCode BUSY if baton cannot be awarded, NO_ERROR otherwise
+ */
+static wHalErrorCode w_hal_spi_shared_release_baton(uint32_t          spi,
+                                                    spi_baton_owner_t owner)
+{
+    SYSTEM_ASSERT_EQUAL(spi, 1);
+
+    if (spi_baton[spi] == owner)
+    {
+        spi_request_baton_mask[spi] &= ~(1u << static_cast<uint32_t>(owner));
+        spi_baton[spi] = spi_baton_owner_t::NONE;
+    }
+    else
+    {
+        if (spi_baton[spi] == spi_baton_owner_t::NONE)
+        {
+            return wHalErrorCode::NO_ERROR;
+        }
+        else
+        {
+            return wHalErrorCode::BUSY;
+        }
+    }
+
+    if (spi_request_baton_mask[spi] != 0)
+    {
+        for (owner = static_cast<spi_baton_owner_t>(1);
+             owner != spi_baton_owner_t::NUM_OWNERS;
+             owner = static_cast<spi_baton_owner_t>(
+                 static_cast<uint32_t>(owner) + 1))
+        {
+            if (spi_request_baton_mask[spi] &
+                (1u << static_cast<uint32_t>(owner)))
+            {
+                if (owner == spi_baton_owner_t::OCM)
+                {
+                    w_hal_spi_shared_request_baton_for_ocm();
+                }
+                else if (owner == spi_baton_owner_t::SD_CARD)
+                {
+                    w_hal_spi_shared_request_baton_for_sd_card();
+                }
+                break;
+            }
+        }
+    }
+
+    return wHalErrorCode::NO_ERROR;
+}
+
+/**
  * @brief Release spi baton after OCM use
  *
  * @return wHalErrorCode BUSY if baton cannot be released or is not in
@@ -193,14 +202,8 @@ wHalErrorCode w_hal_spi_shared_release_baton_for_ocm()
  */
 wHalErrorCode w_hal_spi_shared_release_baton_for_sd_card()
 {
-    wHalErrorCode error =
-        w_hal_spi_shared_release_baton(1, spi_baton_owner_t::SD_CARD);
+    // Let lower api know baton has been revoked
+    disk_award_spi_baton(false);
 
-    if (error == wHalErrorCode::NO_ERROR)
-    {
-        // Let lower api know baton has been revoked
-        disk_award_spi_baton(false);
-    }
-
-    return error;
+    return w_hal_spi_shared_release_baton(1, spi_baton_owner_t::SD_CARD);
 }
