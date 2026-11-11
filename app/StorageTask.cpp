@@ -350,12 +350,8 @@ bool StorageTask::handle_save_predictions()
                 gmtime_r(&t, &tm_utc);
                 const char *recording =
                     (m_file_tracker.file_handle != nullptr) ? m_file_name : "";
-                const char *name1 = (rec.top1_id < MODEL_NUM_CLASSES) ?
-                                        MODEL_CLASS_LABELS[rec.top1_id] :
-                                        "?";
-                const char *name2 = (rec.top2_id < MODEL_NUM_CLASSES) ?
-                                        MODEL_CLASS_LABELS[rec.top2_id] :
-                                        "?";
+                const char *name1 = model_class_label(rec.top1_id);
+                const char *name2 = model_class_label(rec.top2_id);
                 int n = snprintf(m_pred_buffer + m_pred_length,
                                  sizeof(m_pred_buffer) - m_pred_length,
                                  "%lu,%04d-%02d-%02dT%02d:%02d:%02dZ,%s,%u,%s,%u,"

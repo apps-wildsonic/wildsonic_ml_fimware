@@ -37,4 +37,5 @@
     "ARM_GCC_path": "${env:HOME}/.local",
     "xPack_GCC_path": "${env:HOME}/.local",
     "Make_path": "/usr/bin",
+    "terminal.integrated.stickyScroll.enabled": false,
 }

@@ -196,7 +196,7 @@ endif
 
 ifeq "$(BOARD)" "WS_Rev1"
 ifeq "$(I2S_PERIPHERAL)" ""
-I2S_PERIPHERAL=sgtl5000
+I2S_PERIPHERAL=tlv320aic3204
 endif
 ifeq "$(OCM_PERIPHERAL)" ""
 OCM_PERIPHERAL=is66wvs
@@ -213,7 +213,7 @@ endif
 ifeq "$(BOARD)" "FTHR_RevA"
 ifeq "$(I2S_PERIPHERAL)" ""
 # options: sph0645, max9867, sgtl5000
-I2S_PERIPHERAL=sgtl5000
+I2S_PERIPHERAL=tlv320aic3204
 endif
 ifeq "$(OCM_PERIPHERAL)" ""
 OCM_PERIPHERAL=n01s830

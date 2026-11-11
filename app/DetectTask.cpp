@@ -157,7 +157,7 @@ void DetectTask::accumulate_buffer(buffer_id_t buffer_id, uint16_t length)
  *   stall (and, on the FTHR_RevA dev board's 128KB OCM specifically,
  *   overflow well before one 3s AI window's ~70 buffers accumulate).
  *
- * The real AI accumulation (accumulate_buffer()) is therefore layered
+ * The real AI accumulation (accumulate_buffer()) is therefore layere
  * ADDITIVELY on top of this unchanged cadence: it taps the same buffers
  * for its own independent, longer-timescale 3s window without altering
  * any status this function sends back to AudioTask. Gating storage on a
@@ -263,12 +263,18 @@ void DetectTask::advance_detection_window()
     // CNN accelerator's own hardware timer (TMR0), not a cycle count. One
     // call per ~710ms window, so this doesn't add meaningful log-buffer
     // pressure.
+    const char *top1_name = model_class_label(m_last_result.top1_class_id);
+    const char *top2_name = model_class_label(m_last_result.top2_class_id);
+
     LOG_MSG_WITH_ARGS(
         TraceFile::DETECT_TASK_CPP,
-        "window %lu: top1=%u(%u) top2=%u(%u) cnn_us=%lu\n",
+        "window %lu: top1=%s (id=%u, q8=%u) top2=%s (id=%u, q8=%u) "
+        "cnn_us=%lu\n",
         static_cast<unsigned long>(m_windows_completed),
+        top1_name,
         static_cast<unsigned>(m_last_result.top1_class_id),
         static_cast<unsigned>(m_last_result.top1_confidence_q8),
+        top2_name,
         static_cast<unsigned>(m_last_result.top2_class_id),
         static_cast<unsigned>(m_last_result.top2_confidence_q8),
         static_cast<unsigned long>(m_last_result.cnn_time_cycles));
