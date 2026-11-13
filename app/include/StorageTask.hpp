@@ -385,14 +385,29 @@ class StorageTask :
         SYNC_FILE,
         WAIT_FOR_SYNC_FILE,
     };
-    PredState       m_pred_state;
-    wFileHandle     m_pred_file_handle;
-    char            m_pred_buffer[512]; // CSV text of the batch being written
-    uint32_t        m_pred_length;      // Bytes in m_pred_buffer
-    bool            m_pred_need_header;
+    PredState   m_pred_state;
+    wFileHandle m_pred_file_handle;
+    char        m_pred_buffer[1024]; // CSV text of the batch being written
+    uint32_t    m_pred_length;       // Bytes in m_pred_buffer
+    bool        m_pred_need_header;
 
-    wav_header_t    m_wav_header; // Header for WAV file
-    bool            m_wav_header_written;
+    struct WavFileRecord
+    {
+        char path[FOLDER_NAME_MAX_LENGTH + FILE_NAME_MAX_LENGTH + 4];
+        w_hal_rtc_time_st start_time;
+        w_hal_rtc_time_st end_time;
+        bool              is_open;
+    };
+
+    static constexpr uint32_t WAV_HISTORY_CAPACITY = 16;
+    WavFileRecord             m_wav_history[WAV_HISTORY_CAPACITY];
+    uint32_t                  m_wav_history_count = 0;
+    uint32_t                  m_wav_history_head  = 0;
+    w_hal_rtc_time_st         m_latest_audio_written_time{};
+    w_hal_rtc_time_st         m_wav_file_start_time{};
+
+    wav_header_t              m_wav_header; // Header for WAV file
+    bool                      m_wav_header_written;
 
     char m_folder_name[FOLDER_NAME_MAX_LENGTH + 1]; // Folder name string
     char m_file_name[FILE_NAME_MAX_LENGTH + 1];     // File name string

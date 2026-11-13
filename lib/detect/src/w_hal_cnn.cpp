@@ -388,16 +388,22 @@ void w_hal_cnn_finish(DetectResult &out)
 
     logits_from_output();
 
-    int top1 = MODEL_BACKGROUND_ID;
-    int top2 = MODEL_BACKGROUND_ID;
-    for (int i = 0; i < MODEL_NUM_CLASSES; i++)
+    int top1 = 0;
+    int top2 = 1;
+    if (s_logits[1] > s_logits[0])
+    {
+        top1 = 1;
+        top2 = 0;
+    }
+
+    for (int i = 2; i < MODEL_NUM_CLASSES; i++)
     {
         if (s_logits[i] > s_logits[top1])
         {
             top2 = top1;
             top1 = i;
         }
-        else if (i != top1 && s_logits[i] > s_logits[top2])
+        else if (s_logits[i] > s_logits[top2])
         {
             top2 = i;
         }

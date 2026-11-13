@@ -61,4 +61,5 @@ tools/config_app/dist
 *.log
 app/version.cpp
 loader/version.cpp
-*.spec
+/tests/
+/tests/test_phase1.cpp

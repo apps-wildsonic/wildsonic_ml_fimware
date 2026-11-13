@@ -2,11 +2,11 @@
 
 #include "StorageTask.hpp"
 #include "PredictionLog.hpp"
-#include "model_manifest.h" // MODEL_CLASS_LABELS: id -> species name
 #include "WAVFile.hpp"
 #include "assert.hpp"
 #include "constants.hpp"
 #include "device_config.hpp"
+#include "model_manifest.h" // MODEL_CLASS_LABELS: id -> species name
 #include "shared.hpp"
 #include "trace.hpp"
 #include "w_hal_rtc.hpp"
@@ -21,10 +21,15 @@
 #include <string.h>
 #include <time.h>
 
-const char StorageTask::ROOT_DIR[]          = "/";
+const char        StorageTask::ROOT_DIR[]          = "/";
 
-const char StorageTask::TRACE_FILE_STRING[] = "trace_log.bin";
-static const char PREDICTIONS_FILE_STRING[]    = "predictions.csv";
+const char        StorageTask::TRACE_FILE_STRING[] = "trace_log.bin";
+static const char PREDICTIONS_V2_FILE_STRING[]     = "predictions_v2.csv";
+static const char PREDICTIONS_V2_HEADER[] =
+    "window_id,window_start_utc,window_end_utc,window_samples,"
+    "inference_completed_utc,audio_file_paths,top1_class_id,top1_class_name,"
+    "top1_confidence_q8,top1_confidence_pct,top2_class_id,top2_class_name,"
+    "top2_confidence_q8,top2_confidence_pct,cnn_time_us\n";
 const char StorageTask::FILE_FORMAT_STRING[] =
     "%04d%02d%02d_%02d%02d%02d_%03d.wav";
 const char StorageTask::FILE_NAME_REGEX_FORMAT_STRING[] =
@@ -285,6 +290,35 @@ StorageTask::folder_level_t StorageTask::get_deepest_folder_level()
  * Open (or create) /predictions.csv for appending. Never fatal: if it cannot
  * be opened, predictions are simply not written.
  */
+static void
+format_iso8601_utc(const w_hal_rtc_time_st &time, char *p_dst, size_t dst_size)
+{
+    time_t    t = static_cast<time_t>(time.time_seconds);
+    struct tm tm_utc;
+    gmtime_r(&t, &tm_utc);
+    uint32_t ms = static_cast<uint32_t>(
+        (time.time_nanoseconds + (NSEC_PER_MSEC / 2)) / NSEC_PER_MSEC);
+    if (ms >= 1000)
+    {
+        ms = 999;
+    }
+    snprintf(p_dst,
+             dst_size,
+             "%04d-%02d-%02dT%02d:%02d:%02d.%03luZ",
+             tm_utc.tm_year + 1900,
+             tm_utc.tm_mon + 1,
+             tm_utc.tm_mday,
+             tm_utc.tm_hour,
+             tm_utc.tm_min,
+             tm_utc.tm_sec,
+             static_cast<unsigned long>(ms));
+}
+
+/**
+ * @brief
+ * Open (or create) /predictions_v2.csv for appending. Never fatal: if it cannot
+ * be opened, predictions are simply not written.
+ */
 void StorageTask::setup_predictions_file()
 {
     m_pred_state       = PredState::IDLE;
@@ -292,27 +326,113 @@ void StorageTask::setup_predictions_file()
     m_pred_length      = 0;
     m_pred_need_header = false;
 #ifdef WS_PREDICTIONS_CSV
+    // 1. Check whether predictions_v2.csv already exists without creating it
+    // (f_stat)
+    wHalErrorCode exists_err =
+        w_hal_sd_card_check_exists(PREDICTIONS_V2_FILE_STRING,
+                                   FILE_NAME_MAX_LENGTH);
+
+    bool need_header = false;
+
+    if (exists_err == wHalErrorCode::SD_CARD_FILE_OR_FOLDER_DOES_NOT_EXIST)
+    {
+        // File does not exist yet: fresh file needs header written
+        need_header = true;
+    }
+    else
+    {
+        // File exists: inspect header to avoid mixing incompatible schemas
+        wFileHandle   check_handle = nullptr;
+        wHalErrorCode check_err =
+            w_hal_sd_card_open_file(PREDICTIONS_V2_FILE_STRING,
+                                    FILE_NAME_MAX_LENGTH,
+                                    check_handle);
+        if (check_err == wHalErrorCode::NO_ERROR && check_handle != nullptr)
+        {
+            char     existing_header[sizeof(PREDICTIONS_V2_HEADER) + 8];
+            uint32_t bytes_read = 0;
+            uint32_t header_len =
+                static_cast<uint32_t>(strlen(PREDICTIONS_V2_HEADER));
+            wHalErrorCode read_err =
+                w_hal_sd_card_read_from_file(existing_header,
+                                             header_len,
+                                             bytes_read,
+                                             check_handle);
+            w_hal_sd_card_close_file(check_handle);
+
+            if (read_err == wHalErrorCode::NO_ERROR && bytes_read == 0)
+            {
+                // File exists but is empty (0 bytes): valid empty file, needs
+                // header
+                need_header = true;
+            }
+            else if (read_err == wHalErrorCode::NO_ERROR && bytes_read > 0)
+            {
+                // Compare column names up to the first newline
+                const char *newline_pos = strchr(PREDICTIONS_V2_HEADER, '\n');
+                size_t      cols_len    = newline_pos ?
+                                              static_cast<size_t>(
+                                          newline_pos - PREDICTIONS_V2_HEADER) :
+                                              header_len;
+                if (bytes_read >= cols_len &&
+                    strncmp(existing_header, PREDICTIONS_V2_HEADER, cols_len) ==
+                        0)
+                {
+                    // Existing schema matches! Append to it without re-writing
+                    // header
+                    need_header = false;
+                }
+                else
+                {
+                    // Incompatible schema: remove old/mismatched file and
+                    // create fresh
+                    LOG_MSG(TraceFile::STORAGE_TASK_CPP,
+                            "predictions_v2.csv schema mismatch - creating "
+                            "fresh file with correct header\n");
+                    w_hal_sd_card_delete_file(PREDICTIONS_V2_FILE_STRING,
+                                              FILE_NAME_MAX_LENGTH);
+                    need_header = true;
+                }
+            }
+            else
+            {
+                // Read error: recreate fresh file
+                w_hal_sd_card_delete_file(PREDICTIONS_V2_FILE_STRING,
+                                          FILE_NAME_MAX_LENGTH);
+                need_header = true;
+            }
+        }
+        else
+        {
+            need_header = true;
+        }
+    }
+
+    // 2. Open (or create) file for append
     bool          is_empty = true;
     wHalErrorCode error_code =
-        w_hal_sd_card_open_file_append(PREDICTIONS_FILE_STRING,
+        w_hal_sd_card_open_file_append(PREDICTIONS_V2_FILE_STRING,
                                        FILE_NAME_MAX_LENGTH,
                                        m_pred_file_handle,
                                        is_empty);
     if (error_code != wHalErrorCode::NO_ERROR)
     {
         m_pred_file_handle = nullptr;
-        LOG_MSG_WITH_ARGS(TraceFile::STORAGE_TASK_CPP,
-                          "predictions.csv could not be opened (error %d)\n",
-                          static_cast<int>(error_code));
+        LOG_MSG_WITH_ARGS(
+            TraceFile::STORAGE_TASK_CPP,
+            "WARNING: predictions_v2.csv could not be opened (error %d) - AI "
+            "inference continuing without CSV logging\n",
+            static_cast<int>(error_code));
         return;
     }
-    m_pred_need_header = is_empty;
+
+    m_pred_need_header = need_header || is_empty;
 #endif
 }
 
 /**
  * @brief
- * Append pending detection results to /predictions.csv.
+ * Append pending detection results to /predictions_v2.csv.
  *
  * @return true if SD card work for predictions is in progress
  */
@@ -334,43 +454,205 @@ bool StorageTask::handle_save_predictions()
             m_pred_length = 0;
             if (m_pred_need_header)
             {
-                m_pred_length = static_cast<uint32_t>(snprintf(
-                    m_pred_buffer,
-                    sizeof(m_pred_buffer),
-                    "window,utc_time,recording,top1_id,top1_name,top1_q8,"
-                    "top2_id,top2_name,top2_q8,cnn_us\n"));
+                m_pred_length =
+                    static_cast<uint32_t>(snprintf(m_pred_buffer,
+                                                   sizeof(m_pred_buffer),
+                                                   "%s",
+                                                   PREDICTIONS_V2_HEADER));
             }
 
             PredictionRecord rec;
-            while ((m_pred_length + 200) < sizeof(m_pred_buffer) &&
-                   PredictionLog::pop(rec))
+            while ((m_pred_length + 350) < sizeof(m_pred_buffer) &&
+                   PredictionLog::peek(rec))
             {
-                time_t    t = static_cast<time_t>(rec.utc_seconds);
-                struct tm tm_utc;
-                gmtime_r(&t, &tm_utc);
-                const char *recording =
-                    (m_file_tracker.file_handle != nullptr) ? m_file_name : "";
+                // If audio for this window has not yet been committed to
+                // storage, defer popping this prediction until the audio
+                // buffers are written.
+                const bool audio_not_committed =
+                    (!m_latest_audio_written_time.is_valid() ||
+                     rec.window_end_utc > m_latest_audio_written_time);
+
+                if (audio_not_committed)
+                {
+                    // If the prediction queue is nearly full, do not defer to
+                    // prevent dropping records when audio writing is stalled or
+                    // unavailable.
+                    if (PredictionLog::count() < (PredictionLog::CAPACITY - 2))
+                    {
+                        break;
+                    }
+                }
+
+                PredictionLog::pop(rec);
+
+                // Format timestamps in UTC ISO 8601
+                char start_buf[32];
+                char end_buf[32];
+                char inf_buf[32];
+                format_iso8601_utc(rec.window_start_utc,
+                                   start_buf,
+                                   sizeof(start_buf));
+                format_iso8601_utc(rec.window_end_utc,
+                                   end_buf,
+                                   sizeof(end_buf));
+                format_iso8601_utc(rec.inference_completed_utc,
+                                   inf_buf,
+                                   sizeof(inf_buf));
+
+                // Find contributing WAV file paths from m_wav_history in
+                // chronological order
+                uint32_t matched_indices[WAV_HISTORY_CAPACITY];
+                uint32_t matched_count = 0;
+                for (uint32_t k = 0; k < m_wav_history_count; k++)
+                {
+                    uint32_t i =
+                        (m_wav_history_count < WAV_HISTORY_CAPACITY) ?
+                            k :
+                            (m_wav_history_head + k) % WAV_HISTORY_CAPACITY;
+                    const WavFileRecord &wrec  = m_wav_history[i];
+                    w_hal_rtc_time_st    f_end = wrec.is_open ?
+                                                     m_latest_audio_written_time :
+                                                     wrec.end_time;
+                    if (f_end > wrec.start_time &&
+                        rec.window_start_utc < f_end &&
+                        rec.window_end_utc > wrec.start_time)
+                    {
+                        matched_indices[matched_count++] = i;
+                    }
+                }
+
+                char audio_file_paths[256];
+                char latest_audio_str[32] = "INVALID";
+                if (m_latest_audio_written_time.is_valid())
+                {
+                    format_iso8601_utc(m_latest_audio_written_time,
+                                       latest_audio_str,
+                                       sizeof(latest_audio_str));
+                }
+
+                if (matched_count == 0)
+                {
+                    audio_file_paths[0] = '\0';
+                    LOG_MSG_WITH_ARGS(
+                        TraceFile::STORAGE_TASK_CPP,
+                        "Prediction window %lu [%s to %s]: no WAV file "
+                        "associated (latest audio: %s, history count: %lu)\n",
+                        static_cast<unsigned long>(rec.window),
+                        start_buf,
+                        end_buf,
+                        latest_audio_str,
+                        static_cast<unsigned long>(m_wav_history_count));
+                    for (uint32_t k = 0; k < m_wav_history_count; k++)
+                    {
+                        uint32_t i =
+                            (m_wav_history_count < WAV_HISTORY_CAPACITY) ?
+                                k :
+                                (m_wav_history_head + k) % WAV_HISTORY_CAPACITY;
+                        const WavFileRecord &w = m_wav_history[i];
+                        char                 f_start_str[32], f_end_str[32];
+                        w_hal_rtc_time_st    f_end =
+                            w.is_open ? m_latest_audio_written_time :
+                                           w.end_time;
+                        format_iso8601_utc(w.start_time,
+                                           f_start_str,
+                                           sizeof(f_start_str));
+                        format_iso8601_utc(f_end, f_end_str, sizeof(f_end_str));
+                        LOG_MSG_WITH_ARGS(
+                            TraceFile::STORAGE_TASK_CPP,
+                            "  WAV [%lu] %s: [%s to %s] open=%d\n",
+                            static_cast<unsigned long>(k),
+                            w.path,
+                            f_start_str,
+                            f_end_str,
+                            w.is_open ? 1 : 0);
+                    }
+                }
+                else if (matched_count == 1)
+                {
+                    snprintf(audio_file_paths,
+                             sizeof(audio_file_paths),
+                             "\"[\\\"%s\\\"]\"",
+                             m_wav_history[matched_indices[0]].path);
+                    LOG_MSG_WITH_ARGS(TraceFile::STORAGE_TASK_CPP,
+                                      "Prediction window %lu [%s to %s]: "
+                                      "associated with %s (latest audio: %s)\n",
+                                      static_cast<unsigned long>(rec.window),
+                                      start_buf,
+                                      end_buf,
+                                      audio_file_paths,
+                                      latest_audio_str);
+                }
+                else
+                {
+                    int pos = snprintf(audio_file_paths,
+                                       sizeof(audio_file_paths),
+                                       "\"[\\\"%s\\\"",
+                                       m_wav_history[matched_indices[0]].path);
+                    for (uint32_t m = 1;
+                         m < matched_count && pos > 0 &&
+                         static_cast<size_t>(pos) < sizeof(audio_file_paths);
+                         m++)
+                    {
+                        int n_sub = snprintf(
+                            audio_file_paths + pos,
+                            sizeof(audio_file_paths) - static_cast<size_t>(pos),
+                            ",\\\"%s\\\"",
+                            m_wav_history[matched_indices[m]].path);
+                        if (n_sub > 0)
+                        {
+                            pos += n_sub;
+                        }
+                    }
+                    if (pos > 0 &&
+                        static_cast<size_t>(pos + 2) < sizeof(audio_file_paths))
+                    {
+                        audio_file_paths[pos++] = ']';
+                        audio_file_paths[pos++] = '\"';
+                        audio_file_paths[pos]   = '\0';
+                    }
+                    LOG_MSG_WITH_ARGS(TraceFile::STORAGE_TASK_CPP,
+                                      "Prediction window %lu [%s to %s]: "
+                                      "associated with %s (latest audio: %s)\n",
+                                      static_cast<unsigned long>(rec.window),
+                                      start_buf,
+                                      end_buf,
+                                      audio_file_paths,
+                                      latest_audio_str);
+                }
+
+                // Confidence percentages: Q8 / 256 * 100 using integer
+                // arithmetic
+                uint32_t top1_pct_x100 =
+                    (static_cast<uint32_t>(rec.top1_q8) * 10000u + 128u) / 256u;
+                uint32_t top2_pct_x100 =
+                    (static_cast<uint32_t>(rec.top2_q8) * 10000u + 128u) / 256u;
+
                 const char *name1 = model_class_label(rec.top1_id);
                 const char *name2 = model_class_label(rec.top2_id);
-                int n = snprintf(m_pred_buffer + m_pred_length,
-                                 sizeof(m_pred_buffer) - m_pred_length,
-                                 "%lu,%04d-%02d-%02dT%02d:%02d:%02dZ,%s,%u,%s,%u,"
-                                 "%u,%s,%u,%lu\n",
-                                 static_cast<unsigned long>(rec.window),
-                                 tm_utc.tm_year + 1900,
-                                 tm_utc.tm_mon + 1,
-                                 tm_utc.tm_mday,
-                                 tm_utc.tm_hour,
-                                 tm_utc.tm_min,
-                                 tm_utc.tm_sec,
-                                 recording,
-                                 static_cast<unsigned>(rec.top1_id),
-                                 name1,
-                                 static_cast<unsigned>(rec.top1_q8),
-                                 static_cast<unsigned>(rec.top2_id),
-                                 name2,
-                                 static_cast<unsigned>(rec.top2_q8),
-                                 static_cast<unsigned long>(rec.cnn_us));
+
+                int         n =
+                    snprintf(m_pred_buffer + m_pred_length,
+                             sizeof(m_pred_buffer) - m_pred_length,
+                             "%lu,%s,%s,%lu,%s,%s,%u,%s,%u,%lu.%02lu,%u,%s,%u,%"
+                             "lu.%02lu,%lu\n",
+                             static_cast<unsigned long>(rec.window),
+                             start_buf,
+                             end_buf,
+                             static_cast<unsigned long>(rec.window_samples),
+                             inf_buf,
+                             audio_file_paths,
+                             static_cast<unsigned>(rec.top1_id),
+                             name1,
+                             static_cast<unsigned>(rec.top1_q8),
+                             static_cast<unsigned long>(top1_pct_x100 / 100),
+                             static_cast<unsigned long>(top1_pct_x100 % 100),
+                             static_cast<unsigned>(rec.top2_id),
+                             name2,
+                             static_cast<unsigned>(rec.top2_q8),
+                             static_cast<unsigned long>(top2_pct_x100 / 100),
+                             static_cast<unsigned long>(top2_pct_x100 % 100),
+                             static_cast<unsigned long>(rec.cnn_us));
+
                 if (n <= 0 || static_cast<uint32_t>(n) >=
                                   (sizeof(m_pred_buffer) - m_pred_length))
                 {
@@ -399,7 +681,7 @@ bool StorageTask::handle_save_predictions()
             {
                 // Give up on predictions rather than disturb recording
                 LOG_MSG(TraceFile::STORAGE_TASK_CPP,
-                        "predictions.csv write failed - disabled\n");
+                        "predictions_v2.csv write failed - disabled\n");
                 m_pred_file_handle = nullptr;
                 m_pred_state       = PredState::IDLE;
                 return false;
@@ -800,17 +1082,20 @@ void StorageTask::setup_current_time()
 
     folder_level_t folder_level = static_cast<folder_level_t>(
         static_cast<int>(folder_level_t::NUM_LEVELS) - 1);
-    w_hal_rtc_time_st       latest_file_time_in_root       = {.time_seconds     = 0,
+    w_hal_rtc_time_st       latest_file_time_in_root   = {.time_seconds     = 0,
                                                   .time_nanoseconds = 0};
-    w_hal_rtc_time_st       latest_file_time_in_folder     = {.time_seconds     = 0,
+    w_hal_rtc_time_st       latest_file_time_in_folder = {.time_seconds     = 0,
                                                     .time_nanoseconds = 0};
-    w_hal_rtc_time_st       latest_folder_time             = {.time_seconds     = 0,
+    w_hal_rtc_time_st       latest_folder_time         = {.time_seconds     = 0,
                                             .time_nanoseconds = 0};
     w_hal_rtc_time_delta_st latest_file_duration_in_root(0, 0);
     w_hal_rtc_time_delta_st latest_file_duration_in_folder(0, 0);
-    uint32_t                file_size                      = 0;
+    char          latest_file_name_in_root[FILE_NAME_MAX_LENGTH + 1]   = {0};
+    char          latest_file_name_in_folder[FILE_NAME_MAX_LENGTH + 1] = {0};
+    char          latest_folder_dir_name[FOLDER_NAME_MAX_LENGTH + 1]   = {0};
+    uint32_t      file_size                                            = 0;
 
-    wHalErrorCode           error_code =
+    wHalErrorCode error_code =
         w_hal_sd_card_goto_folder(ROOT_DIR, FOLDER_NAME_MAX_LENGTH);
     SYSTEM_ASSERT_EQUAL(error_code, wHalErrorCode::NO_ERROR);
 
@@ -849,6 +1134,9 @@ void StorageTask::setup_current_time()
                               file_name_length,
                               file_size,
                               latest_file_duration_in_root);
+            strncpy(latest_file_name_in_root,
+                    m_file_name,
+                    FILE_NAME_MAX_LENGTH);
         }
         else
         {
@@ -977,6 +1265,12 @@ void StorageTask::setup_current_time()
                 if (time > latest_file_time_in_folder)
                 {
                     latest_file_time_in_folder = time;
+                    strncpy(latest_file_name_in_folder,
+                            m_file_name,
+                            FILE_NAME_MAX_LENGTH);
+                    strncpy(latest_folder_dir_name,
+                            m_folder_name,
+                            FOLDER_NAME_MAX_LENGTH);
                 }
 
                 get_file_duration(m_file_name,
@@ -1003,6 +1297,7 @@ void StorageTask::setup_current_time()
     // Compare latest file time in root and folder
     w_hal_rtc_time_delta_st latest_file_duration(0, 0);
     bool                    is_latest_time_from_file = false;
+    bool                    latest_from_root         = false;
     m_current_time.time_nanoseconds                  = 0;
     if ((latest_file_time_in_root > latest_file_time_in_folder) &&
         (latest_file_time_in_root > latest_folder_time))
@@ -1010,6 +1305,7 @@ void StorageTask::setup_current_time()
         m_current_time.time_seconds = latest_file_time_in_root;
         latest_file_duration        = latest_file_duration_in_root;
         is_latest_time_from_file    = true;
+        latest_from_root            = true;
     }
     else if (latest_folder_time > 0)
     {
@@ -1018,6 +1314,7 @@ void StorageTask::setup_current_time()
             m_current_time.time_seconds = latest_file_time_in_folder;
             latest_file_duration        = latest_file_duration_in_folder;
             is_latest_time_from_file    = true;
+            latest_from_root            = false;
         }
         else
         {
@@ -1027,6 +1324,45 @@ void StorageTask::setup_current_time()
     else
     {
         w_hal_rtc_get_time(m_current_time);
+    }
+
+    if (is_latest_time_from_file && m_wav_history_count == 0)
+    {
+        uint32_t idx       = m_wav_history_head;
+        m_wav_history_head = (m_wav_history_head + 1) % WAV_HISTORY_CAPACITY;
+        m_wav_history_count++;
+
+        WavFileRecord &wrec = m_wav_history[idx];
+        if (latest_from_root ||
+            m_folder_structure == DeviceConfig::folder_structure_t::FLAT)
+        {
+            snprintf(wrec.path,
+                     sizeof(wrec.path),
+                     "/%s",
+                     latest_from_root ? latest_file_name_in_root :
+                                        latest_file_name_in_folder);
+        }
+        else
+        {
+            snprintf(wrec.path,
+                     sizeof(wrec.path),
+                     "/%s/%s",
+                     latest_folder_dir_name,
+                     latest_file_name_in_folder);
+        }
+        wrec.start_time            = m_current_time;
+        w_hal_rtc_time_st end_time = m_current_time;
+        end_time += latest_file_duration;
+        wrec.end_time               = end_time;
+        wrec.is_open                = false;
+        m_latest_audio_written_time = end_time;
+
+        LOG_MSG_WITH_ARGS(TraceFile::STORAGE_TASK_CPP,
+                          "Discovered existing WAV at startup: %s (start: %ld "
+                          "s, dur: %ld s)\n",
+                          wrec.path,
+                          static_cast<long>(wrec.start_time.time_seconds),
+                          static_cast<long>(latest_file_duration.seconds));
     }
 
     if ((latest_file_time_in_root == 0) && (latest_folder_time == 0) &&
@@ -1239,6 +1575,11 @@ void StorageTask::initialize(queues_info_t &queues_info)
 
     m_current_folder_level = get_deepest_folder_level();
     m_folder_check_state   = folder_check_state_t::FIRST;
+
+    m_wav_history_count    = 0;
+    m_wav_history_head     = 0;
+    m_latest_audio_written_time.invalidate();
+    m_wav_file_start_time.invalidate();
 
     // setup trace file first since current working directory is root now
     setup_trace_log_file();
@@ -1942,6 +2283,9 @@ TaskErrorCode StorageTask::run()
                 m_current_time.time_nanoseconds -= NSEC_PER_SEC;
             }
 
+            // Save actual file start time before m_current_time is moved ahead
+            m_wav_file_start_time = m_current_time;
+
             // Convert using the timezone offset included
             w_hal_rtc_time_st local_time;
             local_time.time_seconds     = m_current_time.time_seconds;
@@ -2058,7 +2402,43 @@ TaskErrorCode StorageTask::run()
             m_file_tracker.bytes_written_in_write_chunk = 0;
             m_file_tracker.bytes_written_in_file        = 0;
 
-            m_request_tracker.state                     = State::WRITE_FILE;
+            // Register this new WAV file in history
+            uint32_t idx                                = m_wav_history_head;
+            m_wav_history_head =
+                (m_wav_history_head + 1) % WAV_HISTORY_CAPACITY;
+            if (m_wav_history_count < WAV_HISTORY_CAPACITY)
+            {
+                m_wav_history_count++;
+            }
+            else
+            {
+                LOG_MSG_WITH_ARGS(
+                    TraceFile::STORAGE_TASK_CPP,
+                    "WAV history ring full (%lu): overwriting oldest entry "
+                    "%s\n",
+                    static_cast<unsigned long>(WAV_HISTORY_CAPACITY),
+                    m_wav_history[idx].path);
+            }
+
+            WavFileRecord &wrec = m_wav_history[idx];
+            if (m_folder_structure == DeviceConfig::folder_structure_t::FLAT)
+            {
+                snprintf(wrec.path, sizeof(wrec.path), "/%s", m_file_name);
+            }
+            else
+            {
+                snprintf(wrec.path,
+                         sizeof(wrec.path),
+                         "/%s/%s",
+                         m_folder_name,
+                         m_file_name);
+            }
+            wrec.start_time             = m_wav_file_start_time;
+            wrec.end_time               = m_wav_file_start_time;
+            wrec.is_open                = true;
+            m_latest_audio_written_time = m_wav_file_start_time;
+
+            m_request_tracker.state     = State::WRITE_FILE;
         }
         // FALL-THROUGH
         case State::WRITE_FILE:
@@ -2346,6 +2726,40 @@ TaskErrorCode StorageTask::run()
             SYSTEM_ASSERT_LT(m_request_tracker.current_offset_in_buffer,
                              BUFFER_SIZE);
 
+            // Update audio end time in active WAV history record
+            if (m_wav_history_count > 0)
+            {
+                uint32_t active_idx =
+                    (m_wav_history_head + WAV_HISTORY_CAPACITY - 1) %
+                    WAV_HISTORY_CAPACITY;
+                WavFileRecord &wrec = m_wav_history[active_idx];
+                if (wrec.is_open &&
+                    m_file_tracker.bytes_written_in_file > sizeof(wav_header_t))
+                {
+                    uint32_t sample_rate =
+                        (m_wav_header.format_subchunk.sample_rate > 0) ?
+                            m_wav_header.format_subchunk.sample_rate :
+                            48000;
+                    uint16_t block_align =
+                        (m_wav_header.format_subchunk.block_align > 0) ?
+                            m_wav_header.format_subchunk.block_align :
+                            static_cast<uint16_t>(sizeof(int16_t));
+                    uint64_t audio_bytes =
+                        m_file_tracker.bytes_written_in_file -
+                        sizeof(wav_header_t);
+                    uint64_t audio_samples = audio_bytes / block_align;
+                    int64_t  dur_sec =
+                        static_cast<int64_t>(audio_samples / sample_rate);
+                    uint32_t dur_nsec =
+                        static_cast<uint32_t>((audio_samples % sample_rate) *
+                                              NSEC_PER_SEC / sample_rate);
+                    w_hal_rtc_time_st cur_end = wrec.start_time;
+                    cur_end += w_hal_rtc_time_delta_st(dur_sec, dur_nsec);
+                    wrec.end_time               = cur_end;
+                    m_latest_audio_written_time = cur_end;
+                }
+            }
+
             w_hal_rtc_time_st current_flush_time;
             w_hal_rtc_get_time(current_flush_time);
 
@@ -2442,7 +2856,15 @@ TaskErrorCode StorageTask::run()
 
             m_file_tracker.file_handle = nullptr;
 
-            m_request_tracker.state    = State::WAIT_FOR_CLOSE_FILE;
+            if (m_wav_history_count > 0)
+            {
+                uint32_t active_idx =
+                    (m_wav_history_head + WAV_HISTORY_CAPACITY - 1) %
+                    WAV_HISTORY_CAPACITY;
+                m_wav_history[active_idx].is_open = false;
+            }
+
+            m_request_tracker.state = State::WAIT_FOR_CLOSE_FILE;
         }
         // FALL-THROUGH
         case State::WAIT_FOR_CLOSE_FILE:
