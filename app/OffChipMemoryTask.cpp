@@ -14,6 +14,9 @@ void OffChipMemoryTask::initialize(queues_info_t &queues_info)
     Task::initialize();
 
     m_read_write                 = true;
+#if defined(WS_Rev1) && (DETECT_CORE == OFF_CHIP_MEMORY_CORE)
+    m_detection_stage_transfer_active = false;
+#endif
 
     m_request_tracker.state      = State::WAIT_FOR_REQUEST;
     m_request_tracker.request_id = INVALID_OCM_MSG_ID;
@@ -57,6 +60,15 @@ TaskErrorCode OffChipMemoryTask::run()
             SYSTEM_ASSERT_EQUAL(m_request_tracker.request_id,
                                 INVALID_OCM_MSG_ID);
 
+#if defined(WS_Rev1) && (DETECT_CORE == OFF_CHIP_MEMORY_CORE)
+            if (shared_glbl.detect_stage_transfer.request_ready)
+            {
+                m_detection_stage_transfer_active = true;
+                m_request_tracker.state = State::HAL_REQUEST;
+                break;
+            }
+#endif
+
             if (m_read_write)
             {
                 // Pop from write queue first
@@ -94,6 +106,38 @@ TaskErrorCode OffChipMemoryTask::run()
         // FALL-THROUGH
         case State::HAL_REQUEST:
         {
+
+#if defined(WS_Rev1) && (DETECT_CORE == OFF_CHIP_MEMORY_CORE)
+            if (m_detection_stage_transfer_active)
+            {
+                detect_stage_transfer_st &transfer =
+                    shared_glbl.detect_stage_transfer;
+                if (transfer.operation == DetectStageOperation::WRITE)
+                {
+                    SYSTEM_ASSERT_FALSE(
+                        is_invalid_buffer(transfer.buffer_id));
+                    error = w_hal_ocm_write_data(
+                        transfer.address,
+                        get_buffer_address(transfer.buffer_id),
+                        transfer.length);
+                    SYSTEM_ASSERT_EQUAL(error,
+                                        wHalErrorCode::OCM_WRITE_IN_PROGRESS);
+                }
+                else
+                {
+                    SYSTEM_ASSERT_EQUAL(transfer.operation,
+                                        DetectStageOperation::READ);
+                    SYSTEM_ASSERT_TRUE(transfer.p_buffer != nullptr);
+                    error = w_hal_ocm_read_data(transfer.address,
+                                                transfer.p_buffer,
+                                                transfer.length);
+                    SYSTEM_ASSERT_EQUAL(error,
+                                        wHalErrorCode::OCM_READ_IN_PROGRESS);
+                }
+                m_request_tracker.state = State::WAIT_FOR_COMPLETION;
+                break;
+            }
+#endif
 
             OCMRequestMsg *p_request =
                 &m_p_ocm_msgs[m_request_tracker.request_id];
@@ -142,6 +186,20 @@ TaskErrorCode OffChipMemoryTask::run()
 
             error = w_hal_ocm_clear_completion_status();
             SYSTEM_ASSERT_EQUAL(error, wHalErrorCode::NO_ERROR);
+
+#if defined(WS_Rev1) && (DETECT_CORE == OFF_CHIP_MEMORY_CORE)
+            if (m_detection_stage_transfer_active)
+            {
+                shared_glbl.detect_stage_transfer.request_ready = false;
+                shared_glbl.detect_stage_transfer.completion_ready = true;
+                shared_glbl.detect_stage_transfer.operation =
+                    DetectStageOperation::NONE;
+                m_detection_stage_transfer_active = false;
+                m_request_tracker.request_id = INVALID_OCM_MSG_ID;
+                m_request_tracker.state = State::WAIT_FOR_REQUEST;
+                break;
+            }
+#endif
 
             OCMRequestMsg *p_request =
                 &m_p_ocm_msgs[m_request_tracker.request_id];

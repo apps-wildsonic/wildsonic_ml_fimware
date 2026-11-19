@@ -32,6 +32,7 @@
 # Executables
 *.elf
 *.exe
+
 *.out
 *.app
 .vscode/

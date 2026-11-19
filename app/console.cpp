@@ -3,6 +3,7 @@
 #include "console.hpp"
 #include "constants.hpp"
 #include "device_config.hpp"
+#include "globals.hpp"
 #include "shared.hpp"
 #include "solar_calculator.hpp"
 #include "version.hpp"
@@ -111,6 +112,7 @@ enum class console_config_cmd_t : uint32_t
     I2C,                     // I2C development command
     RTC_RESET,               // Reset RTC time
     TEST_ALARM,              // Test alarm sequence command
+    AI_BENCHMARK,
     NUM_CMDS                 // Number of Commands
 };
 
@@ -177,7 +179,8 @@ const char *console_cmd_lookup_table[] = {
     "DEFAULT",    // DEFAULT
     "I2C",        // I2C
     "RTCRST",     // RTC_RESET
-    "TEST_ALARM"  // TEST_ALARM
+    "TEST_ALARM", // TEST_ALARM
+    "AIBENCH"     // AI_BENCHMARK
 };
 
 const char *console_cmd_description_table[] = {
@@ -244,7 +247,8 @@ const char *console_cmd_description_table[] = {
     "Sets Default configurations",                             // DEFAULT
     "I2C debugging scan, read/write command",                  // I2C
     "Reset RTC time to 2025-01-01 00:00:00 UTC",               // RTC_RESET
-    "Configure custom/default alarm sequence (GPIO 1.7 + RTC)" // TEST_ALARM
+    "Configure custom/default alarm sequence (GPIO 1.7 + RTC)", // TEST_ALARM
+    "Offline SD AI test: AIBENCH /AI_TEST/MANIFEST.CSV"
 };
 
 // Ensure the length of the string table matches the enum
@@ -4107,6 +4111,12 @@ static void test_alarm_cmd(const char *p_args, const size_t args_length)
  */
 void new_console_command_handler(const char *p_cmd, uint32_t length)
 {
+    if (shared_glbl.offline_bench_active)
+    {
+        printf("AIBENCH is active; normal console commands are paused.\n");
+        return;
+    }
+
     // Skip leading spaces
     while ((length > 0) && isspace(p_cmd[0]))
     {
@@ -4130,6 +4140,31 @@ void new_console_command_handler(const char *p_cmd, uint32_t length)
 
     switch (val)
     {
+        case console_config_cmd_t::AI_BENCHMARK:
+#if (__CORE__ == CORE_0) && (DETECT_CORE == CORE_0) && \
+    (STORAGE_CORE == CORE_0)
+            if (args_length == 0 ||
+                args_length >= sizeof(shared_glbl.offline_bench_manifest))
+            {
+                printf("Usage: AIBENCH /AI_TEST/MANIFEST.CSV\n");
+                break;
+            }
+            if (!glbl.offline_bench_task.is_detect_enabled())
+            {
+                printf("AIBENCH unavailable: model initialization/KAT did not pass.\n");
+                break;
+            }
+            memcpy(shared_glbl.offline_bench_manifest, p_args, args_length);
+            shared_glbl.offline_bench_manifest[args_length] = '\0';
+            shared_glbl.offline_bench_active = true;
+            glbl.task_manager.request_exclusive_run();
+            printf("AIBENCH queued: %s; app tasks will pause, I2S will stop, and device will reboot after the run.\n",
+                   shared_glbl.offline_bench_manifest);
+#else
+            printf("AIBENCH requires CORE_0 AI detection and SD storage.\n");
+#endif
+            break;
+
         // HELP command displays all the commands and arguments
         case console_config_cmd_t::HELP:
             display_console_help();

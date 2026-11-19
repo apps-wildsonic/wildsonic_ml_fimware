@@ -16,6 +16,10 @@ class TaskManager
     // Add task to TaskManager
     void add_task(Task &task, uint32_t weight = 1);
 
+    // Run one registered diagnostic task while all ordinary tasks are paused.
+    void set_exclusive_task(Task &task);
+    void request_exclusive_run();
+
     // Executes tasks indefinitely
     void run_loop();
 
@@ -28,6 +32,9 @@ class TaskManager
     bool                  registration_completed; // Indicates whether
                                                   // registration period has
                                                   // ended
+    Task *                p_exclusive_task;
+    volatile bool         exclusive_requested;
+    bool                  exclusive_active;
 };
 
 #endif // _TASK_MANAGER_HPP

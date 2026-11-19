@@ -16,6 +16,11 @@ extern "C"
 #include "trace.hpp"
 #include "w_hal_rtc.hpp"
 
+#if defined(WS_Rev1) && (DETECT_CORE == OFF_CHIP_MEMORY_CORE)
+static uint8_t s_detect_stage_read_buffer[BUFFER_SIZE]
+    __attribute__((section(".detect_scratch")));
+#endif
+
 /**
  * @brief
  * Set up and initialization for Detect Task
@@ -39,10 +44,21 @@ void DetectTask::initialize(queues_info_t &queues_info)
     m_p_detect_request_queue  = &queues_info.detect_request_queue;
     m_p_detect_response_queue = &queues_info.detect_response_queue;
 
+#if defined(WS_Rev1) && (DETECT_CORE == OFF_CHIP_MEMORY_CORE)
+    shared_glbl.detect_stage_transfer.request_ready = false;
+    shared_glbl.detect_stage_transfer.completion_ready = false;
+    shared_glbl.detect_stage_transfer.operation = DetectStageOperation::NONE;
+    shared_glbl.detect_stage_transfer.buffer_id = INVALID_BUFFER_ID;
+    shared_glbl.detect_stage_transfer.length = 0;
+    shared_glbl.detect_stage_transfer.address = 0;
+    shared_glbl.detect_stage_transfer.p_buffer = nullptr;
+#endif
+
     // 1. Validate device configuration once at initialization
     // Dedicated AI build: Detector Selection setting is IGNORED; AI detection
     // runs ALWAYS ON.
-    // Dedicated AI build: Detector Selection setting is IGNORED; AI detection runs ALWAYS ON.
+    // Dedicated AI build: Detector Selection setting is IGNORED; AI detection
+    // runs ALWAYS ON.
     const DeviceConfig::config_page_st *p_config     = DeviceConfig::p_page;
     bool                                config_valid = false;
     char                                config_status_str[64];
@@ -150,6 +166,32 @@ void DetectTask::initialize(queues_info_t &queues_info)
     if (m_detect_enabled)
     {
         reset_window_accumulation();
+#if defined(WS_Rev1) && (DETECT_CORE == OFF_CHIP_MEMORY_CORE)
+        const uint32_t external_size = shared_glbl.external_memory_size;
+        if (external_size >= DETECT_STAGE_BYTES +
+                                 (NUM_BUFFERS * BUFFER_SIZE))
+        {
+            m_stage_enabled = true;
+            m_stage_base_address = external_size - DETECT_STAGE_BYTES;
+            shared_glbl.detect_stage_transfer.request_ready = false;
+            shared_glbl.detect_stage_transfer.completion_ready = false;
+            shared_glbl.detect_stage_transfer.operation =
+                DetectStageOperation::NONE;
+            shared_glbl.detect_stage_transfer.buffer_id = INVALID_BUFFER_ID;
+            shared_glbl.detect_stage_transfer.length = 0;
+            shared_glbl.detect_stage_transfer.address = 0;
+            shared_glbl.detect_stage_transfer.p_buffer = nullptr;
+            printf("Detection audio staging: %u bytes (%u ms) at OCM offset %lu\n",
+                   static_cast<unsigned>(DETECT_STAGE_BYTES),
+                   static_cast<unsigned>(DETECT_STAGE_BYTES * 1000u /
+                                         (MODEL_SAMPLE_RATE_HZ * 2u)),
+                   static_cast<unsigned long>(m_stage_base_address));
+        }
+        else
+        {
+            printf("Detection audio staging: disabled (external SRAM too small)\n");
+        }
+#endif
     }
 }
 
@@ -177,11 +219,8 @@ void DetectTask::accumulate_buffer(buffer_id_t              buffer_id,
 {
     if (m_frontend_active)
     {
-        // Mid-window-processing "classification-deaf" gap (~710ms,
-        // measured) - this buffer's audio is still recorded normally by
-        // AudioTask/StorageTask; it is simply not fed into a
-        // classification window. See DetectTask.hpp's accumulate_buffer
-        // doc comment.
+        // The production staging path handles buffers while the frontend or
+        // CNN is active. If it is unavailable, retain the legacy behavior.
         return;
     }
 
@@ -215,6 +254,19 @@ void DetectTask::accumulate_buffer(buffer_id_t              buffer_id,
                 static_cast<unsigned>(length));
             reset_window_accumulation();
         }
+        return;
+    }
+
+    accumulate_pcm(p_raw, length, buffer_time);
+}
+
+void DetectTask::accumulate_pcm(const uint8_t *p_raw,
+                                uint16_t        length,
+                                const w_hal_rtc_time_st &buffer_time)
+{
+    if (p_raw == nullptr || length == 0 ||
+        (length % sizeof(int16_t)) != 0 || m_frontend_active)
+    {
         return;
     }
 
@@ -277,6 +329,12 @@ void DetectTask::accumulate_buffer(buffer_id_t              buffer_id,
     }
 
     m_window_samples_fed += offset;
+#if defined(WS_Rev1) && (DETECT_CORE == OFF_CHIP_MEMORY_CORE)
+    if (m_stage_enabled)
+    {
+        m_stage_samples_consumed += offset;
+    }
+#endif
 
     if (m_window_samples_fed >= MODEL_CLIP_SAMPLES)
     {
@@ -292,7 +350,7 @@ void DetectTask::accumulate_buffer(buffer_id_t              buffer_id,
             return;
         }
 
-        LOG_MSG_WITH_ARGS(
+        LOG_MSG_WITH_ARGS_NO_PRINT(
             TraceFile::DETECT_TASK_CPP,
             "Window %lu filled (%lu samples) - running CNN inference...\n",
             static_cast<unsigned long>(m_current_window_id),
@@ -301,6 +359,163 @@ void DetectTask::accumulate_buffer(buffer_id_t              buffer_id,
         m_frontend_step_t = 0;
         m_cnn_started     = false;
     }
+}
+
+bool DetectTask::request_stage_write(buffer_id_t              buffer_id,
+                                     uint16_t                 length,
+                                     const w_hal_rtc_time_st &time,
+                                     detect_request_id_t      response_id,
+                                     MsgStatus                response_status)
+{
+#if defined(WS_Rev1) && (DETECT_CORE == OFF_CHIP_MEMORY_CORE)
+    detect_stage_transfer_st &transfer = shared_glbl.detect_stage_transfer;
+    if (!m_stage_enabled || m_stage_block_count >= DETECT_STAGE_BLOCKS ||
+        m_stage_transfer_pending || transfer.request_ready ||
+        transfer.completion_ready)
+    {
+        if (m_stage_enabled && m_stage_block_count >= DETECT_STAGE_BLOCKS)
+        {
+            ++m_stage_overflow_blocks;
+            m_stage_overflow_samples += length / sizeof(int16_t);
+            m_stage_gap_pending = true;
+            if (m_stage_overflow_blocks == 1 ||
+                (m_stage_overflow_blocks % 10) == 0)
+            {
+                LOG_MSG_WITH_ARGS(
+                    TraceFile::DETECT_TASK_CPP,
+                    "Detection staging overflow: blocks=%lu lost_samples=%lu\n",
+                    static_cast<unsigned long>(m_stage_overflow_blocks),
+                    static_cast<unsigned long>(m_stage_overflow_samples));
+            }
+        }
+        return false;
+    }
+
+    const uint32_t address = m_stage_base_address +
+                             m_stage_write_slot * BUFFER_SIZE;
+    transfer.operation = DetectStageOperation::WRITE;
+    transfer.buffer_id = buffer_id;
+    transfer.length = length;
+    transfer.address = address;
+    transfer.p_buffer = nullptr;
+    transfer.completion_ready = false;
+    m_stage_pending_length = length;
+    m_stage_pending_time = time;
+    m_stage_pending_response_id = response_id;
+    m_stage_pending_response_status = response_status;
+    m_stage_pending_gap_before = m_stage_gap_pending;
+    m_stage_transfer_is_write = true;
+    m_stage_transfer_pending = true;
+    transfer.request_ready = true;
+    return true;
+#else
+    (void)buffer_id;
+    (void)length;
+    (void)time;
+    (void)response_id;
+    (void)response_status;
+    return false;
+#endif
+}
+
+void DetectTask::start_stage_read_if_needed()
+{
+#if defined(WS_Rev1) && (DETECT_CORE == OFF_CHIP_MEMORY_CORE)
+    if (!m_stage_enabled || m_frontend_active || m_stage_block_count == 0 ||
+        m_stage_transfer_pending)
+    {
+        return;
+    }
+
+    detect_stage_transfer_st &transfer = shared_glbl.detect_stage_transfer;
+    if (transfer.request_ready || transfer.completion_ready)
+    {
+        return;
+    }
+
+    const stage_block_st &block = m_stage_blocks[m_stage_read_slot];
+    transfer.operation = DetectStageOperation::READ;
+    transfer.buffer_id = INVALID_BUFFER_ID;
+    transfer.length = block.length;
+    transfer.address = m_stage_base_address +
+                       m_stage_read_slot * BUFFER_SIZE;
+    transfer.p_buffer = s_detect_stage_read_buffer;
+    transfer.completion_ready = false;
+    m_stage_transfer_is_write = false;
+    m_stage_transfer_pending = true;
+    transfer.request_ready = true;
+#endif
+}
+
+void DetectTask::service_stage_transfer()
+{
+#if defined(WS_Rev1) && (DETECT_CORE == OFF_CHIP_MEMORY_CORE)
+    if (!m_stage_enabled || !m_stage_transfer_pending ||
+        !shared_glbl.detect_stage_transfer.completion_ready)
+    {
+        return;
+    }
+
+    shared_glbl.detect_stage_transfer.completion_ready = false;
+    shared_glbl.detect_stage_transfer.p_buffer = nullptr;
+
+    if (m_stage_transfer_is_write)
+    {
+        stage_block_st &block = m_stage_blocks[m_stage_write_slot];
+        block.time = m_stage_pending_time;
+        block.length = m_stage_pending_length;
+        block.gap_before = m_stage_pending_gap_before;
+        m_stage_write_slot = static_cast<uint8_t>(
+            (m_stage_write_slot + 1) % DETECT_STAGE_BLOCKS);
+        ++m_stage_block_count;
+        m_stage_samples_queued +=
+            m_stage_pending_length / sizeof(int16_t);
+        if (m_stage_block_count > m_stage_high_water_blocks)
+        {
+            m_stage_high_water_blocks = m_stage_block_count;
+        }
+        if (m_stage_pending_gap_before)
+        {
+            m_stage_gap_pending = false;
+        }
+
+        if (m_stage_pending_response_id != INVALID_DETECT_MSG_ID)
+        {
+            DetectRequestMsg &request =
+                m_p_detect_msgs[m_stage_pending_response_id];
+            request.set_status(m_stage_pending_response_status);
+            const bool pushed =
+                m_p_detect_response_queue->push(m_stage_pending_response_id);
+            SYSTEM_ASSERT_TRUE(pushed);
+            m_stage_pending_response_id = INVALID_DETECT_MSG_ID;
+        }
+    }
+    else if (m_stage_block_count > 0)
+    {
+        stage_block_st &block = m_stage_blocks[m_stage_read_slot];
+        if (block.gap_before && m_window_samples_fed > 0)
+        {
+            LOG_MSG_WITH_ARGS(
+                TraceFile::DETECT_TASK_CPP,
+                "Detection staging discontinuity: discarding partial window (%lu samples)\n",
+                static_cast<unsigned long>(m_window_samples_fed));
+            reset_window_accumulation();
+        }
+        else if (block.gap_before)
+        {
+            reset_window_accumulation();
+        }
+
+        accumulate_pcm(s_detect_stage_read_buffer,
+                       block.length,
+                       block.time);
+        m_stage_read_slot = static_cast<uint8_t>(
+            (m_stage_read_slot + 1) % DETECT_STAGE_BLOCKS);
+        --m_stage_block_count;
+    }
+
+    m_stage_transfer_pending = false;
+#endif
 }
 
 /**
@@ -322,10 +537,10 @@ void DetectTask::accumulate_buffer(buffer_id_t              buffer_id,
  *   stall (and, on the FTHR_RevA dev board's 128KB OCM specifically,
  *   overflow well before one 3s AI window's ~70 buffers accumulate).
  *
- * The real AI accumulation (accumulate_buffer()) is therefore layered
- * ADDITIVELY on top of this unchanged cadence: it taps the same buffers
- * for its own independent, longer-timescale 3s window without altering
- * any status this function sends back to AudioTask. Gating storage on a
+ * The real AI accumulation is layered on top of this unchanged cadence:
+ * production-board buffers are copied to reserved OCM while the frontend is
+ * busy, then fed into successive 3s windows. The status cadence sent back to
+ * AudioTask stays unchanged. Gating storage on a
  * real verdict (Tiers 2/3, doc/AI_DETECTION_LOW_LEVEL_IMPLEMENTATION.md
  * section 5.2) is a deliberate later change to make here, not an
  * oversight - see that doc before changing the DETECTED constant below.
@@ -335,6 +550,15 @@ void DetectTask::accumulate_buffer(buffer_id_t              buffer_id,
 bool DetectTask::handle_one_queue_message()
 {
     static constexpr uint32_t MAX_TRANSFERS_FOR_DETECTION = 4;
+
+#if defined(WS_Rev1) && (DETECT_CORE == OFF_CHIP_MEMORY_CORE)
+    if (m_stage_transfer_pending ||
+        shared_glbl.detect_stage_transfer.request_ready ||
+        shared_glbl.detect_stage_transfer.completion_ready)
+    {
+        return false;
+    }
+#endif
 
     detect_request_id_t       detect_request_id;
     if (!m_p_detect_request_queue->pop(detect_request_id))
@@ -363,6 +587,24 @@ bool DetectTask::handle_one_queue_message()
         buffer_id_t buffer_id;
         uint16_t    buffer_length;
         p_detect_request->get_buffer(buffer_id, buffer_length);
+#if defined(WS_Rev1) && (DETECT_CORE == OFF_CHIP_MEMORY_CORE)
+        if (m_stage_enabled)
+        {
+            m_stage_samples_captured += buffer_length / sizeof(int16_t);
+        }
+#endif
+        MsgStatus response_status;
+        if (++m_transfer_count == MAX_TRANSFERS_FOR_DETECTION)
+        {
+            response_status = MsgStatus::DETECT_BUFFER_FULLY_LOADED;
+            m_transfer_count = 0;
+        }
+        else
+        {
+            response_status = MsgStatus::GOOD;
+        }
+
+        bool defer_response = false;
 
         if (m_detect_enabled)
         {
@@ -382,20 +624,41 @@ bool DetectTask::handle_one_queue_message()
             {
                 w_hal_rtc_time_st buffer_time;
                 p_detect_request->get_time(buffer_time);
-                accumulate_buffer(buffer_id, buffer_length, buffer_time);
+#if defined(WS_Rev1) && (DETECT_CORE == OFF_CHIP_MEMORY_CORE)
+                if (m_stage_enabled &&
+                    (m_frontend_active || m_stage_block_count > 0 ||
+                     m_stage_gap_pending))
+                {
+                    defer_response = request_stage_write(
+                        buffer_id,
+                        buffer_length,
+                        buffer_time,
+                        detect_request_id,
+                        response_status);
+                }
+                else
+#endif
+                {
+                    accumulate_buffer(buffer_id, buffer_length, buffer_time);
+                }
             }
         }
         // If detection is disabled (KAT failed at boot or config invalid),
         // this buffer is simply acked below with no detection side effect.
 
-        if (++m_transfer_count == MAX_TRANSFERS_FOR_DETECTION)
+        if (defer_response)
         {
-            p_detect_request->set_status(MsgStatus::DETECT_BUFFER_FULLY_LOADED);
-            m_transfer_count = 0;
+            m_stage_pending_response_id = detect_request_id;
+            m_stage_pending_response_status = response_status;
         }
         else
         {
-            p_detect_request->set_status(MsgStatus::GOOD);
+            p_detect_request->set_status(response_status);
+        }
+
+        if (defer_response)
+        {
+            return true;
         }
     }
 
@@ -457,6 +720,22 @@ void DetectTask::advance_detection_window()
         static_cast<unsigned>(m_last_result.top2_confidence_q8),
         static_cast<unsigned long>(m_last_result.cnn_time_cycles));
 
+#if defined(WS_Rev1) && (DETECT_CORE == OFF_CHIP_MEMORY_CORE)
+    if (m_stage_enabled)
+    {
+        LOG_MSG_WITH_ARGS(
+            TraceFile::DETECT_TASK_CPP,
+            "audio staging: captured=%lu queued=%lu fed=%lu lost=%lu "
+            "high_water=%u/%u blocks\n",
+            static_cast<unsigned long>(m_stage_samples_captured),
+            static_cast<unsigned long>(m_stage_samples_queued),
+            static_cast<unsigned long>(m_stage_samples_consumed),
+            static_cast<unsigned long>(m_stage_overflow_samples),
+            static_cast<unsigned>(m_stage_high_water_blocks),
+            static_cast<unsigned>(DETECT_STAGE_BLOCKS));
+    }
+#endif
+
 #ifdef WS_PREDICTIONS_CSV
     {
         PredictionRecord rec;
@@ -486,6 +765,8 @@ void DetectTask::advance_detection_window()
  */
 TaskErrorCode DetectTask::run()
 {
+    service_stage_transfer();
+    start_stage_read_if_needed();
     handle_one_queue_message();
     advance_detection_window();
 

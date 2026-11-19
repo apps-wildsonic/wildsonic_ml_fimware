@@ -48,6 +48,9 @@ class OffChipMemoryTask :
     bool               m_read_write; // Indicates whether
                                      // to process read
                                      // or write request next
+#if defined(WS_Rev1) && (DETECT_CORE == OFF_CHIP_MEMORY_CORE)
+    bool               m_detection_stage_transfer_active = false;
+#endif
 
     request_tracker_st m_request_tracker; // Request tracker
 

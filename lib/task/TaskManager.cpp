@@ -3,6 +3,7 @@
 #include "shared.hpp"
 #include "w_hal_rtc.hpp"
 #include "w_hal_system.hpp"
+#include "globals.hpp"
 
 #include <string.h>
 
@@ -17,6 +18,9 @@ void TaskManager::initialize()
 
     memset(task_weights, 0, sizeof(task_weights));
     memset(pTasks, 0, sizeof(pTasks));
+    p_exclusive_task    = nullptr;
+    exclusive_requested = false;
+    exclusive_active    = false;
 }
 
 /**
@@ -37,6 +41,16 @@ void TaskManager::add_task(Task &task, uint32_t weight)
     ++num_tasks;
 }
 
+void TaskManager::set_exclusive_task(Task &task)
+{
+    p_exclusive_task = &task;
+}
+
+void TaskManager::request_exclusive_run()
+{
+    exclusive_requested = true;
+}
+
 /**
  * @brief
  * Executes tasks indefinitely. This function will never return.
@@ -48,6 +62,37 @@ void TaskManager::run_loop()
 
     while (true)
     {
+#if __CORE__ != CORE_0
+        // During an exclusive benchmark, other cores stop application work.
+        // Interrupts remain enabled for hardware/UART servicing.
+        if (shared_glbl.offline_bench_active)
+        {
+#if defined(__riscv)
+            __asm__ volatile("wfi");
+#else
+            __WFI();
+#endif
+            continue;
+        }
+#endif
+
+        if (exclusive_requested && p_exclusive_task != nullptr)
+        {
+            exclusive_requested = false;
+            exclusive_active    = true;
+            shared_glbl.offline_bench_active = true;
+            p_exclusive_task->wake();
+        }
+
+        if (exclusive_active)
+        {
+            if (p_exclusive_task->is_awake())
+            {
+                p_exclusive_task->run_for_count(1);
+            }
+            continue;
+        }
+
 #if __CORE__ == RTC_CORE
         // To apply the new RTC time set by console command.
         wHalErrorCode rtc_error = w_hal_rtc_post_init();
@@ -72,6 +117,10 @@ void TaskManager::run_loop()
             {
                 pTasks[task_iter]->run_for_count(task_weights[task_iter]);
                 num_awake_tasks++;
+                if (exclusive_requested)
+                {
+                    break;
+                }
             }
         }
 

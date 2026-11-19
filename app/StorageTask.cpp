@@ -533,7 +533,7 @@ bool StorageTask::handle_save_predictions()
                 if (matched_count == 0)
                 {
                     audio_file_paths[0] = '\0';
-                    LOG_MSG_WITH_ARGS(
+                    LOG_MSG_WITH_ARGS_NO_PRINT(
                         TraceFile::STORAGE_TASK_CPP,
                         "Prediction window %lu [%s to %s]: no WAV file "
                         "associated (latest audio: %s, history count: %lu)\n",
@@ -557,7 +557,7 @@ bool StorageTask::handle_save_predictions()
                                            f_start_str,
                                            sizeof(f_start_str));
                         format_iso8601_utc(f_end, f_end_str, sizeof(f_end_str));
-                        LOG_MSG_WITH_ARGS(
+                        LOG_MSG_WITH_ARGS_NO_PRINT(
                             TraceFile::STORAGE_TASK_CPP,
                             "  WAV [%lu] %s: [%s to %s] open=%d\n",
                             static_cast<unsigned long>(k),
@@ -573,14 +573,15 @@ bool StorageTask::handle_save_predictions()
                              sizeof(audio_file_paths),
                              "\"[\\\"%s\\\"]\"",
                              m_wav_history[matched_indices[0]].path);
-                    LOG_MSG_WITH_ARGS(TraceFile::STORAGE_TASK_CPP,
-                                      "Prediction window %lu [%s to %s]: "
-                                      "associated with %s (latest audio: %s)\n",
-                                      static_cast<unsigned long>(rec.window),
-                                      start_buf,
-                                      end_buf,
-                                      audio_file_paths,
-                                      latest_audio_str);
+                    LOG_MSG_WITH_ARGS_NO_PRINT(
+                        TraceFile::STORAGE_TASK_CPP,
+                        "Prediction window %lu [%s to %s]: "
+                        "associated with %s (latest audio: %s)\n",
+                        static_cast<unsigned long>(rec.window),
+                        start_buf,
+                        end_buf,
+                        audio_file_paths,
+                        latest_audio_str);
                 }
                 else
                 {
@@ -610,14 +611,15 @@ bool StorageTask::handle_save_predictions()
                         audio_file_paths[pos++] = '\"';
                         audio_file_paths[pos]   = '\0';
                     }
-                    LOG_MSG_WITH_ARGS(TraceFile::STORAGE_TASK_CPP,
-                                      "Prediction window %lu [%s to %s]: "
-                                      "associated with %s (latest audio: %s)\n",
-                                      static_cast<unsigned long>(rec.window),
-                                      start_buf,
-                                      end_buf,
-                                      audio_file_paths,
-                                      latest_audio_str);
+                    LOG_MSG_WITH_ARGS_NO_PRINT(
+                        TraceFile::STORAGE_TASK_CPP,
+                        "Prediction window %lu [%s to %s]: "
+                        "associated with %s (latest audio: %s)\n",
+                        static_cast<unsigned long>(rec.window),
+                        start_buf,
+                        end_buf,
+                        audio_file_paths,
+                        latest_audio_str);
                 }
 
                 // Confidence percentages: Q8 / 256 * 100 using integer

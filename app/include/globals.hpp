@@ -2,6 +2,9 @@
 #define _GLOBALS_HPP
 
 #include "AdminTask.hpp"
+#if __CORE__ == CORE_0
+#include "OfflineBenchTask.hpp"
+#endif
 #if __CORE__ == AUDIO_CORE
 #include "AudioTask.hpp"
 #endif
@@ -27,6 +30,9 @@ struct globals_t
 {
     TaskManager task_manager; // Task manager
     AdminTask   admin_task;   // Admin Task (one on every core)
+#if __CORE__ == CORE_0
+    OfflineBenchTask offline_bench_task;
+#endif
 #if __CORE__ == AUDIO_CORE
     AudioTask audio_task; // Audio Task
 #endif

@@ -55,15 +55,16 @@ static const uint32_t MAXLEN           = 256; // Maximum length of string
 static char           volume           = '0';
 static char           cwd[MAXLEN]      = "/";
 static const uint32_t MIN_MEMORY_SPACE = 1000000; // In bytes
-static const int      NUMBER_OF_FILES  = 3; // wav + trace log + predictions csv
+static const int      NUMBER_OF_FILES =
+    5; // wav + trace log + predictions csv + benchmark files
 
-static DWORD          clusters_free    = 0; // Variable to store clusters free
-static uint64_t       free_memory      = 0; // Variable to store free memory
-static uint64_t       total_memory     = 0; // Variable to store total memory
-static BYTE           work[4096];
+static DWORD    clusters_free = 0; // Variable to store clusters free
+static uint64_t free_memory   = 0; // Variable to store free memory
+static uint64_t total_memory  = 0; // Variable to store total memory
+static BYTE     work[4096];
 
-static file_t         file_instance[NUMBER_OF_FILES]; // Variable to store the
-                                                      // file pointer
+static file_t   file_instance[NUMBER_OF_FILES]; // Variable to store the
+                                                // file pointer
 
 static DeviceConfig::config_page_st *p_device_config;
 
@@ -1201,7 +1202,7 @@ static wHalErrorCode w_hal_sd_open_file(const char * p_file_name,
                 }
                 else
                 {
-                    if (err == FR_NO_FILE)
+                    if (err == FR_NO_FILE || err == FR_NO_PATH)
                     {
                         LOG_MSG_WITH_ARGS(
                             TraceFile::W_HAL_SD_CARD_CPP,

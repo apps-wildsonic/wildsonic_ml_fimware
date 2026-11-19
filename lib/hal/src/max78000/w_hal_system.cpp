@@ -172,6 +172,10 @@ wHalErrorCode w_hal_system_init(DeviceConfig::config_page_st &device_config,
 #if __CORE__ == CORE_0
 
     MXC_SEMA_Init();
+    for (uint32_t s = 0; s < MXC_CFG_SEMA_INSTANCES; s++)
+    {
+        MXC_SEMA_FreeSema(s);
+    }
 
     // Enable cache
     MXC_ICC_Enable(MXC_ICC0);

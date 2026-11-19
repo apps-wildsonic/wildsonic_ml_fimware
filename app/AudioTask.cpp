@@ -253,6 +253,15 @@ void AudioTask::initialize(queues_info_t &queues_info)
     m_ocm_size = shared_glbl.external_memory_size;
     // Round down to nearest multiple of buffer size
     m_ocm_size = (m_ocm_size >> BUFFER_SIZE_LOG2) << BUFFER_SIZE_LOG2;
+#if defined(WS_Rev1) && (DETECT_CORE == OFF_CHIP_MEMORY_CORE)
+    // Keep the upper 72 KiB of production OCM exclusively for the detector's
+    // lossless staging ring. FTHR_RevA is deliberately unchanged: its 128 KiB
+    // external SRAM remains entirely available to the existing recorder ring.
+    if (m_ocm_size >= DETECT_STAGE_BYTES + BUFFER_SIZE * NUM_BUFFERS)
+    {
+        m_ocm_size -= DETECT_STAGE_BYTES;
+    }
+#endif
     SYSTEM_ASSERT_LTEQ(m_ocm_size, OCM_POINTER_WRAP_BIT_MASK);
     SYSTEM_ASSERT_GT(m_ocm_size, 0);
 #endif
