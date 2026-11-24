@@ -15,120 +15,14 @@
             }
         }
     },
+    "osx": {
+        "options": {
+            "env": {
+                "PATH": "${env:HOME}/.local/bin:${env:PATH}"
+            }
+        }
+    },
     "tasks": [
-        {
-            "label": "MAX78000: Flash & Run",
-            "type": "shell",
-            "command": "(pyocd reset -m hw -t max78000 2>/dev/null || true) && openocd -s externals/maxim/ai8x-synthesis/sdk/Tools/OpenOCD/scripts -f interface/cmsis-dap.cfg -f target/max78000.cfg -c \"init; halt; cortex_m maskisr on; mww 0xE000E010 0; mww 0x4002A000 0; mww 0x4002A100 0; flash write_image erase build/out/MAX78000/max78000-manufacture.hex; cortex_m maskisr off; max32xxx.cpu cortex_m reset_config sysresetreq; reset run; exit\"",
-            "windows": {
-                "command": "(pyocd reset -m hw -t max78000 2>nul || cd .) && openocd -s externals/maxim/ai8x-synthesis/sdk/Tools/OpenOCD/scripts -f interface/cmsis-dap.cfg -f target/max78000.cfg -c \"init; halt; cortex_m maskisr on; mww 0xE000E010 0; mww 0x4002A000 0; mww 0x4002A100 0; flash write_image erase build/out/MAX78000/max78000-manufacture.hex; cortex_m maskisr off; max32xxx.cpu cortex_m reset_config sysresetreq; reset run; exit\""
-            },
-            "linux": {
-                "command": "(pyocd reset -m hw -t max78000 2>/dev/null || true) && openocd -s externals/maxim/ai8x-synthesis/sdk/Tools/OpenOCD/scripts -f interface/cmsis-dap.cfg -f target/max78000.cfg -c \"init; halt; cortex_m maskisr on; mww 0xE000E010 0; mww 0x4002A000 0; mww 0x4002A100 0; flash write_image erase build/out/MAX78000/max78000-manufacture.hex; cortex_m maskisr off; max32xxx.cpu cortex_m reset_config sysresetreq; reset run; exit\""
-            },
-            "group": "build",
-            "problemMatcher": []
-        },
-        {
-            "label": "MAX78000: Build (WS_Rev1)",
-            "type": "shell",
-            "command": "make -C build TARGET=MAX78000 BOARD=WS_Rev1 -j4",
-            "windows": {
-                "command": "make -C build TARGET=MAX78000 BOARD=WS_Rev1 -j4"
-            },
-            "problemMatcher": []
-        },
-        {
-            "label": "MAX78000: Build (WS_Rev1 Standalone)",
-            "type": "shell",
-            "command": "make -C build TARGET=MAX78000 BOARD=WS_Rev1 COMM_CORE=-1 -j4",
-            "windows": {
-                "command": "make -C build TARGET=MAX78000 BOARD=WS_Rev1 COMM_CORE=-1 -j4"
-            },
-            "problemMatcher": []
-        },
-        {
-            "label": "MAX78000: Build (FTHR_RevA)",
-            "type": "shell",
-            "command": "make -C build TARGET=MAX78000 BOARD=FTHR_RevA -j4",
-            "windows": {
-                "command": "make -C build TARGET=MAX78000 BOARD=FTHR_RevA -j4"
-            },
-            "problemMatcher": []
-        },
-        {
-            "label": "MAX78000: Clean All",
-            "type": "shell",
-            "command": "make -C build clean",
-            "windows": {
-                "command": "make -C build clean"
-            },
-            "problemMatcher": []
-        },
-        {
-            "label": "MAX78000: Build (WS_Rev1), Flash & Run",
-            "type": "shell",
-            "command": "make -C build TARGET=MAX78000 BOARD=WS_Rev1 -j4 && (pyocd reset -m hw -t max78000 2>/dev/null || true) && openocd -s externals/maxim/ai8x-synthesis/sdk/Tools/OpenOCD/scripts -f interface/cmsis-dap.cfg -f target/max78000.cfg -c \"init; halt; cortex_m maskisr on; mww 0xE000E010 0; mww 0x4002A000 0; mww 0x4002A100 0; flash write_image erase build/out/MAX78000/max78000-manufacture.hex; cortex_m maskisr off; max32xxx.cpu cortex_m reset_config sysresetreq; reset run; exit\"",
-            "windows": {
-                "command": "make -C build TARGET=MAX78000 BOARD=WS_Rev1 -j4 && (pyocd reset -m hw -t max78000 2>nul || cd .) && openocd -s externals/maxim/ai8x-synthesis/sdk/Tools/OpenOCD/scripts -f interface/cmsis-dap.cfg -f target/max78000.cfg -c \"init; halt; cortex_m maskisr on; mww 0xE000E010 0; mww 0x4002A000 0; mww 0x4002A100 0; flash write_image erase build/out/MAX78000/max78000-manufacture.hex; cortex_m maskisr off; max32xxx.cpu cortex_m reset_config sysresetreq; reset run; exit\""
-            },
-            "linux": {
-                "command": "make -C build TARGET=MAX78000 BOARD=WS_Rev1 -j4 && (pyocd reset -m hw -t max78000 2>/dev/null || true) && openocd -s externals/maxim/ai8x-synthesis/sdk/Tools/OpenOCD/scripts -f interface/cmsis-dap.cfg -f target/max78000.cfg -c \"init; halt; cortex_m maskisr on; mww 0xE000E010 0; mww 0x4002A000 0; mww 0x4002A100 0; flash write_image erase build/out/MAX78000/max78000-manufacture.hex; cortex_m maskisr off; max32xxx.cpu cortex_m reset_config sysresetreq; reset run; exit\""
-            },
-            "group": "build",
-            "problemMatcher": []
-        },
-        {
-            "label": "MAX78000: Build (FTHR_RevA), Flash & Run",
-            "type": "shell",
-            "command": "make -C build TARGET=MAX78000 BOARD=FTHR_RevA -j4 && (pyocd reset -m hw -t max78000 2>/dev/null || true) && openocd -s externals/maxim/ai8x-synthesis/sdk/Tools/OpenOCD/scripts -f interface/cmsis-dap.cfg -f target/max78000.cfg -c \"init; halt; cortex_m maskisr on; mww 0xE000E010 0; mww 0x4002A000 0; mww 0x4002A100 0; flash write_image erase build/out/MAX78000/max78000-manufacture.hex; cortex_m maskisr off; max32xxx.cpu cortex_m reset_config sysresetreq; reset run; exit\"",
-            "windows": {
-                "command": "make -C build TARGET=MAX78000 BOARD=FTHR_RevA -j4 && (pyocd reset -m hw -t max78000 2>nul || cd .) && openocd -s externals/maxim/ai8x-synthesis/sdk/Tools/OpenOCD/scripts -f interface/cmsis-dap.cfg -f target/max78000.cfg -c \"init; halt; cortex_m maskisr on; mww 0xE000E010 0; mww 0x4002A000 0; mww 0x4002A100 0; flash write_image erase build/out/MAX78000/max78000-manufacture.hex; cortex_m maskisr off; max32xxx.cpu cortex_m reset_config sysresetreq; reset run; exit\""
-            },
-            "linux": {
-                "command": "make -C build TARGET=MAX78000 BOARD=FTHR_RevA -j4 && (pyocd reset -m hw -t max78000 2>/dev/null || true) && openocd -s externals/maxim/ai8x-synthesis/sdk/Tools/OpenOCD/scripts -f interface/cmsis-dap.cfg -f target/max78000.cfg -c \"init; halt; cortex_m maskisr on; mww 0xE000E010 0; mww 0x4002A000 0; mww 0x4002A100 0; flash write_image erase build/out/MAX78000/max78000-manufacture.hex; cortex_m maskisr off; max32xxx.cpu cortex_m reset_config sysresetreq; reset run; exit\""
-            },
-            "group": "build",
-            "problemMatcher": []
-        },
-        {
-            "label": "MAX78000: Flash (Halt)",
-            "type": "shell",
-            "command": "(pyocd reset -m hw -t max78000 2>/dev/null || true) && openocd -s externals/maxim/ai8x-synthesis/sdk/Tools/OpenOCD/scripts -f interface/cmsis-dap.cfg -f target/max78000.cfg -c \"init; halt; cortex_m maskisr on; mww 0xE000E010 0; mww 0x4002A000 0; mww 0x4002A100 0; flash write_image erase build/out/MAX78000/max78000-manufacture.hex; cortex_m maskisr off; reset halt; exit\"",
-            "windows": {
-                "command": "(pyocd reset -m hw -t max78000 2>nul || cd .) && openocd -s externals/maxim/ai8x-synthesis/sdk/Tools/OpenOCD/scripts -f interface/cmsis-dap.cfg -f target/max78000.cfg -c \"init; halt; cortex_m maskisr on; mww 0xE000E010 0; mww 0x4002A000 0; mww 0x4002A100 0; flash write_image erase build/out/MAX78000/max78000-manufacture.hex; cortex_m maskisr off; reset halt; exit\""
-            },
-            "linux": {
-                "command": "(pyocd reset -m hw -t max78000 2>/dev/null || true) && openocd -s externals/maxim/ai8x-synthesis/sdk/Tools/OpenOCD/scripts -f interface/cmsis-dap.cfg -f target/max78000.cfg -c \"init; halt; cortex_m maskisr on; mww 0xE000E010 0; mww 0x4002A000 0; mww 0x4002A100 0; flash write_image erase build/out/MAX78000/max78000-manufacture.hex; cortex_m maskisr off; reset halt; exit\""
-            },
-            "group": "build",
-            "problemMatcher": []
-        },
-        {
-            "label": "MAX78000: Erase Flash",
-            "type": "shell",
-            "command": "(pyocd reset -m hw -t max78000 2>/dev/null || true) && openocd -s externals/maxim/ai8x-synthesis/sdk/Tools/OpenOCD/scripts -f interface/cmsis-dap.cfg -f target/max78000.cfg -c \"init; halt; cortex_m maskisr on; max32xxx mass_erase 0; cortex_m maskisr off; exit\"",
-            "windows": {
-                "command": "(pyocd reset -m hw -t max78000 2>nul || cd .) && openocd -s externals/maxim/ai8x-synthesis/sdk/Tools/OpenOCD/scripts -f interface/cmsis-dap.cfg -f target/max78000.cfg -c \"init; halt; cortex_m maskisr on; max32xxx mass_erase 0; cortex_m maskisr off; exit\""
-            },
-            "linux": {
-                "command": "(pyocd reset -m hw -t max78000 2>/dev/null || true) && openocd -s externals/maxim/ai8x-synthesis/sdk/Tools/OpenOCD/scripts -f interface/cmsis-dap.cfg -f target/max78000.cfg -c \"init; halt; cortex_m maskisr on; max32xxx mass_erase 0; cortex_m maskisr off; exit\""
-            },
-            "group": "build",
-            "problemMatcher": []
-        },
-        {
-            "label": "MAX78000: Start OpenOCD Server",
-            "type": "shell",
-            "command": "(pyocd reset -m hw -t max78000 2>/dev/null || true) && openocd -s externals/maxim/ai8x-synthesis/sdk/Tools/OpenOCD/scripts -f interface/cmsis-dap.cfg -f target/max78000.cfg -c \"init; halt\"",
-            "windows": {
-                "command": "(pyocd reset -m hw -t max78000 2>nul || cd .) && openocd -s externals/maxim/ai8x-synthesis/sdk/Tools/OpenOCD/scripts -f interface/cmsis-dap.cfg -f target/max78000.cfg -c \"init; halt\""
-            },
-            "linux": {
-                "command": "(pyocd reset -m hw -t max78000 2>/dev/null || true) && openocd -s externals/maxim/ai8x-synthesis/sdk/Tools/OpenOCD/scripts -f interface/cmsis-dap.cfg -f target/max78000.cfg -c \"init; halt\""
-            },
-            "problemMatcher": []
-        },
         {
             "label": "flash",
             "type": "shell",
@@ -159,7 +53,7 @@
                     "--se=\"${config:manufacture_program_file}\"",
                     "--symbols=${config:manufacture_program_file}",
                     "-x=\"${workspaceFolder}/.vscode/flash.gdb\"",
-                    "--ex=\"flash_m4_linux ${workspaceFolder}/externals/maxim/ai8x-synthesis/sdk/Tools/OpenOCD/scripts interface/${config:M4_OCD_interface_file} target/${config:M4_OCD_target_file}\"",
+                    "--ex=\"flash_m4_linux ${workspaceFolder}/externals/maxim/ai8x-synthesis/sdk/Tools/OpenOCD/scripts ${config:M4_OCD_interface_file} ${config:M4_OCD_target_file}\"",
                     "--batch"
                 ]
             },
@@ -170,7 +64,7 @@
                     "--se=\"${config:manufacture_program_file}\"",
                     "--symbols=${config:manufacture_program_file}",
                     "-x=\"${workspaceFolder}/.vscode/flash.gdb\"",
-                    "--ex=\"flash_m4_linux ${workspaceFolder}/externals/maxim/ai8x-synthesis/sdk/Tools/OpenOCD/scripts interface/${config:M4_OCD_interface_file} target/${config:M4_OCD_target_file}\"",
+                    "--ex=\"flash_m4_linux ${workspaceFolder}/externals/maxim/ai8x-synthesis/sdk/Tools/OpenOCD/scripts ${config:M4_OCD_interface_file} ${config:M4_OCD_target_file}\"",
                     "--batch"
                 ]
             },
@@ -208,7 +102,7 @@
                     "--se=\"${config:manufacture_program_file}\"",
                     "--symbols=${config:manufacture_program_file}",
                     "-x=\"${workspaceFolder}/.vscode/flash.gdb\"",
-                    "--ex=\"flash_m4_run_linux ${workspaceFolder}/externals/maxim/ai8x-synthesis/sdk/Tools/OpenOCD/scripts interface/${config:M4_OCD_interface_file} target/${config:M4_OCD_target_file}\"",
+                    "--ex=\"flash_m4_run_linux ${workspaceFolder}/externals/maxim/ai8x-synthesis/sdk/Tools/OpenOCD/scripts ${config:M4_OCD_interface_file} ${config:M4_OCD_target_file}\"",
                     "--batch"
                 ]
             },
@@ -219,7 +113,7 @@
                     "--se=\"${config:manufacture_program_file}\"",
                     "--symbols=${config:manufacture_program_file}",
                     "-x=\"${workspaceFolder}/.vscode/flash.gdb\"",
-                    "--ex=\"flash_m4_run_linux ${workspaceFolder}/externals/maxim/ai8x-synthesis/sdk/Tools/OpenOCD/scripts interface/${config:M4_OCD_interface_file} target/${config:M4_OCD_target_file}\"",
+                    "--ex=\"flash_m4_run_linux ${workspaceFolder}/externals/maxim/ai8x-synthesis/sdk/Tools/OpenOCD/scripts ${config:M4_OCD_interface_file} ${config:M4_OCD_target_file}\"",
                     "--batch"
                 ]
             },
@@ -289,114 +183,6 @@
                 ]
             },
             "group": "build",
-            "problemMatcher": [],
-            "dependsOn": []
-        },
-        {
-            "label": "openocd (m4)",
-            "type": "shell",
-            "command": "openocd",
-            "args": [
-                "-s",
-                "${workspaceFolder}/externals/maxim/ai8x-synthesis/sdk/Tools/OpenOCD/scripts",
-                "-f",
-                "interface/${config:M4_OCD_interface_file}",
-                "-f",
-                "target/${config:M4_OCD_target_file}",
-                "-c",
-                "\"init; reset halt\""
-            ],
-            "windows": {
-                "command": "${config:OCD_path}/openocd.exe",
-                "args": [
-                    "-s",
-                    "${workspaceFolder}/externals/maxim/ai8x-synthesis/sdk/Tools/OpenOCD/scripts",
-                    "-f",
-                    "interface/${config:M4_OCD_interface_file}",
-                    "-f",
-                    "target/${config:M4_OCD_target_file}",
-                    "-c",
-                    "\"init; reset halt\""
-                ]
-            },
-            "linux": {
-                "command": "openocd",
-                "args": [
-                    "-s",
-                    "${workspaceFolder}/externals/maxim/ai8x-synthesis/sdk/Tools/OpenOCD/scripts",
-                    "-f",
-                    "interface/${config:M4_OCD_interface_file}",
-                    "-f",
-                    "target/${config:M4_OCD_target_file}",
-                    "-c",
-                    "\"init; reset halt\""
-                ]
-            },
-            "osx": {
-                "command": "openocd",
-                "args": [
-                    "-s",
-                    "${workspaceFolder}/externals/maxim/ai8x-synthesis/sdk/Tools/OpenOCD/scripts",
-                    "-f",
-                    "interface/${config:M4_OCD_interface_file}",
-                    "-f",
-                    "target/${config:M4_OCD_target_file}",
-                    "-c",
-                    "\"init; reset halt\""
-                ]
-            },
-            "problemMatcher": [],
-            "dependsOn": []
-        },
-        {
-            "label": "gdb (m4)",
-            "type": "shell",
-            "command": "arm-none-eabi-gdb",
-            "args": [
-                "--ex=\"cd ${workspaceFolder}\"",
-                "--se=\"${config:program_file}\"",
-                "--symbols=${config:symbol_file}",
-                "--ex=\"target remote localhost:3333\"",
-                "--ex=\"monitor reset halt\"",
-                "--ex=\"b main\"",
-                "--ex=\"c\""
-            ],
-            "windows": {
-                "command": "${config:ARM_GCC_path}/bin/arm-none-eabi-gdb.exe",
-                "args": [
-                    "--ex=\"cd ${workspaceFolder}\"",
-                    "--se=\"${config:program_file}\"",
-                    "--symbols=${config:symbol_file}",
-                    "--ex=\"target remote localhost:3333\"",
-                    "--ex=\"monitor reset halt\"",
-                    "--ex=\"b main\"",
-                    "--ex=\"c\""
-                ]
-            },
-            "linux": {
-                "command": "arm-none-eabi-gdb",
-                "args": [
-                    "--ex=\"cd ${workspaceFolder}\"",
-                    "--se=\"${config:program_file}\"",
-                    "--symbols=${config:symbol_file}",
-                    "--ex=\"target remote localhost:3333\"",
-                    "--ex=\"monitor reset halt\"",
-                    "--ex=\"b main\"",
-                    "--ex=\"c\""
-                ]
-            },
-            "osx": {
-                "command": "arm-none-eabi-gdb",
-                "args": [
-                    "--ex=\"cd ${workspaceFolder}\"",
-                    "--se=\"${config:program_file}\"",
-                    "--symbols=${config:symbol_file}",
-                    "--ex=\"target remote localhost:3333\"",
-                    "--ex=\"monitor reset halt\"",
-                    "--ex=\"b main\"",
-                    "--ex=\"c\""
-                ]
-            },
             "problemMatcher": [],
             "dependsOn": []
         }
