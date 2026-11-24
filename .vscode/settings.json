@@ -38,5 +38,5 @@
     "xPack_GCC_path": "${config:MAXIM_PATH}/Tools/xPack/riscv-none-embed-gcc/${config:v_xPack_GCC}",
     "Make_path": "${config:MAXIM_PATH}/Tools/MSYS2/usr/bin",
     "terminal.integrated.stickyScroll.enabled": false,
-    "cmake.ignoreCMakeListsMissing": true,
+    "cmake.ignoreCMakeListsMissing": true
 }

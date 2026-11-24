@@ -36,18 +36,18 @@
             "MIMode": "gdb",
             "linux": {
                 "miDebuggerPath": "arm-none-eabi-gdb",
-                "debugServerPath": "${workspaceFolder}/externals/maxim/ai8x-synthesis/sdk/Tools/OpenOCD/openocd",
+                "debugServerPath": "${workspaceFolder}/externals/maxim/ai8x-synthesis/sdk/Tools/OpenOCD/openocd"
             },
             "windows": {
                 "miDebuggerPath": "${config:ARM_GCC_path}/bin/arm-none-eabi-gdb.exe",
                 "debugServerPath": "${config:OCD_path}/openocd.exe",
                 "sourceFileMap": {
                     "/mnt/c": "c:\\"
-                },
+                }
             },
             "osx": {
                 "miDebuggerPath": "${config:ARM_GCC_path}/bin/arm-none-eabi-gdb",
-                "debugServerPath": "${config:OCD_path}/bin/openocd",
+                "debugServerPath": "${config:OCD_path}/bin/openocd"
             },
             "logging": {
                 "exceptions": true,
@@ -115,18 +115,18 @@
             "MIMode": "gdb",
             "linux": {
                 "miDebuggerPath": "arm-none-eabi-gdb",
-                "debugServerPath": "${workspaceFolder}/externals/maxim/ai8x-synthesis/sdk/Tools/OpenOCD/openocd",
+                "debugServerPath": "${workspaceFolder}/externals/maxim/ai8x-synthesis/sdk/Tools/OpenOCD/openocd"
             },
             "windows": {
                 "miDebuggerPath": "${config:ARM_GCC_path}/bin/arm-none-eabi-gdb.exe",
                 "debugServerPath": "${config:OCD_path}/openocd.exe",
                 "sourceFileMap": {
                     "/mnt/c": "c:\\"
-                },
+                }
             },
             "osx": {
                 "miDebuggerPath": "${config:ARM_GCC_path}/bin/arm-none-eabi-gdb",
-                "debugServerPath": "${config:OCD_path}/bin/openocd",
+                "debugServerPath": "${config:OCD_path}/bin/openocd"
             },
             "logging": {
                 "exceptions": true,
@@ -184,18 +184,18 @@
             "MIMode": "gdb",
             "linux": {
                 "miDebuggerPath": "arm-none-eabi-gdb",
-                "debugServerPath": "${workspaceFolder}/externals/maxim/ai8x-synthesis/sdk/Tools/OpenOCD/openocd",
+                "debugServerPath": "${workspaceFolder}/externals/maxim/ai8x-synthesis/sdk/Tools/OpenOCD/openocd"
             },
             "windows": {
                 "miDebuggerPath": "${config:ARM_GCC_path}/bin/arm-none-eabi-gdb.exe",
                 "debugServerPath": "${config:OCD_path}/openocd.exe",
                 "sourceFileMap": {
                     "/mnt/c": "c:\\"
-                },
+                }
             },
             "osx": {
                 "miDebuggerPath": "${config:ARM_GCC_path}/bin/arm-none-eabi-gdb",
-                "debugServerPath": "${config:OCD_path}/bin/openocd",
+                "debugServerPath": "${config:OCD_path}/bin/openocd"
             },
             "logging": {
                 "exceptions": true,
@@ -263,18 +263,18 @@
             "MIMode": "gdb",
             "linux": {
                 "miDebuggerPath": "arm-none-eabi-gdb",
-                "debugServerPath": "${workspaceFolder}/externals/maxim/ai8x-synthesis/sdk/Tools/OpenOCD/openocd",
+                "debugServerPath": "${workspaceFolder}/externals/maxim/ai8x-synthesis/sdk/Tools/OpenOCD/openocd"
             },
             "windows": {
                 "miDebuggerPath": "${config:ARM_GCC_path}/bin/arm-none-eabi-gdb.exe",
                 "debugServerPath": "${config:OCD_path}/openocd.exe",
                 "sourceFileMap": {
                     "/mnt/c": "c:\\"
-                },
+                }
             },
             "osx": {
                 "miDebuggerPath": "${config:ARM_GCC_path}/bin/arm-none-eabi-gdb",
-                "debugServerPath": "${config:OCD_path}/bin/openocd",
+                "debugServerPath": "${config:OCD_path}/bin/openocd"
             },
             "logging": {
                 "exceptions": true,
@@ -332,18 +332,18 @@
             "MIMode": "gdb",
             "linux": {
                 "miDebuggerPath": "riscv-none-embed-gdb",
-                "debugServerPath": "${workspaceFolder}/externals/maxim/ai8x-synthesis/sdk/Tools/OpenOCD/openocd",
+                "debugServerPath": "${workspaceFolder}/externals/maxim/ai8x-synthesis/sdk/Tools/OpenOCD/openocd"
             },
             "windows": {
                 "miDebuggerPath": "${config:xPack_GCC_path}/bin/riscv-none-embed-gdb.exe",
                 "debugServerPath": "${config:OCD_path}/openocd.exe",
                 "sourceFileMap": {
                     "/mnt/c": "c:\\"
-                },
+                }
             },
             "osx": {
                 "miDebuggerPath": "${config:xPack_GCC_path}/bin/riscv-none-embed-gdb",
-                "debugServerPath": "${config:OCD_path}/bin/openocd",
+                "debugServerPath": "${config:OCD_path}/bin/openocd"
             },
             "logging": {
                 "exceptions": true,

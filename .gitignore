@@ -35,7 +35,6 @@
 
 *.out
 *.app
-.vscode/
 
 # Exception for HMSoft.exe
 !tools/HMSoft-10-2541-V707/HMSoft.exe
