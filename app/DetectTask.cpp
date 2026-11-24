@@ -604,7 +604,9 @@ bool DetectTask::handle_one_queue_message()
             response_status = MsgStatus::GOOD;
         }
 
+#if defined(WS_Rev1) && (DETECT_CORE == OFF_CHIP_MEMORY_CORE)
         bool defer_response = false;
+#endif
 
         if (m_detect_enabled)
         {
@@ -646,20 +648,24 @@ bool DetectTask::handle_one_queue_message()
         // If detection is disabled (KAT failed at boot or config invalid),
         // this buffer is simply acked below with no detection side effect.
 
+#if defined(WS_Rev1) && (DETECT_CORE == OFF_CHIP_MEMORY_CORE)
         if (defer_response)
         {
             m_stage_pending_response_id = detect_request_id;
             m_stage_pending_response_status = response_status;
         }
         else
+#endif
         {
             p_detect_request->set_status(response_status);
         }
 
+#if defined(WS_Rev1) && (DETECT_CORE == OFF_CHIP_MEMORY_CORE)
         if (defer_response)
         {
             return true;
         }
+#endif
     }
 
     return m_p_detect_response_queue->push(detect_request_id);

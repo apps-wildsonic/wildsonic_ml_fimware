@@ -19,10 +19,7 @@
             "linux": {
                 "command": "(pyocd reset -m hw -t max78000 2>/dev/null || true) && openocd -s externals/maxim/ai8x-synthesis/sdk/Tools/OpenOCD/scripts -f interface/cmsis-dap.cfg -f target/max78000.cfg -c \"init; halt; cortex_m maskisr on; mww 0xE000E010 0; mww 0x4002A000 0; mww 0x4002A100 0; flash write_image erase build/out/MAX78000/max78000-manufacture.hex; cortex_m maskisr off; max32xxx.cpu cortex_m reset_config sysresetreq; reset run; exit\""
             },
-            "group": {
-                "kind": "build",
-                "isDefault": true
-            },
+            "group": "build",
             "problemMatcher": []
         },
         {
@@ -62,7 +59,7 @@
             "problemMatcher": []
         },
         {
-            "label": "MAX78000: Build, Flash & Run",
+            "label": "MAX78000: Build (WS_Rev1), Flash & Run",
             "type": "shell",
             "command": "make -C build TARGET=MAX78000 BOARD=WS_Rev1 -j4 && (pyocd reset -m hw -t max78000 2>/dev/null || true) && openocd -s externals/maxim/ai8x-synthesis/sdk/Tools/OpenOCD/scripts -f interface/cmsis-dap.cfg -f target/max78000.cfg -c \"init; halt; cortex_m maskisr on; mww 0xE000E010 0; mww 0x4002A000 0; mww 0x4002A100 0; flash write_image erase build/out/MAX78000/max78000-manufacture.hex; cortex_m maskisr off; max32xxx.cpu cortex_m reset_config sysresetreq; reset run; exit\"",
             "windows": {
@@ -71,6 +68,20 @@
             "linux": {
                 "command": "make -C build TARGET=MAX78000 BOARD=WS_Rev1 -j4 && (pyocd reset -m hw -t max78000 2>/dev/null || true) && openocd -s externals/maxim/ai8x-synthesis/sdk/Tools/OpenOCD/scripts -f interface/cmsis-dap.cfg -f target/max78000.cfg -c \"init; halt; cortex_m maskisr on; mww 0xE000E010 0; mww 0x4002A000 0; mww 0x4002A100 0; flash write_image erase build/out/MAX78000/max78000-manufacture.hex; cortex_m maskisr off; max32xxx.cpu cortex_m reset_config sysresetreq; reset run; exit\""
             },
+            "group": "build",
+            "problemMatcher": []
+        },
+        {
+            "label": "MAX78000: Build (FTHR_RevA), Flash & Run",
+            "type": "shell",
+            "command": "make -C build TARGET=MAX78000 BOARD=FTHR_RevA -j4 && (pyocd reset -m hw -t max78000 2>/dev/null || true) && openocd -s externals/maxim/ai8x-synthesis/sdk/Tools/OpenOCD/scripts -f interface/cmsis-dap.cfg -f target/max78000.cfg -c \"init; halt; cortex_m maskisr on; mww 0xE000E010 0; mww 0x4002A000 0; mww 0x4002A100 0; flash write_image erase build/out/MAX78000/max78000-manufacture.hex; cortex_m maskisr off; max32xxx.cpu cortex_m reset_config sysresetreq; reset run; exit\"",
+            "windows": {
+                "command": "make -C build TARGET=MAX78000 BOARD=FTHR_RevA -j4 && (pyocd reset -m hw -t max78000 2>nul || cd .) && openocd -s externals/maxim/ai8x-synthesis/sdk/Tools/OpenOCD/scripts -f interface/cmsis-dap.cfg -f target/max78000.cfg -c \"init; halt; cortex_m maskisr on; mww 0xE000E010 0; mww 0x4002A000 0; mww 0x4002A100 0; flash write_image erase build/out/MAX78000/max78000-manufacture.hex; cortex_m maskisr off; max32xxx.cpu cortex_m reset_config sysresetreq; reset run; exit\""
+            },
+            "linux": {
+                "command": "make -C build TARGET=MAX78000 BOARD=FTHR_RevA -j4 && (pyocd reset -m hw -t max78000 2>/dev/null || true) && openocd -s externals/maxim/ai8x-synthesis/sdk/Tools/OpenOCD/scripts -f interface/cmsis-dap.cfg -f target/max78000.cfg -c \"init; halt; cortex_m maskisr on; mww 0xE000E010 0; mww 0x4002A000 0; mww 0x4002A100 0; flash write_image erase build/out/MAX78000/max78000-manufacture.hex; cortex_m maskisr off; max32xxx.cpu cortex_m reset_config sysresetreq; reset run; exit\""
+            },
+            "group": "build",
             "problemMatcher": []
         },
         {
