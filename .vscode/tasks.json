@@ -8,6 +8,13 @@
             }
         }
     },
+    "linux": {
+        "options": {
+            "env": {
+                "PATH": "${env:HOME}/.local/bin:${env:PATH}"
+            }
+        }
+    },
     "tasks": [
         {
             "label": "MAX78000: Flash & Run",
