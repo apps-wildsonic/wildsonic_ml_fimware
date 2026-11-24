@@ -3,7 +3,7 @@ ifeq "$(TARGET)" ""
 TARGET=SIM
 endif
 
-GIT:=git
+GIT:=$(shell which git 2>/dev/null || echo /mnt/c/Program\ Files/Git/bin/git.exe)
 
 # This is the device configuration version.
 DEVICE_CONFIG_VERSION=4

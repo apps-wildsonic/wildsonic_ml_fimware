@@ -35,8 +35,8 @@
             "externalConsole": false,
             "MIMode": "gdb",
             "linux": {
-                "miDebuggerPath": "${config:ARM_GCC_path}/bin/arm-none-eabi-gdb",
-                "debugServerPath": "${config:OCD_path}/openocd",
+                "miDebuggerPath": "arm-none-eabi-gdb",
+                "debugServerPath": "${workspaceFolder}/externals/maxim/ai8x-synthesis/sdk/Tools/OpenOCD/openocd",
             },
             "windows": {
                 "miDebuggerPath": "${config:ARM_GCC_path}/bin/arm-none-eabi-gdb.exe",
@@ -56,7 +56,7 @@
                 "engineLogging": false
             },
             "miDebuggerServerAddress": "localhost:3333",
-            "debugServerArgs": "-s ${config:OCD_path}/scripts -f interface/${config:M4_OCD_interface_file} -f target/${config:M4_OCD_target_file} -c \"init; reset halt\"",
+            "debugServerArgs": "-s ${workspaceFolder}/externals/maxim/ai8x-synthesis/sdk/Tools/OpenOCD/scripts -f interface/${config:M4_OCD_interface_file} -f target/${config:M4_OCD_target_file} -c \"init; reset halt\"",
             "serverStarted": "Info : Listening on port 3333 for gdb connections",
             "filterStderr": true,
             "runToEntryPoint": "main",
@@ -114,8 +114,8 @@
             "externalConsole": false,
             "MIMode": "gdb",
             "linux": {
-                "miDebuggerPath": "${config:ARM_GCC_path}/bin/arm-none-eabi-gdb",
-                "debugServerPath": "${config:OCD_path}/openocd",
+                "miDebuggerPath": "arm-none-eabi-gdb",
+                "debugServerPath": "${workspaceFolder}/externals/maxim/ai8x-synthesis/sdk/Tools/OpenOCD/openocd",
             },
             "windows": {
                 "miDebuggerPath": "${config:ARM_GCC_path}/bin/arm-none-eabi-gdb.exe",
@@ -135,7 +135,7 @@
                 "engineLogging": false
             },
             "miDebuggerServerAddress": "localhost:3333",
-            "debugServerArgs": "-s ${config:OCD_path}/scripts -f interface/${config:M4_OCD_interface_file} -f target/${config:M4_OCD_target_file}",
+            "debugServerArgs": "-s ${workspaceFolder}/externals/maxim/ai8x-synthesis/sdk/Tools/OpenOCD/scripts -f interface/${config:M4_OCD_interface_file} -f target/${config:M4_OCD_target_file}",
             "serverStarted": "Info : Listening on port 3333 for gdb connections",
             "filterStderr": true,
             "targetArchitecture": "arm",
@@ -183,8 +183,8 @@
             "externalConsole": false,
             "MIMode": "gdb",
             "linux": {
-                "miDebuggerPath": "${config:ARM_GCC_path}/bin/arm-none-eabi-gdb",
-                "debugServerPath": "${config:OCD_path}/openocd",
+                "miDebuggerPath": "arm-none-eabi-gdb",
+                "debugServerPath": "${workspaceFolder}/externals/maxim/ai8x-synthesis/sdk/Tools/OpenOCD/openocd",
             },
             "windows": {
                 "miDebuggerPath": "${config:ARM_GCC_path}/bin/arm-none-eabi-gdb.exe",
@@ -204,7 +204,7 @@
                 "engineLogging": false
             },
             "miDebuggerServerAddress": "localhost:3333",
-            "debugServerArgs": "-s ${config:OCD_path}/scripts -f interface/${config:M4_OCD_interface_file} -f target/${config:M4_OCD_target_file} -c \"init; reset halt\"",
+            "debugServerArgs": "-s ${workspaceFolder}/externals/maxim/ai8x-synthesis/sdk/Tools/OpenOCD/scripts -f interface/${config:M4_OCD_interface_file} -f target/${config:M4_OCD_target_file} -c \"init; reset halt\"",
             "serverStarted": "Info : Listening on port 3333 for gdb connections",
             "filterStderr": true,
             "runToEntryPoint": "main",
@@ -262,8 +262,8 @@
             "externalConsole": false,
             "MIMode": "gdb",
             "linux": {
-                "miDebuggerPath": "${config:ARM_GCC_path}/bin/arm-none-eabi-gdb",
-                "debugServerPath": "${config:OCD_path}/openocd",
+                "miDebuggerPath": "arm-none-eabi-gdb",
+                "debugServerPath": "${workspaceFolder}/externals/maxim/ai8x-synthesis/sdk/Tools/OpenOCD/openocd",
             },
             "windows": {
                 "miDebuggerPath": "${config:ARM_GCC_path}/bin/arm-none-eabi-gdb.exe",
@@ -283,7 +283,7 @@
                 "engineLogging": false
             },
             "miDebuggerServerAddress": "localhost:3333",
-            "debugServerArgs": "-s ${config:OCD_path}/scripts -f interface/${config:M4_OCD_interface_file} -f target/${config:M4_OCD_target_file}",
+            "debugServerArgs": "-s ${workspaceFolder}/externals/maxim/ai8x-synthesis/sdk/Tools/OpenOCD/scripts -f interface/${config:M4_OCD_interface_file} -f target/${config:M4_OCD_target_file}",
             "serverStarted": "Info : Listening on port 3333 for gdb connections",
             "filterStderr": true,
             "targetArchitecture": "arm",
@@ -331,8 +331,8 @@
             "externalConsole": false,
             "MIMode": "gdb",
             "linux": {
-                "miDebuggerPath": "${config:xPack_GCC_path}/bin/riscv-none-embed-gdb",
-                "debugServerPath": "${config:OCD_path}/openocd",
+                "miDebuggerPath": "riscv-none-embed-gdb",
+                "debugServerPath": "${workspaceFolder}/externals/maxim/ai8x-synthesis/sdk/Tools/OpenOCD/openocd",
             },
             "windows": {
                 "miDebuggerPath": "${config:xPack_GCC_path}/bin/riscv-none-embed-gdb.exe",
@@ -352,7 +352,7 @@
                 "engineLogging": false
             },
             "miDebuggerServerAddress": "localhost:3334",
-            "debugServerArgs": "-c \"gdb_port 3334\" -s ${config:OCD_path}/scripts -f interface/${config:RV_OCD_interface_file} -f target/${config:RV_OCD_target_file}",
+            "debugServerArgs": "-c \"gdb_port 3334\" -s ${workspaceFolder}/externals/maxim/ai8x-synthesis/sdk/Tools/OpenOCD/scripts -f interface/${config:RV_OCD_interface_file} -f target/${config:RV_OCD_target_file}",
             "serverStarted": "Info : Listening on port 3334 for gdb connections",
             "filterStderr": true,
             "customLaunchSetupCommands": [
