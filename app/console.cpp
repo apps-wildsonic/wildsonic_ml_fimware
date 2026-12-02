@@ -113,7 +113,8 @@ enum class console_config_cmd_t : uint32_t
     RTC_RESET,               // Reset RTC time
     TEST_ALARM,              // Test alarm sequence command
     AI_BENCHMARK,
-    NUM_CMDS                 // Number of Commands
+    STRESS,  // CPU/CNN overload stress test
+    NUM_CMDS // Number of Commands
 };
 
 /**
@@ -180,7 +181,8 @@ const char *console_cmd_lookup_table[] = {
     "I2C",        // I2C
     "RTCRST",     // RTC_RESET
     "TEST_ALARM", // TEST_ALARM
-    "AIBENCH"     // AI_BENCHMARK
+    "AIBENCH",    // AI_BENCHMARK
+    "STRESS"      // STRESS
 };
 
 const char *console_cmd_description_table[] = {
@@ -248,8 +250,8 @@ const char *console_cmd_description_table[] = {
     "I2C debugging scan, read/write command",                  // I2C
     "Reset RTC time to 2025-01-01 00:00:00 UTC",               // RTC_RESET
     "Configure custom/default alarm sequence (GPIO 1.7 + RTC)", // TEST_ALARM
-    "Offline SD AI test: AIBENCH /AI_TEST/MANIFEST.CSV"
-};
+    "Offline SD AI test: AIBENCH /AI_TEST/MANIFEST.CSV",
+    "Overload stress test: STRESS [seconds] (default 10s)"};
 
 // Ensure the length of the string table matches the enum
 static_assert((sizeof(console_cmd_lookup_table) /
@@ -4141,8 +4143,7 @@ void new_console_command_handler(const char *p_cmd, uint32_t length)
     switch (val)
     {
         case console_config_cmd_t::AI_BENCHMARK:
-#if (__CORE__ == CORE_0) && (DETECT_CORE == CORE_0) && \
-    (STORAGE_CORE == CORE_0)
+#if (__CORE__ == CORE_0) && (DETECT_CORE == CORE_0) && (STORAGE_CORE == CORE_0)
             if (args_length == 0 ||
                 args_length >= sizeof(shared_glbl.offline_bench_manifest))
             {
@@ -4151,19 +4152,47 @@ void new_console_command_handler(const char *p_cmd, uint32_t length)
             }
             if (!glbl.offline_bench_task.is_detect_enabled())
             {
-                printf("AIBENCH unavailable: model initialization/KAT did not pass.\n");
+                printf("AIBENCH unavailable: model initialization/KAT did not "
+                       "pass.\n");
                 break;
             }
             memcpy(shared_glbl.offline_bench_manifest, p_args, args_length);
             shared_glbl.offline_bench_manifest[args_length] = '\0';
-            shared_glbl.offline_bench_active = true;
+            shared_glbl.offline_bench_active                = true;
             glbl.task_manager.request_exclusive_run();
-            printf("AIBENCH queued: %s; app tasks will pause, I2S will stop, and device will reboot after the run.\n",
+            printf("AIBENCH queued: %s; app tasks will pause, I2S will stop, "
+                   "and device will reboot after the run.\n",
                    shared_glbl.offline_bench_manifest);
 #else
             printf("AIBENCH requires CORE_0 AI detection and SD storage.\n");
 #endif
             break;
+
+        case console_config_cmd_t::STRESS:
+        {
+            uint32_t duration_s = 10;
+            if (args_length > 0)
+            {
+                char         buf[16];
+                const size_t copy_len = (args_length < sizeof(buf) - 1) ?
+                                            args_length :
+                                            sizeof(buf) - 1;
+                memcpy(buf, p_args, copy_len);
+                buf[copy_len]              = '\0';
+                const unsigned long parsed = strtoul(buf, nullptr, 10);
+                if (parsed >= 1 && parsed <= 120)
+                {
+                    duration_s = static_cast<uint32_t>(parsed);
+                }
+            }
+            printf("STRESS queued for %lu s (vbat=%d mV, ibat=%d mA)...\n",
+                   static_cast<unsigned long>(duration_s),
+                   shared_glbl.power_mgmt_info.voltage,
+                   shared_glbl.power_mgmt_info.current);
+            shared_glbl.stress_total_seconds     = duration_s;
+            shared_glbl.stress_seconds_remaining = duration_s;
+            break;
+        }
 
         // HELP command displays all the commands and arguments
         case console_config_cmd_t::HELP:

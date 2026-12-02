@@ -240,12 +240,15 @@ static void initialize()
     memset(&shared_glbl.power_mgmt_info,
            0,
            sizeof(shared_glbl.power_mgmt_info));
-    shared_glbl.power_mgmt_info.low_battery_flag         = false;
-    shared_glbl.power_mgmt_info.temperature              = INT32_MIN;
-    shared_glbl.power_mgmt_info.time_to_empty            = INT32_MIN;
-    shared_glbl.shared_assert_info.asserted              = false;
-    shared_glbl.offline_bench_active                     = false;
-    memset(shared_glbl.offline_bench_manifest, 0,
+    shared_glbl.power_mgmt_info.low_battery_flag = false;
+    shared_glbl.power_mgmt_info.temperature      = INT32_MIN;
+    shared_glbl.power_mgmt_info.time_to_empty    = INT32_MIN;
+    shared_glbl.shared_assert_info.asserted      = false;
+    shared_glbl.offline_bench_active             = false;
+    shared_glbl.stress_seconds_remaining         = 0;
+    shared_glbl.stress_total_seconds             = 0;
+    memset(shared_glbl.offline_bench_manifest,
+           0,
            sizeof(shared_glbl.offline_bench_manifest));
     shared_glbl.storage_info.seconds_recorded_since_boot = 0;
     shared_glbl.update_config_status_flag                = false;
@@ -272,15 +275,15 @@ static void initialize()
 
     hal_init();
 
-#if (__CORE__ == CORE_0) && defined(WS_Rev1) && \
+#if (__CORE__ == CORE_0) && defined(WS_Rev1) &&                                \
     (DETECT_CORE == OFF_CHIP_MEMORY_CORE)
-    shared_glbl.detect_stage_transfer.request_ready = false;
+    shared_glbl.detect_stage_transfer.request_ready    = false;
     shared_glbl.detect_stage_transfer.completion_ready = false;
     shared_glbl.detect_stage_transfer.operation = DetectStageOperation::NONE;
     shared_glbl.detect_stage_transfer.buffer_id = INVALID_BUFFER_ID;
-    shared_glbl.detect_stage_transfer.length = 0;
-    shared_glbl.detect_stage_transfer.address = 0;
-    shared_glbl.detect_stage_transfer.p_buffer = nullptr;
+    shared_glbl.detect_stage_transfer.length    = 0;
+    shared_glbl.detect_stage_transfer.address   = 0;
+    shared_glbl.detect_stage_transfer.p_buffer  = nullptr;
 #endif
 
 #if __CORE__ == CONSOLE_CORE

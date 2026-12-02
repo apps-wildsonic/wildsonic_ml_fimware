@@ -210,6 +210,51 @@ TaskErrorCode AdminTask::run()
     }
 #endif // __CORE__ == PM_CORE
 
+#if __CORE__ == CORE_0
+    if (shared_glbl.stress_seconds_remaining > 0)
+    {
+        static w_hal_rtc_time_st s_last_stress_sec;
+        static bool              s_stress_active = false;
+        if (!s_stress_active)
+        {
+            s_stress_active   = true;
+            s_last_stress_sec = current_time;
+        }
+
+        // Brief CPU/memory burst per pass so Audio/Detect/Storage keep running.
+        volatile uint32_t sink = 0;
+        uint8_t           scratch[256];
+        for (uint32_t rep = 0; rep < 200; ++rep)
+        {
+            for (uint32_t i = 0; i < sizeof(scratch); ++i)
+            {
+                scratch[i] = static_cast<uint8_t>((i ^ sink) & 0xFFu);
+                sink += scratch[i] * 3u + 1u;
+            }
+        }
+
+        w_hal_rtc_time_delta_st stress_elapsed;
+        current_time.subtract(s_last_stress_sec, stress_elapsed);
+        if (stress_elapsed.seconds >= 1)
+        {
+            s_last_stress_sec = current_time;
+            shared_glbl.stress_seconds_remaining--;
+            const uint32_t done = shared_glbl.stress_total_seconds -
+                                  shared_glbl.stress_seconds_remaining;
+            printf("STRESS [%lu/%lu s] vbat=%d mV ibat=%d mA\n",
+                   static_cast<unsigned long>(done),
+                   static_cast<unsigned long>(shared_glbl.stress_total_seconds),
+                   shared_glbl.power_mgmt_info.voltage,
+                   shared_glbl.power_mgmt_info.current);
+            if (shared_glbl.stress_seconds_remaining == 0)
+            {
+                s_stress_active = false;
+                printf("STRESS complete.\n");
+            }
+        }
+    }
+#endif // __CORE__ == CORE_0
+
     switch (shared_glbl.shutdown_stage)
     {
         case shutdown_stage_t::Stage_8:

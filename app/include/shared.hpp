@@ -130,19 +130,19 @@ struct shared_environment_info_st
  */
 struct shared_t
 {
-    queues_info_t                queues_info;          // contains all the
-                                                       // message arrays
-                                                       // and queues
-    w_hal_rtc_time_st            time;                 // current time
-    uint32_t                     time_updated;         // flag to indicate time
-                                                       // has been updated in
-                                                       // this structure and
-                                                       // needs to be updated
-                                                       // in the RTC.
-    uint32_t                     external_memory_size; // external memory size
+    queues_info_t     queues_info;          // contains all the
+                                            // message arrays
+                                            // and queues
+    w_hal_rtc_time_st time;                 // current time
+    uint32_t          time_updated;         // flag to indicate time
+                                            // has been updated in
+                                            // this structure and
+                                            // needs to be updated
+                                            // in the RTC.
+    uint32_t          external_memory_size; // external memory size
 #if defined(WS_Rev1) && (DETECT_CORE == OFF_CHIP_MEMORY_CORE)
     // One-transfer mailbox shared by DetectTask and OffChipMemoryTask.
-    detect_stage_transfer_st    detect_stage_transfer;
+    detect_stage_transfer_st detect_stage_transfer;
 #endif
     int                          core_init_done[NUM_CORES];
     int                          core_tasks_done[NUM_CORES];
@@ -150,6 +150,8 @@ struct shared_t
     // Benchmark state shared with the other core so it can pause its tasks.
     volatile bool                offline_bench_active;
     char                         offline_bench_manifest[96];
+    volatile uint32_t            stress_seconds_remaining;
+    volatile uint32_t            stress_total_seconds;
     DeviceConfig::config_page_st device_config;          // device configuration
     shared_storage_info_st       storage_info;           // structure containing
                                                          // Storage info

@@ -45,13 +45,13 @@ void DetectTask::initialize(queues_info_t &queues_info)
     m_p_detect_response_queue = &queues_info.detect_response_queue;
 
 #if defined(WS_Rev1) && (DETECT_CORE == OFF_CHIP_MEMORY_CORE)
-    shared_glbl.detect_stage_transfer.request_ready = false;
+    shared_glbl.detect_stage_transfer.request_ready    = false;
     shared_glbl.detect_stage_transfer.completion_ready = false;
     shared_glbl.detect_stage_transfer.operation = DetectStageOperation::NONE;
     shared_glbl.detect_stage_transfer.buffer_id = INVALID_BUFFER_ID;
-    shared_glbl.detect_stage_transfer.length = 0;
-    shared_glbl.detect_stage_transfer.address = 0;
-    shared_glbl.detect_stage_transfer.p_buffer = nullptr;
+    shared_glbl.detect_stage_transfer.length    = 0;
+    shared_glbl.detect_stage_transfer.address   = 0;
+    shared_glbl.detect_stage_transfer.p_buffer  = nullptr;
 #endif
 
     // 1. Validate device configuration once at initialization
@@ -168,28 +168,29 @@ void DetectTask::initialize(queues_info_t &queues_info)
         reset_window_accumulation();
 #if defined(WS_Rev1) && (DETECT_CORE == OFF_CHIP_MEMORY_CORE)
         const uint32_t external_size = shared_glbl.external_memory_size;
-        if (external_size >= DETECT_STAGE_BYTES +
-                                 (NUM_BUFFERS * BUFFER_SIZE))
+        if (external_size >= DETECT_STAGE_BYTES + (NUM_BUFFERS * BUFFER_SIZE))
         {
-            m_stage_enabled = true;
+            m_stage_enabled      = true;
             m_stage_base_address = external_size - DETECT_STAGE_BYTES;
-            shared_glbl.detect_stage_transfer.request_ready = false;
+            shared_glbl.detect_stage_transfer.request_ready    = false;
             shared_glbl.detect_stage_transfer.completion_ready = false;
             shared_glbl.detect_stage_transfer.operation =
                 DetectStageOperation::NONE;
             shared_glbl.detect_stage_transfer.buffer_id = INVALID_BUFFER_ID;
-            shared_glbl.detect_stage_transfer.length = 0;
-            shared_glbl.detect_stage_transfer.address = 0;
-            shared_glbl.detect_stage_transfer.p_buffer = nullptr;
-            printf("Detection audio staging: %u bytes (%u ms) at OCM offset %lu\n",
-                   static_cast<unsigned>(DETECT_STAGE_BYTES),
-                   static_cast<unsigned>(DETECT_STAGE_BYTES * 1000u /
-                                         (MODEL_SAMPLE_RATE_HZ * 2u)),
-                   static_cast<unsigned long>(m_stage_base_address));
+            shared_glbl.detect_stage_transfer.length    = 0;
+            shared_glbl.detect_stage_transfer.address   = 0;
+            shared_glbl.detect_stage_transfer.p_buffer  = nullptr;
+            printf(
+                "Detection audio staging: %u bytes (%u ms) at OCM offset %lu\n",
+                static_cast<unsigned>(DETECT_STAGE_BYTES),
+                static_cast<unsigned>(DETECT_STAGE_BYTES * 1000u /
+                                      (MODEL_SAMPLE_RATE_HZ * 2u)),
+                static_cast<unsigned long>(m_stage_base_address));
         }
         else
         {
-            printf("Detection audio staging: disabled (external SRAM too small)\n");
+            printf("Detection audio staging: disabled (external SRAM too "
+                   "small)\n");
         }
 #endif
     }
@@ -260,12 +261,12 @@ void DetectTask::accumulate_buffer(buffer_id_t              buffer_id,
     accumulate_pcm(p_raw, length, buffer_time);
 }
 
-void DetectTask::accumulate_pcm(const uint8_t *p_raw,
-                                uint16_t        length,
+void DetectTask::accumulate_pcm(const uint8_t *          p_raw,
+                                uint16_t                 length,
                                 const w_hal_rtc_time_st &buffer_time)
 {
-    if (p_raw == nullptr || length == 0 ||
-        (length % sizeof(int16_t)) != 0 || m_frontend_active)
+    if (p_raw == nullptr || length == 0 || (length % sizeof(int16_t)) != 0 ||
+        m_frontend_active)
     {
         return;
     }
@@ -391,22 +392,22 @@ bool DetectTask::request_stage_write(buffer_id_t              buffer_id,
         return false;
     }
 
-    const uint32_t address = m_stage_base_address +
-                             m_stage_write_slot * BUFFER_SIZE;
-    transfer.operation = DetectStageOperation::WRITE;
-    transfer.buffer_id = buffer_id;
-    transfer.length = length;
-    transfer.address = address;
-    transfer.p_buffer = nullptr;
-    transfer.completion_ready = false;
-    m_stage_pending_length = length;
-    m_stage_pending_time = time;
-    m_stage_pending_response_id = response_id;
+    const uint32_t address =
+        m_stage_base_address + m_stage_write_slot * BUFFER_SIZE;
+    transfer.operation              = DetectStageOperation::WRITE;
+    transfer.buffer_id              = buffer_id;
+    transfer.length                 = length;
+    transfer.address                = address;
+    transfer.p_buffer               = nullptr;
+    transfer.completion_ready       = false;
+    m_stage_pending_length          = length;
+    m_stage_pending_time            = time;
+    m_stage_pending_response_id     = response_id;
     m_stage_pending_response_status = response_status;
-    m_stage_pending_gap_before = m_stage_gap_pending;
-    m_stage_transfer_is_write = true;
-    m_stage_transfer_pending = true;
-    transfer.request_ready = true;
+    m_stage_pending_gap_before      = m_stage_gap_pending;
+    m_stage_transfer_is_write       = true;
+    m_stage_transfer_pending        = true;
+    transfer.request_ready          = true;
     return true;
 #else
     (void)buffer_id;
@@ -434,16 +435,15 @@ void DetectTask::start_stage_read_if_needed()
     }
 
     const stage_block_st &block = m_stage_blocks[m_stage_read_slot];
-    transfer.operation = DetectStageOperation::READ;
-    transfer.buffer_id = INVALID_BUFFER_ID;
-    transfer.length = block.length;
-    transfer.address = m_stage_base_address +
-                       m_stage_read_slot * BUFFER_SIZE;
+    transfer.operation          = DetectStageOperation::READ;
+    transfer.buffer_id          = INVALID_BUFFER_ID;
+    transfer.length             = block.length;
+    transfer.address  = m_stage_base_address + m_stage_read_slot * BUFFER_SIZE;
     transfer.p_buffer = s_detect_stage_read_buffer;
     transfer.completion_ready = false;
     m_stage_transfer_is_write = false;
-    m_stage_transfer_pending = true;
-    transfer.request_ready = true;
+    m_stage_transfer_pending  = true;
+    transfer.request_ready    = true;
 #endif
 }
 
@@ -457,19 +457,18 @@ void DetectTask::service_stage_transfer()
     }
 
     shared_glbl.detect_stage_transfer.completion_ready = false;
-    shared_glbl.detect_stage_transfer.p_buffer = nullptr;
+    shared_glbl.detect_stage_transfer.p_buffer         = nullptr;
 
     if (m_stage_transfer_is_write)
     {
         stage_block_st &block = m_stage_blocks[m_stage_write_slot];
-        block.time = m_stage_pending_time;
-        block.length = m_stage_pending_length;
-        block.gap_before = m_stage_pending_gap_before;
-        m_stage_write_slot = static_cast<uint8_t>(
-            (m_stage_write_slot + 1) % DETECT_STAGE_BLOCKS);
+        block.time            = m_stage_pending_time;
+        block.length          = m_stage_pending_length;
+        block.gap_before      = m_stage_pending_gap_before;
+        m_stage_write_slot    = static_cast<uint8_t>((m_stage_write_slot + 1) %
+                                                  DETECT_STAGE_BLOCKS);
         ++m_stage_block_count;
-        m_stage_samples_queued +=
-            m_stage_pending_length / sizeof(int16_t);
+        m_stage_samples_queued += m_stage_pending_length / sizeof(int16_t);
         if (m_stage_block_count > m_stage_high_water_blocks)
         {
             m_stage_high_water_blocks = m_stage_block_count;
@@ -495,10 +494,10 @@ void DetectTask::service_stage_transfer()
         stage_block_st &block = m_stage_blocks[m_stage_read_slot];
         if (block.gap_before && m_window_samples_fed > 0)
         {
-            LOG_MSG_WITH_ARGS(
-                TraceFile::DETECT_TASK_CPP,
-                "Detection staging discontinuity: discarding partial window (%lu samples)\n",
-                static_cast<unsigned long>(m_window_samples_fed));
+            LOG_MSG_WITH_ARGS(TraceFile::DETECT_TASK_CPP,
+                              "Detection staging discontinuity: discarding "
+                              "partial window (%lu samples)\n",
+                              static_cast<unsigned long>(m_window_samples_fed));
             reset_window_accumulation();
         }
         else if (block.gap_before)
@@ -506,11 +505,9 @@ void DetectTask::service_stage_transfer()
             reset_window_accumulation();
         }
 
-        accumulate_pcm(s_detect_stage_read_buffer,
-                       block.length,
-                       block.time);
-        m_stage_read_slot = static_cast<uint8_t>(
-            (m_stage_read_slot + 1) % DETECT_STAGE_BLOCKS);
+        accumulate_pcm(s_detect_stage_read_buffer, block.length, block.time);
+        m_stage_read_slot =
+            static_cast<uint8_t>((m_stage_read_slot + 1) % DETECT_STAGE_BLOCKS);
         --m_stage_block_count;
     }
 
@@ -560,7 +557,7 @@ bool DetectTask::handle_one_queue_message()
     }
 #endif
 
-    detect_request_id_t       detect_request_id;
+    detect_request_id_t detect_request_id;
     if (!m_p_detect_request_queue->pop(detect_request_id))
     {
         return false;
@@ -596,7 +593,7 @@ bool DetectTask::handle_one_queue_message()
         MsgStatus response_status;
         if (++m_transfer_count == MAX_TRANSFERS_FOR_DETECTION)
         {
-            response_status = MsgStatus::DETECT_BUFFER_FULLY_LOADED;
+            response_status  = MsgStatus::DETECT_BUFFER_FULLY_LOADED;
             m_transfer_count = 0;
         }
         else
@@ -631,12 +628,11 @@ bool DetectTask::handle_one_queue_message()
                     (m_frontend_active || m_stage_block_count > 0 ||
                      m_stage_gap_pending))
                 {
-                    defer_response = request_stage_write(
-                        buffer_id,
-                        buffer_length,
-                        buffer_time,
-                        detect_request_id,
-                        response_status);
+                    defer_response = request_stage_write(buffer_id,
+                                                         buffer_length,
+                                                         buffer_time,
+                                                         detect_request_id,
+                                                         response_status);
                 }
                 else
 #endif
@@ -651,7 +647,7 @@ bool DetectTask::handle_one_queue_message()
 #if defined(WS_Rev1) && (DETECT_CORE == OFF_CHIP_MEMORY_CORE)
         if (defer_response)
         {
-            m_stage_pending_response_id = detect_request_id;
+            m_stage_pending_response_id     = detect_request_id;
             m_stage_pending_response_status = response_status;
         }
         else
@@ -713,18 +709,16 @@ void DetectTask::advance_detection_window()
     const char *top1_name = model_class_label(m_last_result.top1_class_id);
     const char *top2_name = model_class_label(m_last_result.top2_class_id);
 
-    LOG_MSG_WITH_ARGS(
-        TraceFile::DETECT_TASK_CPP,
-        "window %lu: top1=%s (id=%u, q8=%u) top2=%s (id=%u, q8=%u) "
-        "cnn_us=%lu\n",
-        static_cast<unsigned long>(m_windows_completed),
-        top1_name,
-        static_cast<unsigned>(m_last_result.top1_class_id),
-        static_cast<unsigned>(m_last_result.top1_confidence_q8),
-        top2_name,
-        static_cast<unsigned>(m_last_result.top2_class_id),
-        static_cast<unsigned>(m_last_result.top2_confidence_q8),
-        static_cast<unsigned long>(m_last_result.cnn_time_cycles));
+    printf("window %lu: top1=%s (id=%u, q8=%u) top2=%s (id=%u, q8=%u) "
+           "cnn_us=%lu\n",
+           static_cast<unsigned long>(m_windows_completed),
+           top1_name,
+           static_cast<unsigned>(m_last_result.top1_class_id),
+           static_cast<unsigned>(m_last_result.top1_confidence_q8),
+           top2_name,
+           static_cast<unsigned>(m_last_result.top2_class_id),
+           static_cast<unsigned>(m_last_result.top2_confidence_q8),
+           static_cast<unsigned long>(m_last_result.cnn_time_cycles));
 
 #if defined(WS_Rev1) && (DETECT_CORE == OFF_CHIP_MEMORY_CORE)
     if (m_stage_enabled)
