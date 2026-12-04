@@ -140,6 +140,8 @@ struct shared_t
                                             // needs to be updated
                                             // in the RTC.
     uint32_t          external_memory_size; // external memory size
+    uint32_t          ocm_free_bytes;       // free OCM/SRAM bytes (published by
+                                            // AudioTask)
 #if defined(WS_Rev1) && (DETECT_CORE == OFF_CHIP_MEMORY_CORE)
     // One-transfer mailbox shared by DetectTask and OffChipMemoryTask.
     detect_stage_transfer_st detect_stage_transfer;

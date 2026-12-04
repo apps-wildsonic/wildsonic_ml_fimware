@@ -18,22 +18,25 @@ class FifoQueue
     FifoQueue() : head(0), tail(0){};
 
     // Initialize fifo pointers
-    void initialize();
+    void     initialize();
 
     // Check if fifo is empty
-    bool isEmpty() const;
+    bool     isEmpty() const;
 
     // Check if fifo is full
-    bool isFull() const;
+    bool     isFull() const;
+
+    // Number of elements currently in fifo
+    uint32_t count() const;
 
     // Enqueue an entry into the fifo
-    bool push(D value);
+    bool     push(D value);
 
     // Enqueue an entry into the fifo
-    bool push_front(D value);
+    bool     push_front(D value);
 
     // Dequeue an entry from the fifo
-    bool pop(D &value);
+    bool     pop(D &value);
 
   private:
     // Decrement fifo pointer value
@@ -58,6 +61,16 @@ template <typename D, unsigned long size>
 inline void FifoQueue<D, size>::initialize()
 {
     head = tail = 0;
+}
+
+template <typename D, unsigned long size>
+inline uint32_t FifoQueue<D, size>::count() const
+{
+    if (tail >= head)
+    {
+        return tail - head;
+    }
+    return (size + 1) + tail - head;
 }
 
 /**

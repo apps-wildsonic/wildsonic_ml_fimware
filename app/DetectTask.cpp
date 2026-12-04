@@ -14,6 +14,7 @@ extern "C"
 #include "PredictionLog.hpp"
 #include "shared.hpp"
 #include "trace.hpp"
+#include "w_hal_i2s.hpp"
 #include "w_hal_rtc.hpp"
 
 #if defined(WS_Rev1) && (DETECT_CORE == OFF_CHIP_MEMORY_CORE)
@@ -720,10 +721,22 @@ void DetectTask::advance_detection_window()
 
     const uint32_t cnn_load_tenths =
         (m_last_result.cnn_time_cycles * 1000u) / 3000000u;
+#if defined(WS_Rev1) && (DETECT_CORE == OFF_CHIP_MEMORY_CORE)
+    const uint32_t sram_free_bytes = shared_glbl.ocm_free_bytes;
+    const uint32_t sram_total_bytes =
+        shared_glbl.external_memory_size;
+    const unsigned stg_used = static_cast<unsigned>(m_stage_block_count);
+    const unsigned stg_hw   = static_cast<unsigned>(m_stage_high_water_blocks);
+#else
+    const uint32_t sram_free_bytes = 0u;
+    const uint32_t sram_total_bytes = 0u;
+    const unsigned stg_used = 0u;
+    const unsigned stg_hw   = 0u;
+#endif
 
     printf("window %lu: top1=%s (id=%u, q8=%u) top2=%s (id=%u, q8=%u) "
            "cnn_us=%lu cpu=%lu%% (adm:%lu a:%lu d:%lu o:%lu s:%lu) "
-           "cnn=%lu.%lu%%\n",
+           "cnn=%lu.%lu%% sram_free=%lu KB/%lu KB stg=%u/%lu(hw:%u)\n",
            static_cast<unsigned long>(m_windows_completed),
            top1_name,
            static_cast<unsigned>(m_last_result.top1_class_id),
@@ -739,7 +752,12 @@ void DetectTask::advance_detection_window()
            static_cast<unsigned long>(shared_glbl.task_cpu_pct[3]),
            static_cast<unsigned long>(shared_glbl.task_cpu_pct[4]),
            static_cast<unsigned long>(cnn_load_tenths / 10u),
-           static_cast<unsigned long>(cnn_load_tenths % 10u));
+           static_cast<unsigned long>(cnn_load_tenths % 10u),
+           static_cast<unsigned long>(sram_free_bytes / 1024u),
+           static_cast<unsigned long>(sram_total_bytes / 1024u),
+           stg_used,
+           static_cast<unsigned long>(DETECT_STAGE_BLOCKS),
+           stg_hw);
 
 #ifdef WS_PREDICTIONS_CSV
     {

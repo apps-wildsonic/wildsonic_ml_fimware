@@ -697,8 +697,20 @@ bool StorageTask::handle_save_predictions()
             {
                 return true;
             }
+            static uint8_t pred_sync_counter = 0;
+            const bool     should_sync =
+                m_pred_need_header || (++pred_sync_counter >= 10);
             m_pred_need_header = false;
-            m_pred_state       = PredState::SYNC_FILE;
+            if (should_sync)
+            {
+                pred_sync_counter = 0;
+                m_pred_state      = PredState::SYNC_FILE;
+            }
+            else
+            {
+                m_pred_state = PredState::IDLE;
+                return false;
+            }
         }
         // FALL-THROUGH
         case PredState::SYNC_FILE:

@@ -53,7 +53,7 @@ enum class i2s_buffer_state_t : uint8_t
 struct i2s_buffer_info_st
 {
     i2s_buffer_state_t state;    // Buffer state
-    void *             p_buffer; // Buffer pointer
+    void              *p_buffer; // Buffer pointer
     uint32_t           size;     // Size of buffer in bytes
 };
 
@@ -92,7 +92,7 @@ static uint8_t next_buffer_state_index; // next buffer state index
 
 static int     current_dma_channel; // current DMA channel
 #else
-static uint32_t       current_buffer_offset; // working buffer byte offset
+static uint32_t current_buffer_offset; // working buffer byte offset
 #endif
 
 // Number of bits per audio sample
@@ -317,16 +317,16 @@ static void i2s_dma_callback(int dmaCh, int error)
 
 #else // ifndef USE_DMA
 
-static uint32_t       w_hal_i2s_get_audio_sample(void *    p_buffer,
-                                                 uint32_t  size,
-                                                 uint32_t &samples_read);
+static uint32_t w_hal_i2s_get_audio_sample(void     *p_buffer,
+                                           uint32_t  size,
+                                           uint32_t &samples_read);
 
 /**
  * @brief Returns the largest writeable space in the reserve buffer
  *
  * @return uint32_t the largest writeable space in the reserve buffer
  */
-static uint32_t       largest_writeable_reserve_space()
+static uint32_t largest_writeable_reserve_space()
 {
     // The space for writing can overwrite the oldest data in the reserve
     // buffer. Hence, this code has no regard for tail pointer.
@@ -746,11 +746,11 @@ wHalErrorCode w_hal_i2s_init(DeviceConfig::config_page_st &device_config)
     i2s_peripheral_input_source_t input_source;
 #if defined(BOARD_WS_Rev1) && (BOARD_REVISION >= 5)
     input_source =
-        i2s_peripheral_input_source_t::MIC; // only for TLV320AIC: Change with
-                                            // respect to the input
-                                            // options(LINE1, Line2, Line3)
+        i2s_peripheral_input_source_t::LINE1; // only for TLV320AIC: Change with
+                                              // respect to the input
+                                              // options(LINE1, Line2, Line3)
 #else
-    input_source          = i2s_peripheral_input_source_t::LINE_IN;
+    input_source = i2s_peripheral_input_source_t::LINE_IN;
 #endif
 
     wHalErrorCode error =
@@ -1034,10 +1034,9 @@ wHalErrorCode w_hal_i2s_get_filled_rx_buffer(void *&p_buffer, uint32_t &size)
     // logging in the interrupt handler.
     if (dropped_samples_for_print > 0)
     {
-        // To avoid excessive printing, print every
-        // 10 seconds whether samples have been dropped.
+        // To avoid excessive printing, print at most once per second.
         time_t current_time = w_hal_rtc_get_time();
-        if ((current_time - last_dropped_print_time) > 10)
+        if ((current_time - last_dropped_print_time) >= 1)
         {
             // Disable I2S interrupt to capture samples
             // dropped and clear the count
@@ -1049,9 +1048,8 @@ wHalErrorCode w_hal_i2s_get_filled_rx_buffer(void *&p_buffer, uint32_t &size)
 #ifndef USE_DMA
             NVIC_EnableIRQ(I2S_IRQn);
 #endif
-            LOG_MSG_WITH_ARGS(TraceFile::W_HAL_I2S_CPP,
-                              "Dropped %d samples\n",
-                              captured_drops);
+            printf("AUDIO_DROP: %lu samples\n",
+                   static_cast<unsigned long>(captured_drops));
 
             last_dropped_print_time = current_time;
         }
@@ -1113,6 +1111,16 @@ uint32_t w_hal_i2s_samples_dropped()
     return captured_drops;
 }
 
+/**
+ * @brief Get the number of free RX buffers currently available to I2S
+ *
+ * @return uint32_t : number of free RX buffers
+ */
+uint32_t w_hal_i2s_get_free_rx_buffer_count()
+{
+    return free_index_queue.count();
+}
+
 #ifndef USE_DMA
 /**
  * @brief This function stores the audio which is in the queue of the audio
@@ -1125,7 +1133,7 @@ uint32_t w_hal_i2s_samples_dropped()
  *
  * @return uint32_t : returns the number of bytes stored into the buffer
  */
-static uint32_t w_hal_i2s_get_audio_sample(void *    p_buffer,
+static uint32_t w_hal_i2s_get_audio_sample(void     *p_buffer,
                                            uint32_t  size,
                                            uint32_t &samples_read)
 

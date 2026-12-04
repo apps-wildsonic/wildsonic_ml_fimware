@@ -50,7 +50,7 @@ class StorageTask :
                                             // (includes
                                             // sign)
 
-    static const uint8_t  FILE_FLUSH_WAIT_PERIOD = 1;    // Periodic time for
+    static const uint8_t  FILE_FLUSH_WAIT_PERIOD = 10;   // Periodic time for
                                                          // flushing a WAV file
                                                          // to file system
     static const uint32_t CAPACITY_CHECK_PERIOD  = 3600; // Periodic time for
@@ -78,7 +78,7 @@ class StorageTask :
         MIN_YEARMONTHDAYHOUR_FOLDER_NAME_LENGTH + 1 +
         TIME_ZONE_STRING_LENGTH; // 1 for whitespace
 
-    static const uint32_t MAX_DEQUEUED_REQUESTS = 4;
+    static const uint32_t MAX_DEQUEUED_REQUESTS = 3;
 
     static const uint32_t NS_PRECISION_BITS     = 20; // Number of bits of
                                                       // precision for

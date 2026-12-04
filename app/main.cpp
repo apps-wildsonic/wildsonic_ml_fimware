@@ -132,6 +132,7 @@ static void hal_init()
     error_code = w_hal_ocm_init(*DeviceConfig::p_page);
     SYSTEM_ASSERT_EQUAL(error_code, wHalErrorCode::NO_ERROR);
     shared_glbl.external_memory_size = w_hal_ocm_get_size();
+    shared_glbl.ocm_free_bytes       = shared_glbl.external_memory_size;
 #endif
 
 #if (__CORE__ == STORAGE_CORE) && (__CORE__ != CORE_0)

@@ -322,7 +322,7 @@ OCM_HANDLER_BEGIN:
                 w_hal_ocm_cs(false);
 
                 ocm_tracker.command_mem[0] = 0;
-                error                      = w_hal_spi_read_data(SPI_CHANNEL,
+                error = w_hal_spi_read_data(SPI_CHANNEL,
                                             ocm_tracker.command_mem,
                                             1);
 
@@ -516,7 +516,7 @@ OCM_HANDLER_BEGIN:
 
                 // Read dummy data
                 ocm_tracker.command_mem[0] = 0;
-                error                      = w_hal_spi_read_data(SPI_CHANNEL,
+                error = w_hal_spi_read_data(SPI_CHANNEL,
                                             ocm_tracker.command_mem,
                                             1);
 

@@ -1820,6 +1820,8 @@ void AudioTask::process_ocm_write_requests()
         // comment).
         const uint32_t occupancy =
             ocm_pointer_difference(m_ocm_store_pointer, m_ocm_start_pointer);
+        shared_glbl.ocm_free_bytes =
+            (occupancy <= m_ocm_size) ? (m_ocm_size - occupancy) : 0;
         if (occupancy > m_ocm_high_water_mark)
         {
             m_ocm_high_water_mark = occupancy;
