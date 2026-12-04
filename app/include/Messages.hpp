@@ -27,11 +27,12 @@ constexpr uint32_t             NUM_OCM_REQUEST_MSGS   = NUM_BUFFERS;
 constexpr ocm_request_id_t     INVALID_OCM_MSG_ID     = NUM_OCM_REQUEST_MSGS;
 
 // Production-board detection staging occupies a separate region of external
-// SRAM. Eighteen 4 KiB buffers cover 0.768 s of 48 kHz, 16-bit mono PCM.
-constexpr uint32_t DETECT_STAGE_BLOCKS = 18;
-constexpr uint32_t DETECT_STAGE_BYTES = DETECT_STAGE_BLOCKS * BUFFER_SIZE;
+// SRAM. 256 4 KiB blocks (1 MiB) give a 3:1 MiB split on 4 MiB OCM, covering
+// ~10.92 s of 48 kHz, 16-bit mono PCM.
+constexpr uint32_t             DETECT_STAGE_BLOCKS    = 256;
+constexpr uint32_t DETECT_STAGE_BYTES       = DETECT_STAGE_BLOCKS * BUFFER_SIZE;
 
-constexpr uint32_t             NUM_COMM_HP_REQUEST_MSGS = 1;
+constexpr uint32_t NUM_COMM_HP_REQUEST_MSGS = 1;
 constexpr comm_hp_request_id_t INVALID_COMM_HP_MSG_ID =
     NUM_COMM_HP_REQUEST_MSGS;
 
@@ -52,13 +53,13 @@ enum class DetectStageOperation : uint8_t
 /** Single outstanding transfer brokered through OffChipMemoryTask. */
 struct detect_stage_transfer_st
 {
-    volatile bool                request_ready;
-    volatile bool                completion_ready;
+    volatile bool                 request_ready;
+    volatile bool                 completion_ready;
     volatile DetectStageOperation operation;
-    buffer_id_t                  buffer_id;
-    uint16_t                     length;
-    uint32_t                     address;
-    uint8_t *                    p_buffer;
+    buffer_id_t                   buffer_id;
+    uint16_t                      length;
+    uint32_t                      address;
+    uint8_t *                     p_buffer;
 };
 
 /**

@@ -43,8 +43,8 @@ class DetectTask :
     void              accumulate_buffer(buffer_id_t              buffer_id,
                                         uint16_t                 length,
                                         const w_hal_rtc_time_st &buffer_time);
-    void              accumulate_pcm(const uint8_t *p_raw,
-                                     uint16_t        length,
+    void              accumulate_pcm(const uint8_t *          p_raw,
+                                     uint16_t                 length,
                                      const w_hal_rtc_time_st &buffer_time);
 
     // External SRAM staging helpers. Compiled into the production board
@@ -94,33 +94,25 @@ class DetectTask :
     uint32_t     m_windows_completed = 0;
 
 #if defined(WS_Rev1) && (DETECT_CORE == OFF_CHIP_MEMORY_CORE)
-    struct stage_block_st
-    {
-        w_hal_rtc_time_st time;
-        uint16_t          length;
-        bool              gap_before;
-    };
-
-    bool              m_stage_enabled = false;
-    uint32_t          m_stage_base_address = 0;
-    uint8_t           m_stage_read_slot = 0;
-    uint8_t           m_stage_write_slot = 0;
-    uint8_t           m_stage_block_count = 0;
-    stage_block_st    m_stage_blocks[DETECT_STAGE_BLOCKS]{};
-    bool              m_stage_transfer_pending = false;
-    bool              m_stage_transfer_is_write = false;
-    bool              m_stage_gap_pending = false;
-    bool              m_stage_pending_gap_before = false;
-    uint16_t          m_stage_pending_length = 0;
-    w_hal_rtc_time_st m_stage_pending_time{};
-    detect_request_id_t m_stage_pending_response_id = INVALID_DETECT_MSG_ID;
+    bool                m_stage_enabled            = false;
+    uint32_t            m_stage_base_address       = 0;
+    uint16_t            m_stage_read_slot          = 0;
+    uint16_t            m_stage_write_slot         = 0;
+    uint16_t            m_stage_block_count        = 0;
+    bool                m_stage_transfer_pending   = false;
+    bool                m_stage_transfer_is_write  = false;
+    bool                m_stage_gap_pending        = false;
+    bool                m_stage_pending_gap_before = false;
+    uint16_t            m_stage_pending_length     = 0;
+    w_hal_rtc_time_st   m_stage_pending_time{};
+    detect_request_id_t m_stage_pending_response_id     = INVALID_DETECT_MSG_ID;
     MsgStatus           m_stage_pending_response_status = MsgStatus::GOOD;
-    uint32_t            m_stage_overflow_blocks = 0;
-    uint32_t            m_stage_overflow_samples = 0;
-    uint32_t            m_stage_samples_captured = 0;
-    uint32_t            m_stage_samples_queued = 0;
-    uint32_t            m_stage_samples_consumed = 0;
-    uint8_t             m_stage_high_water_blocks = 0;
+    uint32_t            m_stage_overflow_blocks         = 0;
+    uint32_t            m_stage_overflow_samples        = 0;
+    uint32_t            m_stage_samples_captured        = 0;
+    uint32_t            m_stage_samples_queued          = 0;
+    uint32_t            m_stage_samples_consumed        = 0;
+    uint16_t            m_stage_high_water_blocks       = 0;
 #endif
 };
 

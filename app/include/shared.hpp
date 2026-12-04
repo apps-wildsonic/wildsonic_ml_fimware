@@ -152,6 +152,8 @@ struct shared_t
     char                         offline_bench_manifest[96];
     volatile uint32_t            stress_seconds_remaining;
     volatile uint32_t            stress_total_seconds;
+    volatile uint32_t            cpu_load_pct;
+    volatile uint32_t            task_cpu_pct[8];
     DeviceConfig::config_page_st device_config;          // device configuration
     shared_storage_info_st       storage_info;           // structure containing
                                                          // Storage info

@@ -13,7 +13,7 @@ void OffChipMemoryTask::initialize(queues_info_t &queues_info)
 {
     Task::initialize();
 
-    m_read_write                 = true;
+    m_read_write = true;
 #if defined(WS_Rev1) && (DETECT_CORE == OFF_CHIP_MEMORY_CORE)
     m_detection_stage_transfer_active = false;
 #endif
@@ -60,15 +60,6 @@ TaskErrorCode OffChipMemoryTask::run()
             SYSTEM_ASSERT_EQUAL(m_request_tracker.request_id,
                                 INVALID_OCM_MSG_ID);
 
-#if defined(WS_Rev1) && (DETECT_CORE == OFF_CHIP_MEMORY_CORE)
-            if (shared_glbl.detect_stage_transfer.request_ready)
-            {
-                m_detection_stage_transfer_active = true;
-                m_request_tracker.state = State::HAL_REQUEST;
-                break;
-            }
-#endif
-
             if (m_read_write)
             {
                 // Pop from write queue first
@@ -94,6 +85,16 @@ TaskErrorCode OffChipMemoryTask::run()
                 }
             }
 
+#if defined(WS_Rev1) && (DETECT_CORE == OFF_CHIP_MEMORY_CORE)
+            if ((m_request_tracker.request_id == INVALID_OCM_MSG_ID) &&
+                shared_glbl.detect_stage_transfer.request_ready)
+            {
+                m_detection_stage_transfer_active = true;
+                m_request_tracker.state           = State::HAL_REQUEST;
+                break;
+            }
+#endif
+
             if (m_request_tracker.request_id == INVALID_OCM_MSG_ID)
             {
                 // Nothing new to process
@@ -114,8 +115,7 @@ TaskErrorCode OffChipMemoryTask::run()
                     shared_glbl.detect_stage_transfer;
                 if (transfer.operation == DetectStageOperation::WRITE)
                 {
-                    SYSTEM_ASSERT_FALSE(
-                        is_invalid_buffer(transfer.buffer_id));
+                    SYSTEM_ASSERT_FALSE(is_invalid_buffer(transfer.buffer_id));
                     error = w_hal_ocm_write_data(
                         transfer.address,
                         get_buffer_address(transfer.buffer_id),
@@ -190,13 +190,13 @@ TaskErrorCode OffChipMemoryTask::run()
 #if defined(WS_Rev1) && (DETECT_CORE == OFF_CHIP_MEMORY_CORE)
             if (m_detection_stage_transfer_active)
             {
-                shared_glbl.detect_stage_transfer.request_ready = false;
+                shared_glbl.detect_stage_transfer.request_ready    = false;
                 shared_glbl.detect_stage_transfer.completion_ready = true;
                 shared_glbl.detect_stage_transfer.operation =
                     DetectStageOperation::NONE;
                 m_detection_stage_transfer_active = false;
-                m_request_tracker.request_id = INVALID_OCM_MSG_ID;
-                m_request_tracker.state = State::WAIT_FOR_REQUEST;
+                m_request_tracker.request_id      = INVALID_OCM_MSG_ID;
+                m_request_tracker.state           = State::WAIT_FOR_REQUEST;
                 break;
             }
 #endif

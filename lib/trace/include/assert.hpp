@@ -138,6 +138,8 @@ inline void _assert(const char *           comparator,
            expr2,
            value2);
 
+    w_hal_system_reset();
+
     while (1)
         ;
 }
@@ -249,6 +251,8 @@ inline void _assert_in_set(const char * expr,
            expr,
            static_cast<long long unsigned int>(value),
            number_of_values);
+
+    w_hal_system_reset();
 
     while (1)
         ;

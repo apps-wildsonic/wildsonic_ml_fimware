@@ -17,7 +17,16 @@ extern "C"
 #include "w_hal_rtc.hpp"
 
 #if defined(WS_Rev1) && (DETECT_CORE == OFF_CHIP_MEMORY_CORE)
+struct stage_block_st
+{
+    w_hal_rtc_time_st time;
+    uint16_t          length;
+    bool              gap_before;
+};
+
 static uint8_t s_detect_stage_read_buffer[BUFFER_SIZE]
+    __attribute__((section(".detect_scratch")));
+static stage_block_st s_stage_blocks[DETECT_STAGE_BLOCKS]
     __attribute__((section(".detect_scratch")));
 #endif
 
@@ -434,7 +443,7 @@ void DetectTask::start_stage_read_if_needed()
         return;
     }
 
-    const stage_block_st &block = m_stage_blocks[m_stage_read_slot];
+    const stage_block_st &block = s_stage_blocks[m_stage_read_slot];
     transfer.operation          = DetectStageOperation::READ;
     transfer.buffer_id          = INVALID_BUFFER_ID;
     transfer.length             = block.length;
@@ -461,12 +470,12 @@ void DetectTask::service_stage_transfer()
 
     if (m_stage_transfer_is_write)
     {
-        stage_block_st &block = m_stage_blocks[m_stage_write_slot];
+        stage_block_st &block = s_stage_blocks[m_stage_write_slot];
         block.time            = m_stage_pending_time;
         block.length          = m_stage_pending_length;
         block.gap_before      = m_stage_pending_gap_before;
-        m_stage_write_slot    = static_cast<uint8_t>((m_stage_write_slot + 1) %
-                                                  DETECT_STAGE_BLOCKS);
+        m_stage_write_slot    = static_cast<uint16_t>((m_stage_write_slot + 1) %
+                                                   DETECT_STAGE_BLOCKS);
         ++m_stage_block_count;
         m_stage_samples_queued += m_stage_pending_length / sizeof(int16_t);
         if (m_stage_block_count > m_stage_high_water_blocks)
@@ -491,7 +500,7 @@ void DetectTask::service_stage_transfer()
     }
     else if (m_stage_block_count > 0)
     {
-        stage_block_st &block = m_stage_blocks[m_stage_read_slot];
+        stage_block_st &block = s_stage_blocks[m_stage_read_slot];
         if (block.gap_before && m_window_samples_fed > 0)
         {
             LOG_MSG_WITH_ARGS(TraceFile::DETECT_TASK_CPP,
@@ -506,8 +515,8 @@ void DetectTask::service_stage_transfer()
         }
 
         accumulate_pcm(s_detect_stage_read_buffer, block.length, block.time);
-        m_stage_read_slot =
-            static_cast<uint8_t>((m_stage_read_slot + 1) % DETECT_STAGE_BLOCKS);
+        m_stage_read_slot = static_cast<uint16_t>((m_stage_read_slot + 1) %
+                                                  DETECT_STAGE_BLOCKS);
         --m_stage_block_count;
     }
 
@@ -706,11 +715,15 @@ void DetectTask::advance_detection_window()
     w_hal_rtc_time_st inference_completed_utc;
     w_hal_rtc_get_time(inference_completed_utc);
 
-    const char *top1_name = model_class_label(m_last_result.top1_class_id);
-    const char *top2_name = model_class_label(m_last_result.top2_class_id);
+    const char *   top1_name = model_class_label(m_last_result.top1_class_id);
+    const char *   top2_name = model_class_label(m_last_result.top2_class_id);
+
+    const uint32_t cnn_load_tenths =
+        (m_last_result.cnn_time_cycles * 1000u) / 3000000u;
 
     printf("window %lu: top1=%s (id=%u, q8=%u) top2=%s (id=%u, q8=%u) "
-           "cnn_us=%lu\n",
+           "cnn_us=%lu cpu=%lu%% (adm:%lu a:%lu d:%lu o:%lu s:%lu) "
+           "cnn=%lu.%lu%%\n",
            static_cast<unsigned long>(m_windows_completed),
            top1_name,
            static_cast<unsigned>(m_last_result.top1_class_id),
@@ -718,23 +731,15 @@ void DetectTask::advance_detection_window()
            top2_name,
            static_cast<unsigned>(m_last_result.top2_class_id),
            static_cast<unsigned>(m_last_result.top2_confidence_q8),
-           static_cast<unsigned long>(m_last_result.cnn_time_cycles));
-
-#if defined(WS_Rev1) && (DETECT_CORE == OFF_CHIP_MEMORY_CORE)
-    if (m_stage_enabled)
-    {
-        LOG_MSG_WITH_ARGS(
-            TraceFile::DETECT_TASK_CPP,
-            "audio staging: captured=%lu queued=%lu fed=%lu lost=%lu "
-            "high_water=%u/%u blocks\n",
-            static_cast<unsigned long>(m_stage_samples_captured),
-            static_cast<unsigned long>(m_stage_samples_queued),
-            static_cast<unsigned long>(m_stage_samples_consumed),
-            static_cast<unsigned long>(m_stage_overflow_samples),
-            static_cast<unsigned>(m_stage_high_water_blocks),
-            static_cast<unsigned>(DETECT_STAGE_BLOCKS));
-    }
-#endif
+           static_cast<unsigned long>(m_last_result.cnn_time_cycles),
+           static_cast<unsigned long>(shared_glbl.cpu_load_pct),
+           static_cast<unsigned long>(shared_glbl.task_cpu_pct[0]),
+           static_cast<unsigned long>(shared_glbl.task_cpu_pct[1]),
+           static_cast<unsigned long>(shared_glbl.task_cpu_pct[2]),
+           static_cast<unsigned long>(shared_glbl.task_cpu_pct[3]),
+           static_cast<unsigned long>(shared_glbl.task_cpu_pct[4]),
+           static_cast<unsigned long>(cnn_load_tenths / 10u),
+           static_cast<unsigned long>(cnn_load_tenths % 10u));
 
 #ifdef WS_PREDICTIONS_CSV
     {

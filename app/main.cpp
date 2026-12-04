@@ -247,6 +247,7 @@ static void initialize()
     shared_glbl.offline_bench_active             = false;
     shared_glbl.stress_seconds_remaining         = 0;
     shared_glbl.stress_total_seconds             = 0;
+    shared_glbl.cpu_load_pct                     = 0;
     memset(shared_glbl.offline_bench_manifest,
            0,
            sizeof(shared_glbl.offline_bench_manifest));
@@ -339,21 +340,21 @@ static void initialize()
 #endif
 
     // Add tasks to task manager
-    glbl.task_manager.add_task(glbl.admin_task);
+    glbl.task_manager.add_task(glbl.admin_task, 1, "admin");
 #if __CORE__ == AUDIO_CORE
-    glbl.task_manager.add_task(glbl.audio_task);
+    glbl.task_manager.add_task(glbl.audio_task, 1, "audio");
 #endif
 #if __CORE__ == COMM_CORE
-    glbl.task_manager.add_task(glbl.comm_task);
+    glbl.task_manager.add_task(glbl.comm_task, 1, "comm");
 #endif
 #if __CORE__ == DETECT_CORE
-    glbl.task_manager.add_task(glbl.detect_task);
+    glbl.task_manager.add_task(glbl.detect_task, 1, "detect");
 #endif
 #if __CORE__ == OFF_CHIP_MEMORY_CORE
-    glbl.task_manager.add_task(glbl.ocm_task);
+    glbl.task_manager.add_task(glbl.ocm_task, 1, "ocm");
 #endif
 #if __CORE__ == STORAGE_CORE
-    glbl.task_manager.add_task(glbl.storage_task, 2);
+    glbl.task_manager.add_task(glbl.storage_task, 2, "storage");
 #endif
 
     hal_second_init();
@@ -451,6 +452,33 @@ static bool write_rtc_register(uint8_t reg, uint8_t val)
     w_hal_i2c_clear_completion_status(RTC_I2C_CHANNEL);
     MXC_Delay(MXC_DELAY_MSEC(RTC_WRITE_DELAY_MS));
     return true;
+}
+#endif
+
+#if __CORE__ == CORE_0
+extern "C" void hard_fault_handler_c(uint32_t *sp)
+{
+    printf("\nFATAL HARDFAULT: PC=0x%08lx LR=0x%08lx CFSR=0x%08lx "
+           "HFSR=0x%08lx BFAR=0x%08lx\n",
+           static_cast<unsigned long>(sp[6]),
+           static_cast<unsigned long>(sp[5]),
+           static_cast<unsigned long>(SCB->CFSR),
+           static_cast<unsigned long>(SCB->HFSR),
+           static_cast<unsigned long>(SCB->BFAR));
+    MXC_Delay(MXC_DELAY_MSEC(100));
+    NVIC_SystemReset();
+    while (true)
+    {
+    }
+}
+
+extern "C" __attribute__((naked)) void HardFault_Handler(void)
+{
+    __asm volatile("tst lr, #4       \n"
+                   "ite eq           \n"
+                   "mrseq r0, msp    \n"
+                   "mrsne r0, psp    \n"
+                   "b hard_fault_handler_c \n");
 }
 #endif
 
