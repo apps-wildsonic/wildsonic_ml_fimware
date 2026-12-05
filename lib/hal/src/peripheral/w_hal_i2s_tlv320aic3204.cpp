@@ -24,7 +24,7 @@ constexpr bool    TLV320_ENABLE_MICBIAS = true;
 
 // Configure MICBIAS voltage: 0x40 = 1.04V, 0x50 = 1.425V, 0x60 = 2.075V (AVDD)
 // || 0x48 = 1.25V, 0x58 = 1.7V, 0x68 = 2.5V (LDOIN)
-constexpr uint8_t TLV320_MICBIAS_VAL    = 0x68;
+constexpr uint8_t TLV320_MICBIAS_VAL    = 0x60;
 
 // Loopback modes: 0 = None (default), 1 = Analog Bypass, 2 = Digital I2S
 // Loopback
@@ -2600,10 +2600,10 @@ static void set_biquad_filter_coef(uint8_t                 page,
                                    const biquad_filter_st &biquad_filter)
 {
     int32_t coeffs[5]    = {biquad_filter.N0,
-                         biquad_filter.N1,
-                         biquad_filter.N2,
-                         biquad_filter.D1,
-                         biquad_filter.D2};
+                            biquad_filter.N1,
+                            biquad_filter.N2,
+                            biquad_filter.D1,
+                            biquad_filter.D2};
     uint8_t current_page = page;
     uint8_t reg          = start_reg;
 
@@ -2869,9 +2869,9 @@ codec_stage3_init(DeviceConfig::config_page_st &device_config,
             0x01; // PRB_P17 (Filter C) or PRB_P1 (Filter A)
     tlvwrite(0, TLV320AIC3204_PAGE_0_REG::DAC_SPB_CNTRL, dac_prb_val);
 
-    bool use_filters = (device_config.upper_cutoff_frequency <
-                        device_config.sampling_rate / 2) ||
-                       (device_config.lower_cutoff_frequency > 0);
+    bool    use_filters = (device_config.upper_cutoff_frequency <
+                           device_config.sampling_rate / 2) ||
+                          (device_config.lower_cutoff_frequency > 0);
     uint8_t adc_prb_val;
     if (device_config.sampling_rate == AUDIO_SAMPLE_RATE_192KHz)
     {
@@ -3097,8 +3097,8 @@ w_hal_i2s_init_peripheral(DeviceConfig::config_page_st &device_config,
     wHalErrorCode error = w_hal_i2s_power_peripheral(true);
 
     error               = w_hal_i2c_init(AIC3204_I2C_CHANNEL,
-                           whal_i2c_mode::MASTER,
-                           I2C_FREQUENCY);
+                                         whal_i2c_mode::MASTER,
+                                         I2C_FREQUENCY);
     if (error != wHalErrorCode::NO_ERROR)
     {
         return error;
