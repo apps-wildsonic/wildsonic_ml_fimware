@@ -721,15 +721,15 @@ void DetectTask::advance_detection_window()
 
     const uint32_t cnn_load_tenths =
         (m_last_result.cnn_time_cycles * 1000u) / 3000000u;
+    // SRAM/OCM free is board-adaptive: external_memory_size and ocm_free_bytes
+    // come from w_hal_ocm_get_size() (IS66WVS on WS_Rev1, N01S830 on FTHR_RevA)
+    // and are published by AudioTask. Report on any board.
+    const uint32_t sram_free_bytes  = shared_glbl.ocm_free_bytes;
+    const uint32_t sram_total_bytes = shared_glbl.external_memory_size;
 #if defined(WS_Rev1) && (DETECT_CORE == OFF_CHIP_MEMORY_CORE)
-    const uint32_t sram_free_bytes = shared_glbl.ocm_free_bytes;
-    const uint32_t sram_total_bytes =
-        shared_glbl.external_memory_size;
     const unsigned stg_used = static_cast<unsigned>(m_stage_block_count);
     const unsigned stg_hw   = static_cast<unsigned>(m_stage_high_water_blocks);
 #else
-    const uint32_t sram_free_bytes = 0u;
-    const uint32_t sram_total_bytes = 0u;
     const unsigned stg_used = 0u;
     const unsigned stg_hw   = 0u;
 #endif
