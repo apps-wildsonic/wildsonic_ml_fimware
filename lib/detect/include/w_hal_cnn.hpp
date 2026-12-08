@@ -27,8 +27,8 @@
 
 enum class DetectInitResult : uint8_t
 {
-    OK,                 // CNN weights loaded, KAT self-test passed
-    KAT_MISMATCH,       // CNN ran but output didn't match the known answer
+    OK,                  // CNN weights loaded, KAT self-test passed
+    KAT_MISMATCH,        // CNN ran but output didn't match the known answer
     WEIGHTS_LOAD_FAILED, // weights.bin missing on the SD card, unreadable,
                          // or failed its CRC32 check - distinct from
                          // KAT_MISMATCH, which means weights DID load but
@@ -38,10 +38,11 @@ enum class DetectInitResult : uint8_t
 struct DetectResult
 {
     uint8_t  top1_class_id;
-    uint16_t top1_confidence_q8;  // sigmoid(logit) * 256
+    uint16_t top1_confidence_q8; // sigmoid(logit) * 256
     uint8_t  top2_class_id;
     uint16_t top2_confidence_q8;
-    uint32_t cnn_time_cycles;     // from the generated cnn_time timer, for telemetry
+    uint32_t
+        cnn_time_cycles; // from the generated cnn_time timer, for telemetry
 };
 
 /**
@@ -64,7 +65,7 @@ DetectInitResult w_hal_cnn_init();
  * zeroes the CNN input tensor. Call once per window, before any
  * w_hal_cnn_feed_pcm()/w_hal_cnn_frontend_step() call for that window.
  */
-void w_hal_cnn_begin_window();
+void             w_hal_cnn_begin_window();
 
 /**
  * @brief Append up to one audio buffer's worth of 16-bit mono PCM samples
@@ -75,7 +76,7 @@ void w_hal_cnn_begin_window();
  * @return false if the window is already full (caller bug - a window
  * should never receive more than MODEL_CLIP_SAMPLES samples).
  */
-bool w_hal_cnn_feed_pcm(const int16_t *samples, uint32_t n);
+bool             w_hal_cnn_feed_pcm(const int16_t *samples, uint32_t n);
 
 /**
  * @brief Run exactly one front-end step (one FFT frame) of the current
@@ -85,13 +86,13 @@ bool w_hal_cnn_feed_pcm(const int16_t *samples, uint32_t n);
  * on real hardware, see the design doc section 2.3/5.2) - bounded and
  * short enough for a cooperative scheduler pass.
  */
-void w_hal_cnn_frontend_step(int t);
+void             w_hal_cnn_frontend_step(int t);
 
 /**
  * @brief Kick off the CNN accelerator on the now-complete input tensor.
  * Non-blocking - returns immediately; poll w_hal_cnn_poll_complete().
  */
-void w_hal_cnn_start();
+void             w_hal_cnn_start();
 
 /**
  * @brief Non-blocking poll for CNN completion. The CNN run itself costs
@@ -99,13 +100,13 @@ void w_hal_cnn_start();
  * front-end does, but still polled rather than blocked on, so a single
  * DetectTask::run() call never blocks for the whole 6.3ms.
  */
-bool w_hal_cnn_poll_complete();
+bool             w_hal_cnn_poll_complete();
 
 /**
  * @brief Read out the CNN result once w_hal_cnn_poll_complete() is true:
  * unloads accelerator output, converts to logits, applies sigmoid, and
  * picks the top-2 classes. Stops the CNN accelerator (cnn_stop()).
  */
-void w_hal_cnn_finish(DetectResult &out);
+void             w_hal_cnn_finish(DetectResult &out);
 
 #endif // LIB_DETECT_W_HAL_CNN_HPP

@@ -53,7 +53,7 @@ enum class i2s_buffer_state_t : uint8_t
 struct i2s_buffer_info_st
 {
     i2s_buffer_state_t state;    // Buffer state
-    void              *p_buffer; // Buffer pointer
+    void *             p_buffer; // Buffer pointer
     uint32_t           size;     // Size of buffer in bytes
 };
 
@@ -92,7 +92,7 @@ static uint8_t next_buffer_state_index; // next buffer state index
 
 static int     current_dma_channel; // current DMA channel
 #else
-static uint32_t current_buffer_offset; // working buffer byte offset
+static uint32_t       current_buffer_offset; // working buffer byte offset
 #endif
 
 // Number of bits per audio sample
@@ -317,16 +317,16 @@ static void i2s_dma_callback(int dmaCh, int error)
 
 #else // ifndef USE_DMA
 
-static uint32_t w_hal_i2s_get_audio_sample(void     *p_buffer,
-                                           uint32_t  size,
-                                           uint32_t &samples_read);
+static uint32_t       w_hal_i2s_get_audio_sample(void *    p_buffer,
+                                                 uint32_t  size,
+                                                 uint32_t &samples_read);
 
 /**
  * @brief Returns the largest writeable space in the reserve buffer
  *
  * @return uint32_t the largest writeable space in the reserve buffer
  */
-static uint32_t largest_writeable_reserve_space()
+static uint32_t       largest_writeable_reserve_space()
 {
     // The space for writing can overwrite the oldest data in the reserve
     // buffer. Hence, this code has no regard for tail pointer.
@@ -750,7 +750,7 @@ wHalErrorCode w_hal_i2s_init(DeviceConfig::config_page_st &device_config)
                                               // respect to the input
                                               // options(LINE1, Line2, Line3)
 #else
-    input_source = i2s_peripheral_input_source_t::LINE_IN;
+    input_source          = i2s_peripheral_input_source_t::LINE_IN;
 #endif
 
     wHalErrorCode error =
@@ -1133,7 +1133,7 @@ uint32_t w_hal_i2s_get_free_rx_buffer_count()
  *
  * @return uint32_t : returns the number of bytes stored into the buffer
  */
-static uint32_t w_hal_i2s_get_audio_sample(void     *p_buffer,
+static uint32_t w_hal_i2s_get_audio_sample(void *    p_buffer,
                                            uint32_t  size,
                                            uint32_t &samples_read)
 

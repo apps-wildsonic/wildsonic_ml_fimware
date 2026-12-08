@@ -59,7 +59,7 @@ MODEL_BUDGET_STATIC_ASSERT(
     "length grew, or pcm_store's instance count needs revisiting");
 
 MODEL_BUDGET_STATIC_ASSERT(
-    (uint32_t)MODEL_IN_PIXELS * MODEL_IN_CH <= 2u * 8192u * 4u,
+    (uint32_t)MODEL_IN_PIXELS *MODEL_IN_CH <= 2u * 8192u * 4u,
     "model's CNN input tensor no longer fits the 2 data-memory "
     "instances mel_frontend.h's CNN_IN_ADDR_GROUP0/1 assume - "
     "check CNN_DATA_INSTANCE usage before changing input shape");

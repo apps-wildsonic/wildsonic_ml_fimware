@@ -1,13 +1,13 @@
 /**************************************************************************************************
-* Copyright (C) 2019-2021 Maxim Integrated Products, Inc. All Rights Reserved.
-*
-* Maxim Integrated Products, Inc. Default Copyright Notice:
-* https://www.maximintegrated.com/en/aboutus/legal/copyrights.html
-**************************************************************************************************/
+ * Copyright (C) 2019-2021 Maxim Integrated Products, Inc. All Rights Reserved.
+ *
+ * Maxim Integrated Products, Inc. Default Copyright Notice:
+ * https://www.maximintegrated.com/en/aboutus/legal/copyrights.html
+ **************************************************************************************************/
 
 /*
- * This header file was automatically @generated for the wildsonic network from a template.
- * Please do not edit; instead, edit the template and regenerate.
+ * This header file was automatically @generated for the wildsonic network from
+ * a template. Please do not edit; instead, edit the template and regenerate.
  */
 
 #ifndef __CNN_H__
@@ -18,22 +18,22 @@ typedef int32_t q31_t;
 typedef int16_t q15_t;
 
 /* Return codes */
-#define CNN_FAIL 0
-#define CNN_OK 1
+#define CNN_FAIL            0
+#define CNN_OK              1
 
 /*
   SUMMARY OF OPS
-  Hardware: 63,774,720 ops (63,319,872 macc; 450,240 comp; 4,608 add; 0 mul; 0 bitwise)
-    Layer 0: 7,176,192 ops (7,077,888 macc; 98,304 comp; 0 add; 0 mul; 0 bitwise)
-    Layer 1: 7,225,344 ops (7,077,888 macc; 147,456 comp; 0 add; 0 mul; 0 bitwise)
-    Layer 2: 14,204,928 ops (14,155,776 macc; 49,152 comp; 0 add; 0 mul; 0 bitwise)
-    Layer 3: 7,151,616 ops (7,077,888 macc; 73,728 comp; 0 add; 0 mul; 0 bitwise)
-    Layer 4: 14,180,352 ops (14,155,776 macc; 24,576 comp; 0 add; 0 mul; 0 bitwise)
-    Layer 5: 5,342,208 ops (5,308,416 macc; 33,792 comp; 0 add; 0 mul; 0 bitwise)
-    Layer 6: 7,971,840 ops (7,962,624 macc; 9,216 comp; 0 add; 0 mul; 0 bitwise)
-    Layer 7: 456,192 ops (442,368 macc; 13,824 comp; 0 add; 0 mul; 0 bitwise)
-    Layer 8: 41,664 ops (36,864 macc; 192 comp; 4,608 add; 0 mul; 0 bitwise)
-    Layer 9: 24,384 ops (24,384 macc; 0 comp; 0 add; 0 mul; 0 bitwise)
+  Hardware: 63,774,720 ops (63,319,872 macc; 450,240 comp; 4,608 add; 0 mul; 0
+  bitwise) Layer 0: 7,176,192 ops (7,077,888 macc; 98,304 comp; 0 add; 0 mul; 0
+  bitwise) Layer 1: 7,225,344 ops (7,077,888 macc; 147,456 comp; 0 add; 0 mul; 0
+  bitwise) Layer 2: 14,204,928 ops (14,155,776 macc; 49,152 comp; 0 add; 0 mul;
+  0 bitwise) Layer 3: 7,151,616 ops (7,077,888 macc; 73,728 comp; 0 add; 0 mul;
+  0 bitwise) Layer 4: 14,180,352 ops (14,155,776 macc; 24,576 comp; 0 add; 0
+  mul; 0 bitwise) Layer 5: 5,342,208 ops (5,308,416 macc; 33,792 comp; 0 add; 0
+  mul; 0 bitwise) Layer 6: 7,971,840 ops (7,962,624 macc; 9,216 comp; 0 add; 0
+  mul; 0 bitwise) Layer 7: 456,192 ops (442,368 macc; 13,824 comp; 0 add; 0 mul;
+  0 bitwise) Layer 8: 41,664 ops (36,864 macc; 192 comp; 4,608 add; 0 mul; 0
+  bitwise) Layer 9: 24,384 ops (24,384 macc; 0 comp; 0 add; 0 mul; 0 bitwise)
 
   RESOURCE USAGE
   Weight memory: 288,192 bytes out of 442,368 bytes total (65.1%)
@@ -41,29 +41,34 @@ typedef int16_t q15_t;
 */
 
 /* Number of outputs for this network */
-#define CNN_NUM_OUTPUTS 127
+#define CNN_NUM_OUTPUTS     127
 
 /* Use this timer to time the inference */
 #define CNN_INFERENCE_TIMER MXC_TMR0
 
 /* Port pin actions used to signal that processing is active */
 
-#define CNN_START LED_On(1)
-#define CNN_COMPLETE LED_Off(1)
-#define SYS_START LED_On(0)
-#define SYS_COMPLETE LED_Off(0)
+#define CNN_START           LED_On(1)
+#define CNN_COMPLETE        LED_Off(1)
+#define SYS_START           LED_On(0)
+#define SYS_COMPLETE        LED_Off(0)
 
 /* Run software SoftMax on unloaded data */
-void softmax_q17p14_q15(const q31_t * vec_in, const uint16_t dim_vec, q15_t * p_out);
+void                     softmax_q17p14_q15(const q31_t *  vec_in,
+                                            const uint16_t dim_vec,
+                                            q15_t *        p_out);
 /* Shift the input, then calculate SoftMax */
-void softmax_shift_q17p14_q15(q31_t * vec_in, const uint16_t dim_vec, uint8_t in_shift, q15_t * p_out);
+void                     softmax_shift_q17p14_q15(q31_t *        vec_in,
+                                                  const uint16_t dim_vec,
+                                                  uint8_t        in_shift,
+                                                  q15_t *        p_out);
 
 /* Stopwatch - holds the runtime when accelerator finishes */
 extern volatile uint32_t cnn_time;
 
 /* Custom memcopy routines used for weights and data */
-void memcpy32(uint32_t *dst, const uint32_t *src, int n);
-void memcpy32_const(uint32_t *dst, int n);
+void                     memcpy32(uint32_t *dst, const uint32_t *src, int n);
+void                     memcpy32_const(uint32_t *dst, int n);
 
 /* Enable clocks and power to accelerator, enable interrupt */
 int cnn_enable(uint32_t clock_source, uint32_t clock_divider);
@@ -101,7 +106,8 @@ int cnn_load_weights(cnn_weight_reader_fn read_fn, void *ctx);
 /* Verify accelerator weights (debug only) */
 int cnn_verify_weights(void);
 
-/* Load accelerator bias values (see cnn_weight_reader_fn's doc comment above) */
+/* Load accelerator bias values (see cnn_weight_reader_fn's doc comment above)
+ */
 int cnn_load_bias(cnn_weight_reader_fn read_fn, void *ctx);
 
 /* Start accelerator processing */

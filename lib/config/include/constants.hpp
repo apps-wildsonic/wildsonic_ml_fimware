@@ -135,7 +135,7 @@ static constexpr int32_t  INVALID_LOCATION_COORDINATE = INT32_MIN; // Invalid
 static constexpr int32_t  LOCATION_COORDINATE_SCALE   = 10000000;  // Degrees *
                                                                    // 1e7
                                                                    // scale
-static constexpr uint32_t SECONDS_PER_DAY                 = 86400; // Number
+static constexpr uint32_t SECONDS_PER_DAY             = 86400;     // Number
                                                                    // of seconds
                                                                    // in a day
 

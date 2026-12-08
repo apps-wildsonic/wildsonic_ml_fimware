@@ -32,38 +32,41 @@ extern "C"
 }
 #endif
 
-#define MODEL_NAME              "wildsonicnet_s"
-#define MODEL_VERSION            3u /* f0 field-trained retrain, wildsonic_train/store/edge/f0 */
+#define MODEL_NAME "wildsonicnet_s"
+#define MODEL_VERSION                                                          \
+    3u /* f0 field-trained retrain, wildsonic_train/store/edge/f0 */
 /* TODO: compute a real CRC32 over weights.h's packed weight bytes at
  * packaging time and fill this in; 0 disables the CRC check (KAT self-test
  * below is still mandatory and is the primary trust gate). */
-#define MODEL_WEIGHTS_CRC32      0u
+#define MODEL_WEIGHTS_CRC32     0u
 
-#define MODEL_SAMPLE_RATE_HZ     SAMPLE_RATE          /* 48000 */
-#define MODEL_CLIP_SAMPLES       AUDIO_LENGTH         /* 144000 (3.0s) */
-#define MODEL_FFT_N              FFT_N                /* 1024 */
-#define MODEL_HOP_LENGTH         HOP_LENGTH           /* 280 */
-#define MODEL_N_MELS             N_MELS               /* 96 */
-#define MODEL_TIME_FOLD          TIME_FOLD            /* 8 */
-#define MODEL_N_FRAMES           N_FRAMES             /* 511 */
-#define MODEL_N_FRAMES_PADDED    N_FRAMES_PADDED      /* 512 */
+#define MODEL_SAMPLE_RATE_HZ    SAMPLE_RATE     /* 48000 */
+#define MODEL_CLIP_SAMPLES      AUDIO_LENGTH    /* 144000 (3.0s) */
+#define MODEL_FFT_N             FFT_N           /* 1024 */
+#define MODEL_HOP_LENGTH        HOP_LENGTH      /* 280 */
+#define MODEL_N_MELS            N_MELS          /* 96 */
+#define MODEL_TIME_FOLD         TIME_FOLD       /* 8 */
+#define MODEL_N_FRAMES          N_FRAMES        /* 511 */
+#define MODEL_N_FRAMES_PADDED   N_FRAMES_PADDED /* 512 */
 
-#define MODEL_IN_CH              CNN_IN_CH            /* 8 */
-#define MODEL_IN_H               CNN_IN_H             /* 96 */
-#define MODEL_IN_W               CNN_IN_W             /* 64 */
-#define MODEL_IN_GROUPS          CNN_IN_GROUPS        /* 2 */
-#define MODEL_IN_PIXELS          CNN_IN_PIXELS        /* 6144 */
+#define MODEL_IN_CH             CNN_IN_CH     /* 8 */
+#define MODEL_IN_H              CNN_IN_H      /* 96 */
+#define MODEL_IN_W              CNN_IN_W      /* 64 */
+#define MODEL_IN_GROUPS         CNN_IN_GROUPS /* 2 */
+#define MODEL_IN_PIXELS         CNN_IN_PIXELS /* 6144 */
 
-#define MODEL_NUM_CLASSES        NUM_CLASSES          /* 127 */
-#define MODEL_BACKGROUND_ID      BACKGROUND_CLASS     /* 126 */
-#define MODEL_OUTPUT_SCALE_LOG2  OUTPUT_SCALE_LOG2    /* 14 */
-#define MODEL_CLASS_LABELS       class_labels         /* const char *const[MODEL_NUM_CLASSES] */
+#define MODEL_NUM_CLASSES       NUM_CLASSES       /* 127 */
+#define MODEL_BACKGROUND_ID     BACKGROUND_CLASS  /* 126 */
+#define MODEL_OUTPUT_SCALE_LOG2 OUTPUT_SCALE_LOG2 /* 14 */
+#define MODEL_CLASS_LABELS                                                     \
+    class_labels /* const char *const[MODEL_NUM_CLASSES] */
 
 /**
  * @brief Map a predicted class index to its human-readable species label.
  *
  * @param class_id Zero-based class index emitted by the CNN classifier.
- * @return Pointer to the static label string, or "?" if @p class_id is out of range.
+ * @return Pointer to the static label string, or "?" if @p class_id is out of
+ * range.
  */
 static inline const char *model_class_label(unsigned class_id)
 {
@@ -77,11 +80,13 @@ static inline const char *model_class_label(unsigned class_id)
  * included from both C++ (w_hal_cnn.hpp) and, transitively, nothing in C
  * today, but kept portable since that could change. */
 #ifdef __cplusplus
-static_assert(CNN_NUM_OUTPUTS == NUM_CLASSES,
-               "cnn.h and mel_tables.h disagree on class count - incomplete model swap?");
+static_assert(
+    CNN_NUM_OUTPUTS == NUM_CLASSES,
+    "cnn.h and mel_tables.h disagree on class count - incomplete model swap?");
 #else
-_Static_assert(CNN_NUM_OUTPUTS == NUM_CLASSES,
-               "cnn.h and mel_tables.h disagree on class count - incomplete model swap?");
+_Static_assert(
+    CNN_NUM_OUTPUTS == NUM_CLASSES,
+    "cnn.h and mel_tables.h disagree on class count - incomplete model swap?");
 #endif
 
 #endif /* MODEL_MANIFEST_H */

@@ -24,9 +24,9 @@
 #include <cstring>
 #include <time.h>
 
-extern "C" uint32_t         __StackLimit[]; // Defined in linker file
+extern "C" uint32_t   __StackLimit[]; // Defined in linker file
 
-static const uint32_t       STACK_GUARD_VALUES[] = {0xDEADFEED,
+static const uint32_t STACK_GUARD_VALUES[] = {0xDEADFEED,
                                               0x01234567,
                                               0x89ABCEDE,
                                               0xAABBCCDD,
@@ -47,8 +47,8 @@ static time_t led_status_button_pressed_time; // Time when button was pressed
 #endif
 
 // Internal functions
-static void set_activity_led(bool on);
-static void set_power_led(bool on);
+static void                   set_activity_led(bool on);
+static void                   set_power_led(bool on);
 
 extern "C" void WHAL_ISR_ATTR DMA0_IRQHandler(void)
 {
@@ -295,8 +295,8 @@ wHalErrorCode w_hal_system_second_init()
     // which told the hardware to boot CORE_1 from the wrong address -
     // CORE_1 never started, and CORE_0 hung forever at
     // wait_for_other_cores_initialized(). Use the fixed address directly.
-    MXC_FCR->urvbootaddr = 0x10064000; // Set RISC-V boot address
-    MXC_GCR->pclkdis1 &= ~MXC_F_GCR_PCLKDIS1_CPU1;   // Enable RISC-V clock
+    MXC_FCR->urvbootaddr = 0x10064000;             // Set RISC-V boot address
+    MXC_GCR->pclkdis1 &= ~MXC_F_GCR_PCLKDIS1_CPU1; // Enable RISC-V clock
 #endif
 
     wHalErrorCode error = w_hal_rtc_post_init();
@@ -344,7 +344,7 @@ wHalErrorCode w_hal_system_last_init()
 void w_hal_system_check_stack_guard()
 {
     uint32_t *stack_guard = __StackLimit;
-    int compare =
+    int       compare =
         memcmp(stack_guard, STACK_GUARD_VALUES, sizeof(STACK_GUARD_VALUES));
     SYSTEM_ASSERT_EQUAL(compare, 0);
 }
