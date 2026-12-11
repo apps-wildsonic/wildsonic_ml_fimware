@@ -65,14 +65,15 @@ void DetectTask::initialize(queues_info_t &queues_info)
 #endif
 
     // 1. Validate device configuration once at initialization
-    // Dedicated AI build: Detector Selection setting is IGNORED; AI detection
-    // runs ALWAYS ON.
-    // Dedicated AI build: Detector Selection setting is IGNORED; AI detection
-    // runs ALWAYS ON.
+    // Dedicated AI build: Detector Selection setting is IGNORED. AI detection
+    // runs unless the user switched it off (flags.disable_detection).
     const DeviceConfig::config_page_st *p_config     = DeviceConfig::p_page;
     bool                                config_valid = false;
     char                                config_status_str[64];
     char                                cnn_init_str[64];
+    ModelLoad                           model_load = ModelLoad::FAILED;
+    const bool                          switched_off =
+        (p_config != nullptr) && (p_config->flags.flags.disable_detection != 0);
 
     if (p_config == nullptr)
     {
@@ -116,18 +117,26 @@ void DetectTask::initialize(queues_info_t &queues_info)
         }
     }
 
-    // 2. Initialize CNN model automatically whenever configuration is valid
-    if (config_valid)
+    // 2. Initialize CNN model whenever configuration is valid and detection is
+    // on. Switched off means weights.bin is not even read.
+    if (switched_off)
+    {
+        m_detect_enabled = false;
+        snprintf(cnn_init_str, sizeof(cnn_init_str), "SKIPPED (switched off)");
+    }
+    else if (config_valid)
     {
         const DetectInitResult init_res = w_hal_cnn_init();
         if (init_res == DetectInitResult::OK)
         {
             m_detect_enabled = true;
+            model_load       = ModelLoad::OK;
             snprintf(cnn_init_str, sizeof(cnn_init_str), "SUCCESS");
         }
         else if (init_res == DetectInitResult::WEIGHTS_LOAD_FAILED)
         {
             m_detect_enabled = false;
+            model_load       = ModelLoad::NO_WEIGHTS;
             snprintf(cnn_init_str,
                      sizeof(cnn_init_str),
                      "FAILED (weights.bin not found on SD card)");
@@ -146,7 +155,7 @@ void DetectTask::initialize(queues_info_t &queues_info)
     }
 
     shared_glbl.detect_state = detect_state_at_boot(
-        p_config != nullptr, config_valid, m_detect_enabled);
+        p_config != nullptr, switched_off, config_valid, model_load);
 
     // 3. Print required startup logs (Section 7)
     printf("\nAI DETECTION INITIALIZATION\n"
@@ -161,7 +170,7 @@ void DetectTask::initialize(queues_info_t &queues_info)
            "Detector Selection: IGNORED (DEDICATED AI BUILD)\n"
            "CNN Initialization: %s\n"
            "AI Detection: %s\n"
-           "Mode: ALWAYS ON\n\n",
+           "Mode: %s\n\n",
            MODEL_NAME,
            static_cast<unsigned>(MODEL_VERSION),
            p_config ? static_cast<unsigned long>(p_config->sampling_rate) : 0UL,
@@ -169,10 +178,11 @@ void DetectTask::initialize(queues_info_t &queues_info)
            static_cast<unsigned>(MODEL_CLIP_SAMPLES),
            config_status_str,
            cnn_init_str,
-           m_detect_enabled ? "ENABLED" : "DISABLED");
+           m_detect_enabled ? "ENABLED" : "DISABLED",
+           switched_off ? "OFF (user setting)" : "ON");
 
     LOG_MSG_WITH_ARGS(TraceFile::DETECT_TASK_CPP,
-                      "AI Detection: %s (Mode: ALWAYS ON, CNN: %s)\n",
+                      "AI Detection: %s (CNN: %s)\n",
                       m_detect_enabled ? "ENABLED" : "DISABLED",
                       cnn_init_str);
 

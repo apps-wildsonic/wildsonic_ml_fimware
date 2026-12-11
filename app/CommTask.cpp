@@ -787,7 +787,8 @@ void CommTask::initialize(queues_info_t &queues_info)
 
     // Section pointers for save only detected sounds
     m_device_config.save_only_detected_sounds =
-        (DeviceConfig::p_page->flags.flags.save_only_detected_sounds == 1);
+        (DeviceConfig::p_page->flags.flags.save_only_detected_sounds == 1) &&
+        (DeviceConfig::p_page->flags.flags.disable_detection == 0);
     m_section_pointers[static_cast<uint32_t>(
         data_section_t::SAVE_ONLY_DETECTED_SOUNDS)] =
         reinterpret_cast<uint8_t *>(&m_device_config.save_only_detected_sounds);
@@ -800,7 +801,8 @@ void CommTask::initialize(queues_info_t &queues_info)
 
     // Section pointers for transmit only detected sounds
     m_device_config.transmit_only_detected_sounds =
-        (DeviceConfig::p_page->flags.flags.transmit_only_detected_sounds == 1);
+        (DeviceConfig::p_page->flags.flags.transmit_only_detected_sounds == 1) &&
+        (DeviceConfig::p_page->flags.flags.disable_detection == 0);
     m_section_pointers[static_cast<uint32_t>(
         data_section_t::TRANSMIT_ONLY_DETECTED_SOUNDS)] =
         reinterpret_cast<uint8_t *>(

@@ -74,7 +74,8 @@ class DeviceConfig
         {
             uint32_t save_only_detected_sounds     : 1;
             uint32_t transmit_only_detected_sounds : 1;
-            uint32_t reserved                      : 30;
+            uint32_t disable_detection             : 1; // 0 = AI detection on
+            uint32_t reserved                      : 29;
         } flags;
     };
 
