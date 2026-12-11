@@ -2,6 +2,7 @@
 
 #include "StorageTask.hpp"
 #include "PredictionLog.hpp"
+#include "SpeciesStore.hpp"
 #include "WAVFile.hpp"
 #include "assert.hpp"
 #include "constants.hpp"
@@ -1598,6 +1599,9 @@ void StorageTask::initialize(queues_info_t &queues_info)
     // setup trace file first since current working directory is root now
     setup_trace_log_file();
     setup_predictions_file();
+#ifdef SPECIES_COUNTING
+    species_store_load();
+#endif
 
     m_time_zone_offset = DeviceConfig::p_page->time_zone_offset;
 
@@ -2216,6 +2220,25 @@ TaskErrorCode StorageTask::run()
     {
         return task_error;
     }
+
+#ifdef SPECIES_COUNTING
+    {
+        w_hal_rtc_time_st now;
+        w_hal_rtc_get_time(now);
+        const bool idle_system =
+            !shared_glbl.reboot_flag &&
+            shared_glbl.firmware_upgrade_state == firmware_upgrade_state_t::IDLE;
+        const bool shutting_down =
+            shared_glbl.shutdown_stage == shutdown_stage_t::Stage_5 &&
+            !shared_glbl.format_sd_card_flag;
+        if (species_store_step(static_cast<uint32_t>(now.time_seconds),
+                               idle_system,
+                               shutting_down))
+        {
+            return task_error;
+        }
+    }
+#endif
 
     switch (m_request_tracker.state)
     {

@@ -12,6 +12,7 @@ extern "C"
 #include "pcm_store.h"
 }
 #include "PredictionLog.hpp"
+#include "SpeciesStore.hpp"
 #include "shared.hpp"
 #include "trace.hpp"
 #include "w_hal_i2s.hpp"
@@ -771,6 +772,13 @@ void DetectTask::advance_detection_window()
            stg_used,
            static_cast<unsigned long>(DETECT_STAGE_BLOCKS),
            stg_hw);
+
+#ifdef SPECIES_COUNTING
+    species_table.add(
+        static_cast<uint16_t>(m_last_result.top1_class_id),
+        m_last_result.top1_confidence_q8,
+        static_cast<uint32_t>(m_current_window_end_utc.time_seconds));
+#endif
 
 #ifdef WS_PREDICTIONS_CSV
     {
