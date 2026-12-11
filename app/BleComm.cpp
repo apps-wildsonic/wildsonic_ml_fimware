@@ -73,6 +73,7 @@ static uint16_t ble_uart_char_cnt = 0; // Counter for tracking command length
 static uint16_t ble_uart_cmd_len  = 0; // Variable to track command length
 static volatile uint8_t ble_get_device_info_pending = 0;
 static volatile uint8_t ble_get_status_info_pending = 0;
+static volatile uint8_t ble_ml_request = 0; // 0 none, 1 ML ON, 2 ML OFF
 #if defined(BLE_CORE_HC42CUSTOM)
 static const uint32_t BLE_HC42_BAUD_RATE = 921600; // module's UART rate
 // Advertised as manufacturer data so the app picks the ML screens before it
@@ -997,6 +998,19 @@ void process_ble_pending_commands()
 #if defined(BLE_CORE_HC42CUSTOM)
     fw_process_transfer();
 #endif
+#if DETECT_CORE != INVALID_CORE_NUM
+    if (ble_ml_request != 0)
+    {
+        // Saved here, not in the receive handler: that runs in the UART
+        // interrupt, which must not wait for a flash erase.
+        const bool on  = (ble_ml_request == 1);
+        ble_ml_request = 0;
+        DeviceConfig::p_page->flags.flags.disable_detection = on ? 0 : 1;
+        DeviceConfig::write_config_page_to_flash();
+        ble_printf("ML %s\r\n", on ? "ON" : "OFF");
+    }
+#endif
+
     if (ble_get_device_info_pending == 1)
     {
         ble_get_device_info_pending = 0;
@@ -1269,8 +1283,9 @@ static void get_device_info()
 #if DETECT_CORE != INVALID_CORE_NUM
     ble_printf("MLVER %u\r\n", static_cast<unsigned>(MODEL_VERSION));
     w_hal_system_delay_ms(BLE_RESPONSE_DELAY_MS);
-    // The user setting. Detection cannot be switched off yet.
-    ble_printf("ML ON\r\n");
+    // The user setting; MLSTATE is what is happening since the last boot
+    ble_printf("ML %s\r\n",
+               DeviceConfig::p_page->flags.flags.disable_detection ? "OFF" : "ON");
     w_hal_system_delay_ms(BLE_RESPONSE_DELAY_MS);
     ble_printf("MLSTATE %s\r\n",
                detect_state_name(shared_glbl.detect_state));
@@ -1353,6 +1368,30 @@ static int ble_printf(const char *format, ...)
     return num_chars;
 }
 
+/**
+ * @brief Take an ML ON / ML OFF line. process_ble_pending_commands() saves the
+ * setting and replies; it takes effect after a restart, which the app asks for
+ * separately (ARBT).
+ *
+ * @param p_text received command line
+ * @return true if the line was an ML ON / ML OFF command
+ */
+static bool handle_ml_command(const char *p_text)
+{
+#if DETECT_CORE != INVALID_CORE_NUM
+    bool on = false;
+    if (!parse_ml_command(p_text, on))
+    {
+        return false;
+    }
+    ble_ml_request = on ? 1 : 2;
+    return true;
+#else
+    (void)p_text;
+    return false;
+#endif
+}
+
 #if defined(BLE_CORE_HC42CUSTOM)
 /**
  * @brief Handle one complete line from the custom HC-42 module or the app.
@@ -1431,6 +1470,10 @@ static void handle_hc42_custom_line()
         connected();
     }
     else if (fw_handle_command(uart_ble_cmd))
+    {
+        connected();
+    }
+    else if (handle_ml_command(uart_ble_cmd))
     {
         connected();
     }
@@ -1604,6 +1647,11 @@ static void new_ble_character_handler(char c)
             ble_get_status_info_pending = 1;
             ble_connection_flag         = 1;
             ble_wake_flag               = 1;
+        }
+        else if (handle_ml_command(uart_ble_cmd))
+        {
+            ble_connection_flag = 1;
+            ble_wake_flag       = 1;
         }
         else if (ble_connection_flag == 1)
         {
