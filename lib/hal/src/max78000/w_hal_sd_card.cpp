@@ -1026,6 +1026,35 @@ wHalErrorCode w_hal_sd_card_seek(wFileHandle file_handle, uint32_t offset)
 }
 
 /**
+ * @brief Rename a file, replacing any file already at the new path
+ */
+wHalErrorCode w_hal_sd_card_rename_file(const char *p_old_name,
+                                        const char *p_new_name)
+{
+    wHalErrorCode error = w_hal_spi_shared_request_baton_for_sd_card();
+    if (error == wHalErrorCode::BUSY)
+    {
+        return wHalErrorCode::BUSY;
+    }
+    SYSTEM_ASSERT_EQUAL(error, wHalErrorCode::NO_ERROR);
+
+    wHalErrorCode return_error = wHalErrorCode::NO_ERROR;
+    f_unlink(p_new_name); // fine if there is nothing to delete
+    FRESULT err = f_rename(p_old_name, p_new_name);
+    if (err != FR_OK)
+    {
+        LOG_MSG_WITH_ARGS(TraceFile::W_HAL_SD_CARD_CPP,
+                          "Failed to rename file with FRESULT %d\n",
+                          err);
+        return_error = wHalErrorCode::SD_CARD_FILE_WRITE_FAILED;
+    }
+
+    error = w_hal_spi_shared_release_baton_for_sd_card();
+    SYSTEM_ASSERT_EQUAL(error, wHalErrorCode::NO_ERROR);
+    return return_error;
+}
+
+/**
  * @brief : Delete particular file in the given the absolute path.
  *
  * @param p_file_name : Pointer to file name

@@ -1468,7 +1468,8 @@ uint32_t AudioTask::samples_to_bytes(uint64_t num_samples)
  */
 void AudioTask::allocate_buffers_to_hal()
 {
-    if (shared_glbl.reboot_flag)
+    if (shared_glbl.reboot_flag ||
+        shared_glbl.firmware_upgrade_state != firmware_upgrade_state_t::IDLE)
     {
         return;
     }
@@ -2274,6 +2275,20 @@ TaskErrorCode AudioTask::run()
     queued = process_audio_samples();
     queued = process_store_buffers() || queued;
     queued = process_ocm_reads() || queued;
+
+    // BLE firmware upgrade: no new captures; once every buffer already in
+    // I2S/OCM/storage/communication has drained, let storage close the WAV.
+    if (shared_glbl.firmware_upgrade_state ==
+            firmware_upgrade_state_t::QUIESCE_AUDIO &&
+        m_num_buffers_in_hal == 0 && m_num_buffers_audio_fill_to_ocm == 0 &&
+        m_num_buffers_ocm_to_comm_storage == 0 && m_num_active_buffers == 0 &&
+        m_buffer_pool.isFull() && m_storage_request_pool.isFull() &&
+        m_comm_request_pool.isFull())
+    {
+        w_hal_system_set_activity_led(false);
+        shared_glbl.firmware_upgrade_state =
+            firmware_upgrade_state_t::CLOSE_WAV;
+    }
 
     if (!hadResponse && !queued)
     {

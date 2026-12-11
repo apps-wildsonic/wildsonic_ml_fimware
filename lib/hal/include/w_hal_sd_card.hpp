@@ -288,6 +288,16 @@ wHalErrorCode w_hal_sd_card_delete_file(const char *p_file_name,
                                         uint32_t    file_name_length);
 
 /**
+ * @brief Rename a file, replacing any file already at the new path
+ *
+ * @param p_old_name : Current absolute path
+ * @param p_new_name : New absolute path
+ * @return wHalErrorCode : BUSY if the SD card is in use
+ */
+wHalErrorCode w_hal_sd_card_rename_file(const char *p_old_name,
+                                        const char *p_new_name);
+
+/**
  * @brief Get the file system format of the sd card
  *
  * @param p_format[out] : This is the format of the file in string

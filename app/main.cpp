@@ -234,6 +234,7 @@ static void initialize()
     shared_glbl.time_updated        = 0;
     shared_glbl.shutdown_stage      = shutdown_stage_t::NONE;
     shared_glbl.reboot_flag         = false;
+    shared_glbl.firmware_upgrade_state = firmware_upgrade_state_t::IDLE;
     shared_glbl.save_config_flag    = false;
     shared_glbl.format_sd_card_flag = false;
     shared_glbl.power_down_flag     = false;

@@ -11,6 +11,13 @@
 #include "w_hal_common.hpp"
 #include "w_hal_rtc.hpp"
 #include "w_hal_uart.hpp"
+#if defined(BLE_CORE_HC42CUSTOM)
+#include "crc32.hpp"
+#include "w_hal_sd_card.hpp"
+#endif
+#if DETECT_CORE != INVALID_CORE_NUM
+#include "model_manifest.h" // MODEL_VERSION
+#endif
 
 #include <ctype.h>
 #include <stdarg.h>
@@ -145,6 +152,10 @@ static int      ble_printf(const char *format, ...);
  */
 static bool __attribute__((unused)) wake_ble_module(uint32_t attempts);
 #endif // !defined(BLE_CORE_CUSTOM)
+
+#if defined(BLE_CORE_HC42CUSTOM)
+#include "BleFwUpgrade.inc" // fw_* used below
+#endif
 
 /**
  * @brief Reset procedure for console commands: clear counter and command buffer
@@ -976,6 +987,9 @@ void update_ble_status()
  */
 void process_ble_pending_commands()
 {
+#if defined(BLE_CORE_HC42CUSTOM)
+    fw_process_transfer();
+#endif
     if (ble_get_device_info_pending == 1)
     {
         ble_get_device_info_pending = 0;
@@ -1233,6 +1247,22 @@ static void get_device_info()
     w_hal_dht_get_env_info(shared_glbl.environment_info.temperature_celsius,
                            shared_glbl.environment_info.relative_humidity);
 
+    // Which firmware this is, so the app can pick its screens. TEMP stays last:
+    // the app treats it as the end of the reply.
+#if defined(BLE_CORE_HC42CUSTOM)
+    ble_printf("MODEL WS-MAX78000-HC42\r\n");
+#elif defined(BLE_CORE_HC42)
+    ble_printf("MODEL WS-MAX78000-HC42STOCK\r\n");
+#elif defined(BLE_CORE_CUSTOM)
+    ble_printf("MODEL WS-MAX78000-CC2541\r\n");
+#else
+    ble_printf("MODEL WS-MAX78000-HM10\r\n");
+#endif
+    w_hal_system_delay_ms(BLE_RESPONSE_DELAY_MS);
+#if DETECT_CORE != INVALID_CORE_NUM
+    ble_printf("MLVER %u\r\n", static_cast<unsigned>(MODEL_VERSION));
+    w_hal_system_delay_ms(BLE_RESPONSE_DELAY_MS);
+#endif
     ble_printf("TEMP %.2f, HUMID %.2f\r\n",
                shared_glbl.environment_info.temperature_celsius,
                shared_glbl.environment_info.relative_humidity);
@@ -1313,7 +1343,7 @@ static int ble_printf(const char *format, ...)
 #if defined(BLE_CORE_HC42CUSTOM)
 /**
  * @brief Handle one complete line from the custom HC-42 module or the app.
- * Follows wildsonic-nano-firmware; BLE firmware upgrade (FW_*) is not included.
+ * Follows wildsonic-nano-firmware.
  * Runs in the UART interrupt, so AT+SLEEP after a disconnect is left to
  * update_ble_status().
  */
@@ -1379,6 +1409,10 @@ static void handle_hc42_custom_line()
         ble_get_status_info_pending = 1;
         connected();
     }
+    else if (fw_handle_command(uart_ble_cmd))
+    {
+        connected();
+    }
     else if (strncmp(uart_ble_cmd, "AT", 2) == 0)
     {
         // AT text typed by the app (e.g. AT+PIO31) is answered, not executed
@@ -1410,6 +1444,10 @@ static void handle_hc42_custom_line()
 static void new_ble_character_handler(char c)
 {
 #if defined(BLE_CORE_HC42CUSTOM)
+    if (fw_consume_byte(static_cast<uint8_t>(c)))
+    {
+        return;
+    }
     // CR or LF ends a line; empty lines are ignored
     if (c == '\n')
     {

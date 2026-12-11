@@ -61,6 +61,17 @@ struct shared_gsm_signal_info_st
 };
 
 /**
+ * @brief Pausing the recording before a BLE firmware transfer
+ */
+enum class firmware_upgrade_state_t : uint8_t
+{
+    IDLE,
+    QUIESCE_AUDIO, // AudioTask: stop capturing and drain buffers
+    CLOSE_WAV,     // StorageTask: finish the open recording
+    READY          // SD card is free for the transfer
+};
+
+/**
  * @brief different shutdown stages
  *
  */
@@ -168,6 +179,7 @@ struct shared_t
                                                  // info
     shared_environment_info_st environment_info; // Structure containing
                                                  // environmental info
+    volatile firmware_upgrade_state_t firmware_upgrade_state; // BLE upgrade
     shutdown_stage_t           shutdown_stage;   // enum containing different
                                                  //  shutdown stages
     int                        reboot_flag;      // flag to check

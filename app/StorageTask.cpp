@@ -2221,6 +2221,22 @@ TaskErrorCode StorageTask::run()
     {
         case State::WAIT_FOR_REQUEST:
         {
+            if (shared_glbl.firmware_upgrade_state ==
+                    firmware_upgrade_state_t::CLOSE_WAV &&
+                m_p_storage_request_queue->isEmpty())
+            {
+                if (m_file_tracker.file_handle != nullptr)
+                {
+                    m_request_tracker.state = State::CLOSE_FILE;
+                }
+                else
+                {
+                    shared_glbl.firmware_upgrade_state =
+                        firmware_upgrade_state_t::READY;
+                }
+                break;
+            }
+
             // Check for available space
             check_for_available_space();
 
@@ -2501,7 +2517,9 @@ TaskErrorCode StorageTask::run()
             if ((m_request_tracker.num_requests < MAX_DEQUEUED_REQUESTS) &&
                 (total_bytes_in_all_requests < remaining_bytes_in_file) &&
                 !m_p_storage_msgs[last_request_id].is_flush() &&
-                !shared_glbl.reboot_flag)
+                !shared_glbl.reboot_flag &&
+                (shared_glbl.firmware_upgrade_state ==
+                 firmware_upgrade_state_t::IDLE))
             {
                 // Wait for the next buffer and try to do sequential
                 // detection
@@ -2696,7 +2714,9 @@ TaskErrorCode StorageTask::run()
             if (m_request_tracker.request_id[m_request_tracker.num_requests] ==
                 INVALID_STORAGE_MSG_ID)
             {
-                if (!shared_glbl.reboot_flag)
+                if (!shared_glbl.reboot_flag &&
+                    (shared_glbl.firmware_upgrade_state ==
+                     firmware_upgrade_state_t::IDLE))
                 {
                     // Still need to wait for next request
                     break;
@@ -2859,6 +2879,28 @@ TaskErrorCode StorageTask::run()
         {
             SYSTEM_ASSERT_NOT_EQUAL(m_file_tracker.file_handle,
                                     static_cast<wFileHandle>(nullptr));
+            // A recording cut short by a firmware upgrade gets its real size
+            if (m_wav_header_written &&
+                shared_glbl.firmware_upgrade_state ==
+                    firmware_upgrade_state_t::CLOSE_WAV &&
+                m_file_tracker.bytes_written_in_file > sizeof(m_wav_header))
+            {
+                wav_file_set_data_size(m_wav_header,
+                                       m_file_tracker.bytes_written_in_file -
+                                           sizeof(m_wav_header));
+                error = w_hal_sd_card_seek(m_file_tracker.file_handle, 0);
+                if (error == wHalErrorCode::NO_ERROR)
+                {
+                    error = w_hal_sd_card_write_to_file(
+                        &m_wav_header,
+                        sizeof(m_wav_header),
+                        m_file_tracker.file_handle);
+                    while (error == wHalErrorCode::BUSY)
+                    {
+                        error = w_hal_sd_card_handler();
+                    }
+                }
+            }
             error = w_hal_sd_card_close_file(m_file_tracker.file_handle);
 
             if (error == wHalErrorCode::BUSY)
@@ -2904,6 +2946,14 @@ TaskErrorCode StorageTask::run()
             else
             {
                 m_request_tracker.state = State::SETUP_TIMESTAMP;
+            }
+
+            if (shared_glbl.firmware_upgrade_state ==
+                    firmware_upgrade_state_t::CLOSE_WAV &&
+                m_p_storage_request_queue->isEmpty())
+            {
+                shared_glbl.firmware_upgrade_state =
+                    firmware_upgrade_state_t::READY;
             }
 
             break;
