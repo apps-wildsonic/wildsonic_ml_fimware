@@ -61,6 +61,7 @@ enum class sd_device_config_cmd_t : uint32_t
     SUNSET_INTERVAL_BEFORE,  // Sunset interval before
     SUNSET_INTERVAL_AFTER,   // Sunset interval after
     SUNRISE_SUNSET_ROUNDING, // Sunrise sunset rounding
+    AI_DETECTION,            // AI detection on / off
     NUM_CMDS                 // Number of Commands
 };
 
@@ -104,7 +105,8 @@ const char *config_cmd_lookup_table[] = {
     "sunrise_interval_after",  // SUNRISE_INTERVAL_AFTER
     "sunset_interval_before",  // SUNSET_INTERVAL_BEFORE
     "sunset_interval_after",   // SUNSET_INTERVAL_AFTER
-    "sunrise_sunset_rounding"  // SUNRISE_SUNSET_ROUNDING
+    "sunrise_sunset_rounding", // SUNRISE_SUNSET_ROUNDING
+    "ai_detection"             // AI_DETECTION
 };
 
 static_assert((sizeof(config_cmd_lookup_table) /
@@ -511,6 +513,19 @@ void create_config_status_file()
                 break;
             }
 
+#if DETECT_CORE != INVALID_CORE_NUM
+            case sd_device_config_cmd_t::AI_DETECTION:
+            {
+                buffer_offset += static_cast<uint32_t>(snprintf(
+                    reinterpret_cast<char *>(p_buffer) + buffer_offset,
+                    buffer_size - buffer_offset,
+                    "%s=%s\n",
+                    config_cmd_lookup_table[cmd_id],
+                    DeviceConfig::p_page->flags.flags.disable_detection ? "off"
+                                                                        : "on"));
+                break;
+            }
+#endif
             case sd_device_config_cmd_t::LBAT:
             {
                 buffer_offset += static_cast<uint32_t>(
@@ -896,6 +911,14 @@ static uint32_t extract_command(const char *p_command,
                 snprintf(p_out_buffer, buffer_length, "SUNROUND ");
                 break;
             }
+
+#if DETECT_CORE != INVALID_CORE_NUM
+            case sd_device_config_cmd_t::AI_DETECTION:
+            {
+                snprintf(p_out_buffer, buffer_length, "ML ");
+                break;
+            }
+#endif
 
             default:
             {

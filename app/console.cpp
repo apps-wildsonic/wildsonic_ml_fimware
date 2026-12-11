@@ -114,6 +114,7 @@ enum class console_config_cmd_t : uint32_t
     TEST_ALARM,              // Test alarm sequence command
     AI_BENCHMARK,
     STRESS,  // CPU/CNN overload stress test
+    AI_DETECTION, // AI detection on / off
     NUM_CMDS // Number of Commands
 };
 
@@ -182,7 +183,8 @@ const char *console_cmd_lookup_table[] = {
     "RTCRST",     // RTC_RESET
     "TEST_ALARM", // TEST_ALARM
     "AIBENCH",    // AI_BENCHMARK
-    "STRESS"      // STRESS
+    "STRESS",     // STRESS
+    "ML"          // AI_DETECTION
 };
 
 const char *console_cmd_description_table[] = {
@@ -251,7 +253,8 @@ const char *console_cmd_description_table[] = {
     "Reset RTC time to 2025-01-01 00:00:00 UTC",               // RTC_RESET
     "Configure custom/default alarm sequence (GPIO 1.7 + RTC)", // TEST_ALARM
     "Offline SD AI test: AIBENCH /AI_TEST/MANIFEST.CSV",
-    "Overload stress test: STRESS [seconds] (default 10s)"};
+    "Overload stress test: STRESS [seconds] (default 10s)",
+    "AI detection (format ML ON|OFF)"};
 
 // Ensure the length of the string table matches the enum
 static_assert((sizeof(console_cmd_lookup_table) /
@@ -2311,6 +2314,29 @@ static void set_recording_days_of_week(const char * p_args,
     }
 }
 #endif // STORAGE_CORE != INVALID_CORE_NUM
+
+/**
+ * @brief Show or change whether AI detection runs
+ *
+ * @param p_args "ON", "OFF" or nothing
+ * @param args_length number of characters in the arguments
+ */
+static void set_ai_detection(const char *p_args, const size_t args_length)
+{
+    bool on = false;
+    if (parse_on_off(p_args, args_length, on))
+    {
+        DeviceConfig::p_page->flags.flags.disable_detection = on ? 0 : 1;
+        printf("\nSend APPLY command and reboot for changes to take effect\n");
+    }
+    else if (args_length != 0)
+    {
+        printf("\nUsage: ML ON|OFF\n");
+        return;
+    }
+    printf("AI detection: %s\n",
+           DeviceConfig::p_page->flags.flags.disable_detection ? "OFF" : "ON");
+}
 
 /**
  * @brief Apply settings to flash
@@ -4373,6 +4399,10 @@ void new_console_command_handler(const char *p_cmd, uint32_t length)
         // Unknown command sequence
         case console_config_cmd_t::NUM_CMDS:
             display_console_commands();
+            break;
+
+        case console_config_cmd_t::AI_DETECTION:
+            set_ai_detection(p_args, args_length);
             break;
 
         // Command to apply settings
