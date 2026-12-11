@@ -1501,7 +1501,7 @@ void AudioTask::allocate_buffers_to_hal()
             calculate_next_record_length(m_add_buffer_start_time,
                                          record_interval.num_samples,
                                          record_interval.start_time);
-#if RTC_WAKE != INVALID_CORE_NUM
+#if (RTC_WAKE != INVALID_CORE_NUM) && (RTC_WAKE == 1)
             // Check if we need to enter deep sleep power shutdown mode.
             if (record_interval.start_time.is_valid())
             {
@@ -1520,7 +1520,7 @@ void AudioTask::allocate_buffers_to_hal()
                                                    // shutdown
                 }
             }
-#endif // RTC_WAKE != INVALID_CORE_NUM
+#endif // RTC_WAKE == 1
 
             if (record_interval.num_samples > 0)
             {

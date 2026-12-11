@@ -156,15 +156,25 @@ PROJ_CFLAGS+=-DPM_CORE=$(PM_CORE) -DRTC_CORE=$(RTC_CORE)
 PROJ_CFLAGS+=-DSTORAGE_CORE=$(STORAGE_CORE)
 PROJ_CFLAGS+=-DBLE_CORE=$(BLE_CORE)
 
-ifeq "$(BLE_FW)" "BLE_CORE_CUSTOM"
-PROJ_CFLAGS+=-DBLE_CORE_CUSTOM
+# BLE module profile: HM-10 unless another is chosen
+ifeq "$(BLE_FW)" ""
+BLE_FW=BLE_HM10
 endif
 
+# Host RTC wake is off unless asked for
 ifeq "$(RTC_WAKE)" ""
-RTC_WAKE=$(INVALID_CORE_NUM)
+RTC_WAKE=0
 endif
 
+ifeq "$(filter $(RTC_WAKE),0 1)" ""
+$(error Invalid RTC_WAKE=$(RTC_WAKE). RTC_WAKE must be 0 or 1)
+endif
 PROJ_CFLAGS+=-DRTC_WAKE=$(RTC_WAKE)
+
+ifeq "$(filter $(BLE_FW),BLE_HM10 BLE_CORE_HC42 BLE_CORE_HC42CUSTOM BLE_CORE_CUSTOM)" ""
+$(error Invalid BLE_FW=$(BLE_FW). Supported: BLE_HM10, BLE_CORE_HC42, BLE_CORE_HC42CUSTOM, BLE_CORE_CUSTOM)
+endif
+PROJ_CFLAGS+=-D$(BLE_FW)
 
 # Create Target name variables
 TARGET_UC:=$(shell echo $(TARGET) | tr a-z A-Z)

@@ -194,6 +194,17 @@ make -j TARGET=MAX78000 BOARD=FTHR_RevA
 # Build FW for MAX78000 FTHR Board using on-board I2S microphone
 make -j TARGET=MAX78000 BOARD=FTHR_RevA I2S_PERIPHERAL=sph0645
 
+# Build FW for WildSonic Board with HM-10 BLE module (the default)
+make -j TARGET=MAX78000 COMM_CORE=-1 BLE_FW=BLE_HM10
+
+# Build FW for WildSonic Board with stock HC-42 BLE module
+make -j TARGET=MAX78000 COMM_CORE=-1 BLE_FW=BLE_CORE_HC42
+
+# Build FW for WildSonic Board with custom HC-42 BLE module (921600 baud)
+make -j TARGET=MAX78000 COMM_CORE=-1 BLE_FW=BLE_CORE_HC42CUSTOM
+
+# Optional, off by default: add RTC_WAKE=1 to any build above for RTC wake.
+
 # Build FW for WildSonic Board with BLE CORE CUSTOM CC2541 FW Support
 make -j TARGET=MAX78000 COMM_CORE=-1 BLE_FW=BLE_CORE_CUSTOM
 

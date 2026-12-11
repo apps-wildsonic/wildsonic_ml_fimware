@@ -66,6 +66,9 @@ static uint16_t ble_uart_char_cnt = 0; // Counter for tracking command length
 static uint16_t ble_uart_cmd_len  = 0; // Variable to track command length
 static volatile uint8_t ble_get_device_info_pending = 0;
 static volatile uint8_t ble_get_status_info_pending = 0;
+#if defined(BLE_CORE_HC42CUSTOM)
+static const uint32_t BLE_HC42_BAUD_RATE = 921600; // module's UART rate
+#endif
 
 enum class BleSupervisorState : uint8_t
 {
@@ -110,9 +113,11 @@ static void get_device_info();
 static void get_status_info();
 static void set_ble_connectability(bool connectable);
 static void lock_ble_connectability();
-#if !defined(BLE_CORE_CUSTOM)
+#if !defined(BLE_CORE_CUSTOM) && !defined(BLE_CORE_HC42CUSTOM) &&              \
+    !defined(BLE_CORE_HC42)
 static void lock_ble_connectability_blocking_init();
-#endif // !defined(BLE_CORE_CUSTOM)
+#endif // !defined(BLE_CORE_CUSTOM) && !defined(BLE_CORE_HC42CUSTOM) &&
+       // !defined(BLE_CORE_HC42)
 static void     process_pairing_window_request();
 static void     process_pairing_window_timeout();
 static uint64_t get_ble_ms_tick();
@@ -138,7 +143,7 @@ static int      ble_printf(const char *format, ...);
  * @return true if module wakes
  * @return false on timeout
  */
-static bool wake_ble_module(uint32_t attempts);
+static bool __attribute__((unused)) wake_ble_module(uint32_t attempts);
 #endif // !defined(BLE_CORE_CUSTOM)
 
 /**
@@ -351,7 +356,8 @@ static void lock_ble_connectability()
     printf("BLE Access: LOCKED\n");
 }
 
-#if !defined(BLE_CORE_CUSTOM)
+#if !defined(BLE_CORE_CUSTOM) && !defined(BLE_CORE_HC42CUSTOM) &&              \
+    !defined(BLE_CORE_HC42)
 /**
  * @brief Blocking lock helper used during boot-time init only.
  */
@@ -412,7 +418,8 @@ static void lock_ble_connectability_blocking_init()
         }
     }
 }
-#endif // !defined(BLE_CORE_CUSTOM)
+#endif // !defined(BLE_CORE_CUSTOM) && !defined(BLE_CORE_HC42CUSTOM) &&
+       // !defined(BLE_CORE_HC42)
 
 /**
  * @brief Process requested pairing window from console core.
@@ -495,34 +502,8 @@ void ble_init()
     wHalErrorCode error = w_hal_uart_ble_init(new_ble_character_handler);
     SYSTEM_ASSERT_EQUAL(error, wHalErrorCode::NO_ERROR);
 
-#if !defined(BLE_CORE_CUSTOM)
-    // Stock HM10 only: full AT handshake, name set, ADTY2, SLEEP
+    // 2. Build device advertised name from DeviceConfig
     char ble_advertised_name[MAX_BLE_ADVERTISED_NAME_LENGTH + 1] = "";
-
-    // 1. First wake up if it is in sleep by sending "AT" and wait for "OK".
-    //    Do not block forever, use bounded retries.
-    ble_printf("AT\r\n");
-    w_hal_system_delay_ms(BLE_CMD_DELAY_MS);
-
-    uint32_t handshake_attempts = 0;
-    while ((ble_wake_flag == 0) && (handshake_attempts < BLE_INIT_MAX_ATTEMPTS))
-    {
-        ble_printf("AT\r\n");
-        w_hal_system_delay_ms(BLE_CMD_DELAY_MS);
-        handshake_attempts++;
-    }
-
-    if (ble_wake_flag == 0)
-    {
-        printf("BLE init: no AT response after %u attempts; continuing without "
-               "BLE initialization\n",
-               handshake_attempts);
-        ble_init_complete =
-            1; // Mark init complete to avoid blocking pairing window requests
-        return;
-    }
-
-    // 2. Set device name once BLE module acknowledges handshake.
     {
         const char *p_name   = DeviceConfig::p_page->device_name;
         const char *p_sn     = DeviceConfig::p_page->serial_number;
@@ -604,6 +585,257 @@ void ble_init()
         return;
     }
 
+#if defined(BLE_CORE_CUSTOM)
+    // BLE_CORE_CUSTOM: untouched, no boot AT commands (original HEAD behavior
+    // preserved)
+
+#elif defined(BLE_CORE_HC42CUSTOM)
+    // =========================================================================
+    // Custom HC-42 BLE module (BLE_FW=BLE_CORE_HC42CUSTOM).
+    // Follows wildsonic-nano-firmware app/BleComm.cpp (commit a56451d).
+    // Not carried over: AT+SERIAL (this firmware stores no board serial) and
+    // the LPIN wake pulse (the module also wakes on UART activity).
+    // =========================================================================
+    w_hal_system_delay_ms(350); // module power-up settling
+
+    w_hal_uart_set_baud_rate(0, BLE_HC42_BAUD_RATE);
+    reset_ble_cmd();
+    if (!wake_ble_module(BLE_INIT_MAX_ATTEMPTS))
+    {
+        // Module not answering at 921600: find its saved rate and move it up
+        const uint32_t old_rates[] = {460800, DEFAULT_UART_BAUD_RATE};
+        for (uint32_t i = 0; i < 2 && ble_wake_flag == 0; i++)
+        {
+            w_hal_uart_set_baud_rate(0, old_rates[i]);
+            reset_ble_cmd();
+            if (!wake_ble_module(3))
+            {
+                continue;
+            }
+
+            ble_printf("AT+BAUD5\r\n");
+            w_hal_system_delay_ms(BLE_CMD_DELAY_MS);
+            w_hal_uart_set_baud_rate(0, BLE_HC42_BAUD_RATE);
+            reset_ble_cmd();
+            ble_wake_flag = 0;
+
+            if (!wake_ble_module(3))
+            {
+                // Switch failed (old module firmware): stay at the working rate
+                w_hal_uart_set_baud_rate(0, old_rates[i]);
+                reset_ble_cmd();
+                wake_ble_module(3);
+            }
+        }
+
+        if (ble_wake_flag == 0)
+        {
+            w_hal_uart_set_baud_rate(0, BLE_HC42_BAUD_RATE);
+            printf("BLE init: no AT response from HC-42; continuing without "
+                   "BLE initialization\n");
+            ble_init_complete = 1;
+            return;
+        }
+    }
+
+    // Bonded with PIN, transparent pass-through, always connectable
+    ble_printf("AT+TYPE3\r\n");
+    w_hal_system_delay_ms(BLE_CMD_DELAY_MS);
+    ble_printf("AT+PASS%s\r\n", BLE_PAIRING_PASSWORD);
+    w_hal_system_delay_ms(BLE_CMD_DELAY_MS);
+    ble_printf("AT+WS0\r\n");
+    w_hal_system_delay_ms(BLE_CMD_DELAY_MS);
+    ble_printf("AT+PWRM0\r\n");
+    w_hal_system_delay_ms(BLE_CMD_DELAY_MS);
+    ble_printf("AT+ADTY0\r\n");
+    w_hal_system_delay_ms(BLE_CMD_DELAY_MS);
+    ble_printf("AT+SLPM2\r\n");
+    w_hal_system_delay_ms(BLE_CMD_DELAY_MS);
+    ble_printf("AT+RESET\r\n");
+    w_hal_system_delay_ms(BLE_CMD_RESET_DELAY_MS);
+
+    ble_wake_flag = 0;
+    if (!wake_ble_module(BLE_INIT_MAX_ATTEMPTS))
+    {
+        printf(
+            "BLE init: no AT response after reset; skipping name and sleep\n");
+        ble_init_complete = 1;
+        return;
+    }
+
+    // Name is sent after the reset; it also starts advertising
+    ble_printf("AT+NAME%s\r\n", ble_advertised_name);
+    w_hal_system_delay_ms(BLE_CMD_DELAY_MS);
+
+    uint32_t sleep_attempts = 0;
+    while ((ble_wake_flag == 1) && (sleep_attempts < BLE_SLEEP_MAX_ATTEMPTS))
+    {
+        ble_printf("AT+SLEEP\r\n");
+        w_hal_system_delay_ms(BLE_CMD_DELAY_MS);
+        sleep_attempts++;
+    }
+
+    if (ble_wake_flag == 1)
+    {
+        printf("BLE init: sleep handshake not received after %u attempts; "
+               "continuing in best-effort mode\n",
+               sleep_attempts);
+    }
+    w_hal_system_delay_ms(BLE_CMD_RESET_DELAY_MS);
+
+#elif defined(BLE_CORE_HC42)
+    // =========================================================================
+    // Stock HC-42 V2.0 Initialization (BLE_FW=BLE_CORE_HC42)
+    // Commands sent WITHOUT CR or LF as required by HC01 HC-42 V2.0 manual:
+    // AT, AT+UART=115200, AT+NAME=<name>, AT+RESET, AT+SLEEP
+    // No AT+TYPE3, AT+PASS, AT+WS, AT+AUTOSLP, or AT+SLPM.
+    // Hardware condition: LPIN (Pin 19) must be HIGH for AT+SLEEP to produce
+    // low-power operation.
+    // =========================================================================
+
+    // 0. HC-42 power-up settling delay: wait at least 350 ms after module
+    // power-up before sending the first AT command.
+    w_hal_system_delay_ms(350);
+
+    // 1. UART Baud Rate Synchronization:
+    // Module factory default is 9600; host default is 115200.
+    // Probe at 115200. If no response, switch host to 9600, send
+    // AT+UART=115200, wait settling time (500 ms), and switch host back to
+    // 115200.
+    ble_wake_flag = 0;
+    ble_evt_ok    = 0;
+    ble_printf("AT");
+    w_hal_system_delay_ms(BLE_CMD_DELAY_MS);
+
+    uint32_t handshake_attempts = 0;
+    while ((ble_wake_flag == 0) && (ble_evt_ok == 0) &&
+           (handshake_attempts < 3))
+    {
+        ble_printf("AT");
+        w_hal_system_delay_ms(BLE_CMD_DELAY_MS);
+        handshake_attempts++;
+    }
+
+    if ((ble_wake_flag == 0) && (ble_evt_ok == 0))
+    {
+        printf("BLE init: no response at 115200, probing at 9600 baud\n");
+        w_hal_uart_set_baud_rate(0, 9600);
+        w_hal_system_delay_ms(BLE_CMD_DELAY_MS);
+        w_hal_uart_ble_drain_fifo();
+        reset_ble_cmd();
+
+        ble_wake_flag = 0;
+        ble_evt_ok    = 0;
+        ble_printf("AT");
+        w_hal_system_delay_ms(BLE_CMD_DELAY_MS);
+
+        handshake_attempts = 0;
+        while ((ble_wake_flag == 0) && (ble_evt_ok == 0) &&
+               (handshake_attempts < BLE_INIT_MAX_ATTEMPTS))
+        {
+            ble_printf("AT");
+            w_hal_system_delay_ms(BLE_CMD_DELAY_MS);
+            handshake_attempts++;
+        }
+
+        if ((ble_wake_flag == 1) || (ble_evt_ok == 1))
+        {
+            printf(
+                "BLE init: responded at 9600; configuring module to 115200\n");
+            ble_printf("AT+UART=115200");
+            w_hal_system_delay_ms(BLE_CMD_RESET_DELAY_MS);
+        }
+        else
+        {
+            printf("BLE init: no AT response at 9600 baud after %u attempts\n",
+                   handshake_attempts);
+        }
+
+        w_hal_uart_set_baud_rate(0, 115200);
+        w_hal_system_delay_ms(BLE_CMD_DELAY_MS);
+        w_hal_uart_ble_drain_fifo();
+        reset_ble_cmd();
+
+        ble_wake_flag = 0;
+        ble_evt_ok    = 0;
+        ble_printf("AT");
+        w_hal_system_delay_ms(BLE_CMD_DELAY_MS);
+    }
+
+    if ((ble_wake_flag == 0) && (ble_evt_ok == 0))
+    {
+        printf("BLE init: no AT response from stock HC-42; continuing without "
+               "BLE initialization\n");
+        ble_init_complete = 1;
+        return;
+    }
+
+    printf("BLE init: stock HC-42 synchronized at 115200 baud\n");
+
+    // 2. Set advertised name (bare framing: AT+NAME=<name>)
+    if (ble_printf("AT+NAME=%s", ble_advertised_name) < 0)
+    {
+        printf("BLE init: failed to send BLE name command\n");
+        return;
+    }
+    w_hal_system_delay_ms(BLE_CMD_DELAY_MS);
+
+    // 3. Reset module to apply configuration (bare framing: AT+RESET)
+    if (ble_printf("AT+RESET") < 0)
+    {
+        printf("BLE init: failed to send reset command\n");
+        return;
+    }
+    w_hal_system_delay_ms(BLE_CMD_RESET_DELAY_MS);
+
+    // 4. Single AT+SLEEP transmission (bare framing: AT+SLEEP)
+    // Note: OK+SLEEP acknowledges receipt of command, but physical entry into
+    // low-power sleep mode requires hardware pin LPIN (pin 19 / KEY) to be
+    // HIGH. Transmit once without looping.
+    ble_wake_flag = 1;
+    ble_evt_sleep = 0;
+    ble_printf("AT+SLEEP");
+    w_hal_system_delay_ms(BLE_CMD_DELAY_MS);
+
+    if (ble_wake_flag == 0 || ble_evt_sleep == 1)
+    {
+        printf("BLE init: stock HC-42 acknowledged AT+SLEEP (OK+SLEEP "
+               "received; low-power mode active if LPIN is HIGH)\n");
+    }
+    else
+    {
+        printf("BLE init: AT+SLEEP sent without acknowledgment; continuing "
+               "(note: low-power mode requires LPIN HIGH)\n");
+    }
+    w_hal_system_delay_ms(BLE_CMD_RESET_DELAY_MS);
+
+#else
+    // =========================================================================
+    // Stock HM10 only: full AT handshake, name set, ADTY0, SLEEP
+    // =========================================================================
+    // 1. First wake up if it is in sleep by sending "AT" and wait for "OK".
+    //    Do not block forever, use bounded retries.
+    ble_printf("AT\r\n");
+    w_hal_system_delay_ms(BLE_CMD_DELAY_MS);
+
+    uint32_t handshake_attempts = 0;
+    while ((ble_wake_flag == 0) && (handshake_attempts < BLE_INIT_MAX_ATTEMPTS))
+    {
+        ble_printf("AT\r\n");
+        w_hal_system_delay_ms(BLE_CMD_DELAY_MS);
+        handshake_attempts++;
+    }
+
+    if (ble_wake_flag == 0)
+    {
+        printf("BLE init: no AT response after %u attempts; continuing without "
+               "BLE initialization\n",
+               handshake_attempts);
+        ble_init_complete =
+            1; // Mark init complete to avoid blocking pairing window requests
+        return;
+    }
+
     if (ble_printf("AT+NAME%s\r\n", ble_advertised_name) < 0)
     {
         printf("BLE init: failed to send BLE name command\n");
@@ -664,13 +896,16 @@ void ble_init()
     // already arrived and been absorbed before the TaskManager::run_loop()
     // starts processing pairing window requests.
     w_hal_system_delay_ms(BLE_CMD_RESET_DELAY_MS);
-#endif // !defined(BLE_CORE_CUSTOM)
+#endif // defined(BLE_CORE_CUSTOM)
 
     ble_init_complete = 1;
+    LOG_MSG(TraceFile::BLE_COMM_CPP,
+            "BLE init complete: UART RX and command processing initialized\n");
+    printf("BLE init: UART RX and command processing initialized\n");
 }
 
 #if !defined(BLE_CORE_CUSTOM)
-static bool wake_ble_module(uint32_t attempts)
+static bool __attribute__((unused)) wake_ble_module(uint32_t attempts)
 {
     uint32_t handshake_attempts = 0;
     while ((ble_wake_flag == 0) && (handshake_attempts < attempts))
@@ -694,7 +929,17 @@ static bool wake_ble_module(uint32_t attempts)
  */
 void update_ble_status()
 {
-#if defined(BLE_CORE_CUSTOM)
+#if defined(BLE_CORE_HC42CUSTOM)
+    // Always connectable; only put the module to sleep while nobody is connected
+    if ((ble_connection_flag == 0) && (ble_wake_flag == 1))
+    {
+        ble_printf("AT+SLEEP\r\n");
+        w_hal_system_delay_ms(BLE_CMD_DELAY_MS);
+        ble_wake_flag = 0;
+    }
+    return;
+#endif
+#if defined(BLE_CORE_CUSTOM) || defined(BLE_CORE_HC42)
     return;
 #endif
     const uint64_t now_ms      = get_ble_ms_tick();
@@ -1065,6 +1310,97 @@ static int ble_printf(const char *format, ...)
     return num_chars;
 }
 
+#if defined(BLE_CORE_HC42CUSTOM)
+/**
+ * @brief Handle one complete line from the custom HC-42 module or the app.
+ * Follows wildsonic-nano-firmware; BLE firmware upgrade (FW_*) is not included.
+ * Runs in the UART interrupt, so AT+SLEEP after a disconnect is left to
+ * update_ble_status().
+ */
+static void handle_hc42_custom_line()
+{
+    while ((ble_uart_char_cnt > 0) &&
+           isspace(static_cast<unsigned char>(
+               uart_ble_cmd[ble_uart_char_cnt - 1])))
+    {
+        uart_ble_cmd[--ble_uart_char_cnt] = '\0';
+    }
+
+    auto is = [](const char *p_text) {
+        return strcmp(uart_ble_cmd, p_text) == 0;
+    };
+    auto connected = []() {
+        ble_connection_flag = 1;
+        ble_wake_flag       = 1;
+    };
+    const bool is_ok = (strncmp(uart_ble_cmd, "OK", 2) == 0);
+    if (is_ok)
+    {
+        ble_evt_ok = 1;
+    }
+
+    if (is("OK"))
+    {
+        ble_wake_flag = 1;
+    }
+    else if (is("OK+SLEEP"))
+    {
+        ble_wake_flag = 0;
+        ble_evt_sleep = 1;
+    }
+    else if (is("OK+WAKE"))
+    {
+        ble_wake_flag = 1;
+        ble_evt_wake  = 1;
+    }
+    else if (is("OK+LOST") || is("+LOST") || is("LOST"))
+    {
+        printf("\nOK+LOST\n");
+        ble_connection_flag                            = 0;
+        ble_wake_flag                                  = 1; // sleep it next pass
+        shared_glbl.ble_pairing_window_request_pending = 0;
+    }
+    else if (is("OK+CONN") || is("+CONN") || is("CONN") ||
+             (strncmp(uart_ble_cmd, "WS+", 3) == 0))
+    {
+        printf("\nOK+CONN\n");
+        connected();
+        shared_glbl.ble_pairing_window_request_pending = 0;
+    }
+    else if (is("GET_DEV_INFO") || is("GET_DEVICE_INFO") ||
+             is("GET DEV INFO") || is("GET DEVICE INFO"))
+    {
+        ble_get_device_info_pending = 1;
+        connected();
+    }
+    else if (is("GET_STATUS_INFO") || is("GET STATUS INFO") ||
+             is("GET_STATUS") || is("GET STATUS"))
+    {
+        ble_get_status_info_pending = 1;
+        connected();
+    }
+    else if (strncmp(uart_ble_cmd, "AT", 2) == 0)
+    {
+        // AT text typed by the app (e.g. AT+PIO31) is answered, not executed
+        connected();
+        if (is("AT+PIO31"))
+        {
+            ble_printf("OK+PIO31\r\n");
+        }
+        else if (is("AT"))
+        {
+            ble_printf("OK\r\n");
+        }
+    }
+    else if (!is_ok && (uart_ble_cmd[0] != '[') && (uart_ble_cmd[0] != '\0'))
+    {
+        // Anything else that is not a module reply or boot banner is a command
+        connected();
+        new_console_command_handler(uart_ble_cmd, ble_uart_char_cnt);
+    }
+}
+#endif // defined(BLE_CORE_HC42CUSTOM)
+
 /**
  * @brief Routine to handle the character returned from the ble uart, form a
  * command and process
@@ -1073,7 +1409,17 @@ static int ble_printf(const char *format, ...)
  */
 static void new_ble_character_handler(char c)
 {
-#if defined(BLE_CORE_CUSTOM)
+#if defined(BLE_CORE_HC42CUSTOM)
+    // CR or LF ends a line; empty lines are ignored
+    if (c == '\n')
+    {
+        c = '\r';
+    }
+    if ((c == '\r') && (ble_uart_char_cnt == 0))
+    {
+        return;
+    }
+#elif defined(BLE_CORE_CUSTOM) || defined(BLE_CORE_HC42)
     if (c == '\n')
     {
         return;
@@ -1108,12 +1454,28 @@ static void new_ble_character_handler(char c)
     else if ((c == '\r') || (ble_uart_char_cnt == MAX_UART_CMD_LEN - 1))
     {
         uart_ble_cmd[ble_uart_char_cnt] = '\0';
-        const bool is_ok_prefix         = (strncmp(uart_ble_cmd, "OK", 2) == 0);
+#if defined(BLE_CORE_HC42CUSTOM)
+        handle_hc42_custom_line();
+#else
 
-        // HM-10 returns several command-specific OK variants (e.g. OK+Set:0).
-        // Treat any "OK..." line as a generic command acknowledgment for the
-        // FSM.
-        if (is_ok_prefix)
+#if defined(BLE_CORE_HC42)
+        const bool is_conn_or_sleep_event =
+            (strcmp(uart_ble_cmd, "OK+CONN") == 0) ||
+            (strcmp(uart_ble_cmd, "OK+LOST") == 0) ||
+            (strcmp(uart_ble_cmd, "OK+SLEEP") == 0) ||
+            (strcmp(uart_ble_cmd, "OK+WAKE") == 0);
+
+        // Command acknowledgments include "OK" and command-specific responses
+        // (e.g. "OK+Set:...", "OK+Get:...", "OK+RESET", "OK+AINT=...").
+        // Unsolicited events (OK+CONN, OK+LOST, OK+SLEEP, OK+WAKE) must NOT set
+        // ble_evt_ok or acknowledge in-flight AT commands.
+        const bool is_cmd_ack =
+            !is_conn_or_sleep_event && (strncmp(uart_ble_cmd, "OK", 2) == 0);
+#else
+        const bool is_cmd_ack = (strncmp(uart_ble_cmd, "OK", 2) == 0);
+#endif
+
+        if (is_cmd_ack)
         {
             ble_evt_ok = 1;
         }
@@ -1160,6 +1522,18 @@ static void new_ble_character_handler(char c)
             ble_pairing_window_active                      = 0;
             shared_glbl.ble_pairing_window_request_pending = 0;
         }
+        else if (is_cmd_ack)
+        {
+            LOG_MSG_WITH_ARGS(TraceFile::BLE_COMM_CPP,
+                              "Received AT command response: %s\n",
+                              uart_ble_cmd);
+        }
+        else if (strncmp(uart_ble_cmd, "ERR", 3) == 0)
+        {
+            LOG_MSG_WITH_ARGS(TraceFile::BLE_COMM_CPP,
+                              "Received ERR response from BLE module: %s\n",
+                              uart_ble_cmd);
+        }
         else if (strcmp(uart_ble_cmd, "GET_DEV_INFO") == 0)
         {
             LOG_MSG(TraceFile::BLE_COMM_CPP,
@@ -1180,12 +1554,14 @@ static void new_ble_character_handler(char c)
         {
             new_console_command_handler(uart_ble_cmd, ble_uart_char_cnt);
         }
-#if defined(BLE_CORE_CUSTOM)
+#if defined(BLE_CORE_CUSTOM) || defined(BLE_CORE_HC42CUSTOM) ||                \
+    defined(BLE_CORE_HC42)
         else
         {
             new_console_command_handler(uart_ble_cmd, ble_uart_char_cnt);
         }
 #endif
+#endif // defined(BLE_CORE_HC42CUSTOM)
         // Reset character count and buffer
         reset_ble_cmd();
     }
