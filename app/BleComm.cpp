@@ -1363,6 +1363,14 @@ static void handle_hc42_custom_line()
         uart_ble_cmd[--ble_uart_char_cnt] = '\0';
     }
 
+    // Older apps send AT+PIO31 with no line ending, so it arrives joined to the
+    // next command. Drop it without a reply and handle what follows.
+    while (strncmp(uart_ble_cmd, "AT+PIO31", 8) == 0)
+    {
+        ble_uart_char_cnt -= 8;
+        memmove(uart_ble_cmd, uart_ble_cmd + 8, ble_uart_char_cnt + 1);
+    }
+
     auto is = [](const char *p_text) {
         return strcmp(uart_ble_cmd, p_text) == 0;
     };
@@ -1422,13 +1430,9 @@ static void handle_hc42_custom_line()
     }
     else if (strncmp(uart_ble_cmd, "AT", 2) == 0)
     {
-        // AT text typed by the app (e.g. AT+PIO31) is answered, not executed
+        // AT text typed by the app is answered, not executed
         connected();
-        if (is("AT+PIO31"))
-        {
-            ble_printf("OK+PIO31\r\n");
-        }
-        else if (is("AT"))
+        if (is("AT"))
         {
             ble_printf("OK\r\n");
         }
