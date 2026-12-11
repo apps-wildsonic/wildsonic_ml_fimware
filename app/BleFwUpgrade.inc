@@ -15,7 +15,9 @@ static const uint8_t  FW_FRAME_SYNC_BYTE0 = 0xAA;
 static const uint8_t  FW_FRAME_SYNC_BYTE1 = 0x55;
 static const uint16_t FW_FRAME_HEADER_LEN = 6; // sync(2) + seq(2) + len(2)
 static const uint16_t FW_FRAME_CRC_LEN    = 2;
-static const uint16_t FW_BLOCK_SIZE       = 4096;
+// 2 KB, not the nano's 4 KB: the larger buffer does not fit in this chip's RAM.
+// The app uses whatever size FW_READY announces.
+static const uint16_t FW_BLOCK_SIZE       = 2048;
 static const uint16_t FW_MAX_FRAME_SIZE =
     FW_FRAME_HEADER_LEN + FW_BLOCK_SIZE + FW_FRAME_CRC_LEN;
 static const uint64_t FW_TRANSFER_TIMEOUT_MS     = 10000;
