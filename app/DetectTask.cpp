@@ -145,6 +145,9 @@ void DetectTask::initialize(queues_info_t &queues_info)
         m_detect_enabled = false;
     }
 
+    shared_glbl.detect_state = detect_state_at_boot(
+        p_config != nullptr, config_valid, m_detect_enabled);
+
     // 3. Print required startup logs (Section 7)
     printf("\nAI DETECTION INITIALIZATION\n"
            "Model: %s\n"

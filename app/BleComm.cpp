@@ -1269,6 +1269,12 @@ static void get_device_info()
 #if DETECT_CORE != INVALID_CORE_NUM
     ble_printf("MLVER %u\r\n", static_cast<unsigned>(MODEL_VERSION));
     w_hal_system_delay_ms(BLE_RESPONSE_DELAY_MS);
+    // The user setting. Detection cannot be switched off yet.
+    ble_printf("ML ON\r\n");
+    w_hal_system_delay_ms(BLE_RESPONSE_DELAY_MS);
+    ble_printf("MLSTATE %s\r\n",
+               detect_state_name(shared_glbl.detect_state));
+    w_hal_system_delay_ms(BLE_RESPONSE_DELAY_MS);
 #endif
     ble_printf("TEMP %.2f, HUMID %.2f\r\n",
                shared_glbl.environment_info.temperature_celsius,

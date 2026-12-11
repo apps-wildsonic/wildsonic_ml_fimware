@@ -1,6 +1,7 @@
 #ifndef _SHARED_HPP
 #define _SHARED_HPP
 
+#include "DetectState.hpp"
 #include "Messages.hpp"
 #include "device_config.hpp"
 
@@ -157,6 +158,7 @@ struct shared_t
     // One-transfer mailbox shared by DetectTask and OffChipMemoryTask.
     detect_stage_transfer_st detect_stage_transfer;
 #endif
+    volatile DetectState         detect_state; // set by DetectTask at boot
     int                          core_init_done[NUM_CORES];
     int                          core_tasks_done[NUM_CORES];
     int                          core_shut_done[NUM_CORES];
