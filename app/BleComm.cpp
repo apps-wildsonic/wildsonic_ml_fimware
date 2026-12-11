@@ -75,6 +75,9 @@ static volatile uint8_t ble_get_device_info_pending = 0;
 static volatile uint8_t ble_get_status_info_pending = 0;
 #if defined(BLE_CORE_HC42CUSTOM)
 static const uint32_t BLE_HC42_BAUD_RATE = 921600; // module's UART rate
+// Advertised as manufacturer data so the app picks the ML screens before it
+// connects: WS + model(4) + V + version(3) + date.
+static const char BLE_ADVERTISED_SERIAL[] = "WSEML1V17120260101";
 #endif
 
 enum class BleSupervisorState : uint8_t
@@ -604,8 +607,8 @@ void ble_init()
     // =========================================================================
     // Custom HC-42 BLE module (BLE_FW=BLE_CORE_HC42CUSTOM).
     // Follows wildsonic-nano-firmware app/BleComm.cpp (commit a56451d).
-    // Not carried over: AT+SERIAL (this firmware stores no board serial) and
-    // the LPIN wake pulse (the module also wakes on UART activity).
+    // Differences: the advertised serial is fixed (no board serial is stored),
+    // and there is no LPIN wake pulse (the module also wakes on UART activity).
     // =========================================================================
     w_hal_system_delay_ms(350); // module power-up settling
 
@@ -674,7 +677,11 @@ void ble_init()
         return;
     }
 
-    // Name is sent after the reset; it also starts advertising
+    // The module keeps the serial in RAM only, so send it on every boot, before
+    // the name: AT+NAME is what starts advertising.
+    ble_printf("AT+SERIAL%s\r\n", BLE_ADVERTISED_SERIAL);
+    w_hal_system_delay_ms(BLE_CMD_DELAY_MS);
+
     ble_printf("AT+NAME%s\r\n", ble_advertised_name);
     w_hal_system_delay_ms(BLE_CMD_DELAY_MS);
 
