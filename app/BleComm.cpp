@@ -16,6 +16,7 @@
 #include "w_hal_sd_card.hpp"
 #endif
 #if DETECT_CORE != INVALID_CORE_NUM
+#include "SpeciesStore.hpp"
 #include "model_manifest.h" // MODEL_VERSION
 #endif
 
@@ -74,6 +75,9 @@ static uint16_t ble_uart_cmd_len  = 0; // Variable to track command length
 static volatile uint8_t ble_get_device_info_pending = 0;
 static volatile uint8_t ble_get_status_info_pending = 0;
 static volatile uint8_t ble_ml_request = 0; // 0 none, 1 ML ON, 2 ML OFF
+#ifdef SPECIES_COUNTING
+static volatile uint8_t ble_species_request = 0; // 1 ML SPECIES, 2 ML CLEAR
+#endif
 #if defined(BLE_CORE_HC42CUSTOM)
 static const uint32_t BLE_HC42_BAUD_RATE = 921600; // module's UART rate
 // Advertised as manufacturer data so the app picks the ML screens before it
@@ -993,6 +997,26 @@ void update_ble_status()
 /**
  * @brief Process pending BLE commands outside UART callback
  */
+#ifdef SPECIES_COUNTING
+// One "SPECIES <id> <count> <best> <last heard>" line each, most heard first
+static void send_species_list()
+{
+    uint8_t       order[SpeciesTable::CAPACITY];
+    const uint8_t size = species_table.order(order);
+    for (uint8_t i = 0; i < size; i++)
+    {
+        const SpeciesEntry &e = species_table.entry(order[i]);
+        ble_printf("SPECIES %u %u %u %lu\r\n",
+                   static_cast<unsigned>(e.class_id),
+                   static_cast<unsigned>(e.count),
+                   static_cast<unsigned>(e.best_q8),
+                   static_cast<unsigned long>(e.last_heard));
+        w_hal_system_delay_ms(BLE_RESPONSE_DELAY_MS);
+    }
+    ble_printf("SPECIES END %u\r\n", static_cast<unsigned>(size));
+}
+#endif
+
 void process_ble_pending_commands()
 {
 #if defined(BLE_CORE_HC42CUSTOM)
@@ -1008,6 +1032,31 @@ void process_ble_pending_commands()
         DeviceConfig::p_page->flags.flags.disable_detection = on ? 0 : 1;
         DeviceConfig::write_config_page_to_flash();
         ble_printf("ML %s\r\n", on ? "ON" : "OFF");
+    }
+#endif
+
+#ifdef SPECIES_COUNTING
+    if (ble_species_request == 1)
+    {
+        ble_species_request = 0;
+        send_species_list();
+    }
+    else if (ble_species_request == 2)
+    {
+        ble_species_request = 0;
+        species_store_request_clear();
+    }
+    // The storage task saves the empty table; reply once that is done
+    switch (species_store_clear_result())
+    {
+        case SpeciesClear::DONE:
+            ble_printf("ML CLEARED\r\n");
+            break;
+        case SpeciesClear::FAILED:
+            ble_printf("ML CLEAR FAILED\r\n");
+            break;
+        default:
+            break;
     }
 #endif
 
@@ -1379,6 +1428,18 @@ static int ble_printf(const char *format, ...)
 static bool handle_ml_command(const char *p_text)
 {
 #if DETECT_CORE != INVALID_CORE_NUM
+#ifdef SPECIES_COUNTING
+    if (strcmp(p_text, "ML SPECIES") == 0)
+    {
+        ble_species_request = 1;
+        return true;
+    }
+    if (strcmp(p_text, "ML CLEAR") == 0)
+    {
+        ble_species_request = 2;
+        return true;
+    }
+#endif
     bool on = false;
     if (!parse_ml_command(p_text, on))
     {
