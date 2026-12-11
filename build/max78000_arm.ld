@@ -187,6 +187,8 @@ SECTIONS {
     {
         . = ALIGN(4);
         _bss = .;
+        /* Needs 512-byte alignment: first, so that no padding is wasted */
+        *(.bss.ramVectorTable)
         *(.bss*)     /*read-write zero initialized data: uninitialzed global variable*/
         *(COMMON)
         _ebss = ALIGN(., 4);
